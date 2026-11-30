@@ -598,6 +598,7 @@ export function listPendingPatches(
       const parsed = PatchFileSchema.safeParse(raw);
       if (!parsed.success) continue;
       const patch = parsed.data;
+      if (patch.state !== "pending") continue;
       if (graphId && patch.graphId !== graphId) continue;
 
       const curGraph = loadGraphCached(patch.graphId);
@@ -661,11 +662,35 @@ async function archivePatchUnlocked(
     fs.mkdirSync(archiveDir, { recursive: true });
   }
   const destPath = path.join(archiveDir, path.basename(pendingFilePath));
+  // Persist the terminal state before archiving: a failed removal must never
+  // leave a pending proposal that can be applied a second time.
+  await atomicWriteText(pendingFilePath, `${JSON.stringify(updatedPatch, null, 2)}\n`);
   await atomicWriteText(destPath, `${JSON.stringify(updatedPatch, null, 2)}\n`);
   try {
-    fs.rmSync(pendingFilePath, { force: true });
-  } catch {
-    // ignore
+    // Node v24.13.0 on Windows can silently leave files behind when rmSync
+    // receives a path containing Chinese characters. unlink deletes a file
+    // directly and also reports sharing/permission errors instead of hiding them.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        fs.unlinkSync(pendingFilePath);
+        if (fs.existsSync(pendingFilePath)) throw new Error("File still exists after unlink");
+        break;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === "ENOENT") break;
+        if (attempt < 4 && ["EPERM", "EBUSY", "EACCES"].includes(code ?? "")) {
+          await sleep(35 * (attempt + 1));
+          continue;
+        }
+        throw err;
+      }
+    }
+  } catch (err) {
+    const message = `提案已处理并归档，但清理待审文件失败：${pendingFilePath}；${err instanceof Error ? err.message : String(err)}`;
+    console.warn(message);
+    updatedPatch.diagnostics.push({ level: "warning", path: pendingFilePath,
+      code: "PATCH_CLEANUP_FAILED", message });
+    await atomicWriteText(destPath, `${JSON.stringify(updatedPatch, null, 2)}\n`);
   }
 
   // Rolling retention: keep latest MAX_ARCHIVED_PATCHES
@@ -676,7 +701,7 @@ async function archivePatchUnlocked(
   while (archivedFiles.length > MAX_ARCHIVED_PATCHES) {
     const oldest = archivedFiles.shift()!;
     try {
-      fs.rmSync(path.join(archiveDir, oldest), { force: true });
+      fs.unlinkSync(path.join(archiveDir, oldest));
     } catch {
       // ignore
     }
