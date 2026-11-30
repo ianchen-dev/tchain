@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import { defineConfig } from "tsup";
 
 export default defineConfig({
@@ -7,16 +5,9 @@ export default defineConfig({
   format: ["esm"],
   target: "node20",
   outDir: "dist",
-  clean: true,
+  // Backend-only compilation must not erase assets served by running workspaces.
+  clean: false,
   sourcemap: true,
   dts: false,
-  noExternal: ["@tchain/core"],
-  async onSuccess() {
-    const webDistSrc = path.resolve(process.cwd(), "../web/dist");
-    const webDistDest = path.resolve(process.cwd(), "dist/web");
-    if (fs.existsSync(path.join(webDistSrc, "index.html"))) {
-      fs.rmSync(webDistDest, { recursive: true, force: true });
-      fs.cpSync(webDistSrc, webDistDest, { recursive: true });
-    }
-  }
+  noExternal: ["@tchain/core"]
 });

@@ -482,7 +482,8 @@ export function createProgram(): Command {
     .command("serve [dir]")
     .description("Start or reuse the workspace Web + HTTP MCP service (127.0.0.1)")
     .option("-p, --port <port>", "Preferred port (auto-increments if occupied)", "4377")
-    .action(async (dir: string | undefined, opts: { port: string }) => {
+    .option("--web-dist <dir>", "Explicit frontend build directory (default: bundled dist/web)")
+    .action(async (dir: string | undefined, opts: { port: string; webDist?: string }) => {
       const globalOpts = program.opts<{ dir?: string }>();
       const workspace = resolveWorkspaceRoot(dir ?? globalOpts.dir);
       const parsedPort = Number.parseInt(opts.port, 10);
@@ -498,7 +499,8 @@ export function createProgram(): Command {
       try {
         const running = await ensureWorkspaceService({
           workspaceRoot: workspace,
-          port: parsedPort
+          port: parsedPort,
+          webDistDir: opts.webDist
         });
 
         printJson({
@@ -511,6 +513,7 @@ export function createProgram(): Command {
           tokenFile: path.join(running.workspaceRoot, ".thoughtchain", ".server-token"),
           reused: running.reused,
           pid: running.pid,
+          webAssets: running.webAssets ?? null,
           graphs: listWorkspaceGraphs(running.workspaceRoot).map((g) => ({
             id: g.id,
             title: g.title,

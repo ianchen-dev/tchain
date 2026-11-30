@@ -25,6 +25,54 @@ pnpm --filter tchain exec node dist/cli.js context <graph> --node <id>
 
 ## Shared Web + MCP service
 
+### Development, preview and release
+
+Run these commands from the repository root:
+
+```powershell
+# Source frontend with Vite hot reload; workspace service port is discovered automatically.
+pnpm dev "C:/your/workspace" --port 4377
+
+# Build everything, then serve packages/web/dist explicitly.
+pnpm preview "C:/your/workspace" --port 4377
+
+# Build and validate the self-contained CLI release, including dist/web.
+pnpm build
+
+# Use the bundled frontend (no dependency on the repository's web package).
+node packages/server/dist/cli.js serve "C:/your/workspace" --port 4377
+
+# Explicitly choose a previously built frontend.
+node packages/server/dist/cli.js serve "C:/your/workspace" --web-dist packages/web/dist
+```
+
+`dev` serves the React source from Vite at the printed loopback URL and proxies
+API/SSE requests to the selected workspace's actual backend port. It can reuse
+an existing workspace service; exiting dev does not stop a reused service.
+The backend is compiled at startup; backend code changes require restarting dev.
+Running `pnpm --filter @tchain/web dev` alone requires `TCHAIN_BACKEND_URL`.
+
+`preview` explicitly selects the web build. If that workspace already runs with
+a different frontend directory, it fails with an explanation; stop that workspace
+service before switching modes. Changing the port does not bypass workspace reuse.
+
+The server's default frontend source is exclusively the bundled `dist/web`;
+it never silently falls back to a sibling web build. CLI startup and `/api/health`
+report `webAssets.directory`, `source`, and `buildId` (an entry HTML content hash).
+Health reads the current entry identity so frontend updates are visible without
+restarting the backend. Older running backends need a one-time restart for these
+new diagnostics and `--web-dist` support.
+
+Server compilation and release packaging are separate steps. A server-only build
+does not produce a complete UI release; use root `pnpm build`, which builds core,
+web and server, validates the web entry's assets and build metadata, then copies
+the frontend into the release. Frontend-only builds do not update an already
+packaged release. Backend compilation preserves existing web assets, and packaging
+retains older hashed assets for open tabs and publishes the new HTML entry last.
+Use a clean checkout for a release containing only the current asset set.
+HTML is served with `Cache-Control: no-store`; missing assets
+return 404 rather than the SPA entry.
+
 Opening a graph defaults to collapsing completed, parked, and discarded containers
 in all three views, including containers whose child statuses roll up to `done`,
 `parked`, or `discarded`. The summary card stays visible when the view's status

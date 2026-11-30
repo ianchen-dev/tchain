@@ -5,6 +5,7 @@ import lockfile from "proper-lockfile";
 import writeFileAtomic from "write-file-atomic";
 import { z } from "zod";
 import { startWorkbenchServer, type RunningServer, type StartServerOptions } from "./server.js";
+import { validateWebDistDir, type WebAssetsInfo } from "./webAssets.js";
 
 const InstanceSchema = z.object({
   version: z.literal(1),
@@ -20,6 +21,7 @@ export interface WorkspaceService extends Instance {
   url: string;
   mcpUrl: string;
   reused: boolean;
+  webAssets?: WebAssetsInfo;
   /** Only the process that started the listener owns shutdown. */
   server?: RunningServer;
 }
@@ -51,6 +53,7 @@ export async function ensureWorkspaceService(
   options: Omit<StartServerOptions, "token" | "instanceId">
 ): Promise<WorkspaceService> {
   const workspaceRoot = fs.realpathSync.native(path.resolve(options.workspaceRoot));
+  const requestedWebDist = options.webDistDir === undefined ? undefined : validateWebDistDir(options.webDistDir);
   const stateDir = path.join(workspaceRoot, ".thoughtchain");
   fs.mkdirSync(stateDir, { recursive: true });
   const recordFile = path.join(stateDir, "server.json");
@@ -87,7 +90,8 @@ export async function ensureWorkspaceService(
       url: `http://127.0.0.1:${record.port}/?token=${token}`,
       mcpUrl: `http://127.0.0.1:${record.port}/mcp`,
       reused,
-      server
+      server,
+      webAssets: server?.webAssets
     });
     const previous = readInstance(recordFile);
     if (previous && isAlive(previous.pid)) {
@@ -108,7 +112,11 @@ export async function ensureWorkspaceService(
           health.instanceId !== previous.instanceId || health.mcpUrl !== describe(previous, true).mcpUrl) {
         throw new Error("Workspace service identity mismatch; refusing to reuse or replace an unrelated service.");
       }
-      return describe(previous, true);
+      const webAssets = health.webAssets as WebAssetsInfo | undefined;
+      if (requestedWebDist && (!webAssets?.directory || !sameWorkspace(webAssets.directory, requestedWebDist))) {
+        throw new Error(`Workspace service is already running with frontend ${webAssets?.directory ?? "unknown"}; stop it before choosing --web-dist ${requestedWebDist}.`);
+      }
+      return { ...describe(previous, true), webAssets };
     }
 
     const instanceId = crypto.randomUUID();

@@ -36,6 +36,7 @@ import {
   StaleBaseError
 } from "./storage.js";
 import { WorkspaceStore, type ServerEvent } from "./store.js";
+import { describeWebAssets, validateWebDistDir, type WebAssetsInfo } from "./webAssets.js";
 
 export const TOKEN_COOKIE_NAME = "tchain_token";
 
@@ -57,6 +58,7 @@ export interface RunningServer {
   url: string;
   workspaceRoot: string;
   store: WorkspaceStore;
+  webAssets: WebAssetsInfo;
   close: () => Promise<void>;
 }
 
@@ -115,8 +117,7 @@ export function resolveDefaultWebDistDir(): string | null {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
     path.resolve(here, "web"), // bundled dist/web next to dist/cli.js
-    path.resolve(here, "../dist/web"),
-    path.resolve(here, "../../web/dist") // monorepo workspace sibling
+    path.resolve(here, "../dist/web") // source-module execution in this package
   ];
   for (const dir of candidates) {
     if (fs.existsSync(path.join(dir, "index.html"))) {
@@ -159,6 +160,7 @@ export function createWorkbenchApp(params: {
   getPort: () => number;
   webDistDir: string | null;
   instanceId?: string;
+  explicitWebDist?: boolean;
 }): Hono {
   const { store, token, getPort, webDistDir } = params;
   const app = new Hono();
@@ -240,6 +242,7 @@ export function createWorkbenchApp(params: {
       instanceId: params.instanceId,
       mcpUrl: `http://127.0.0.1:${getPort()}/mcp`,
       workspaceRoot: store.workspaceRoot,
+      webAssets: describeWebAssets(webDistDir, params.explicitWebDist),
       graphCount: store.listSummaries().length
     });
   });
@@ -968,6 +971,7 @@ export function createWorkbenchApp(params: {
       return c.text("Web UI assets not built yet. Run `pnpm build` first.", 503);
     }
     const indexHtml = fs.readFileSync(path.join(webDistDir, "index.html"), "utf8");
+    c.header("Cache-Control", "no-store");
     return c.html(indexHtml);
   });
 
@@ -1008,6 +1012,8 @@ export function createWorkbenchApp(params: {
     }
 
     // SPA fallback to index.html
+    if (reqPath.startsWith("assets/")) return c.text("Asset not found", 404);
+    c.header("Cache-Control", "no-store");
     const indexHtml = fs.readFileSync(path.join(resolvedDist, "index.html"), "utf8");
     return c.html(indexHtml);
   });
@@ -1058,7 +1064,9 @@ export async function startWorkbenchServer(
   const startPort = options.port ?? 4377;
   const maxAttempts = options.maxPortAttempts ?? 50;
   const token = options.token ?? crypto.randomBytes(24).toString("hex");
-  const webDistDir = options.webDistDir ?? resolveDefaultWebDistDir();
+  const webDistDir = options.webDistDir !== undefined
+    ? validateWebDistDir(options.webDistDir)
+    : resolveDefaultWebDistDir();
 
   const store = new WorkspaceStore(workspaceRoot, {
     manualSnapshotIdleMs: options.manualSnapshotIdleMs
@@ -1070,7 +1078,8 @@ export async function startWorkbenchServer(
     token,
     getPort: () => boundPort,
     webDistDir,
-    instanceId: options.instanceId
+    instanceId: options.instanceId,
+    explicitWebDist: options.webDistDir !== undefined
   });
 
   let listener: { server: http.Server; port: number };
@@ -1096,6 +1105,7 @@ export async function startWorkbenchServer(
     url,
     workspaceRoot,
     store,
+    webAssets: describeWebAssets(webDistDir, options.webDistDir !== undefined),
     close: async () => {
       await store.close();
       await new Promise<void>((resolve, reject) => {
