@@ -167,6 +167,7 @@ export function PatchReviewDrawer() {
   const openPatchReview = useWorkbenchStore((s) => s.openPatchReview);
   const closeReview = useWorkbenchStore((s) => s.closeReview);
   const toggleReviewOp = useWorkbenchStore((s) => s.toggleReviewOp);
+  const selectAllReviewOps = useWorkbenchStore((s) => s.selectAllReviewOps);
   const applyActivePatch = useWorkbenchStore((s) => s.applyActivePatch);
   const rejectActivePatch = useWorkbenchStore((s) => s.rejectActivePatch);
   const acceptExternalChange = useWorkbenchStore((s) => s.acceptExternalChange);
@@ -361,8 +362,26 @@ export function PatchReviewDrawer() {
             <span className="tc-insp-section-label">
               原子操作清单（已选 {reviewSelectedIndices.length} / {patch.ops.length}）
             </span>
-            <span className="tc-review-dep-hint">勾选/取消自动联动依赖项</span>
+            <div className="tc-review-selection-actions">
+              <button
+                type="button"
+                className="tc-btn tc-btn-sm tc-btn-ghost"
+                disabled={mutating || reviewSelectedIndices.length === patch.ops.length}
+                onClick={() => selectAllReviewOps(true)}
+              >
+                {evaluation?.hasConflicts ? "全选（含冲突项）" : "全选"}
+              </button>
+              <button
+                type="button"
+                className="tc-btn tc-btn-sm tc-btn-ghost"
+                disabled={mutating || reviewSelectedIndices.length === 0}
+                onClick={() => selectAllReviewOps(false)}
+              >
+                取消全选
+              </button>
+            </div>
           </div>
+          <div className="tc-review-dep-hint">勾选/取消自动联动依赖项</div>
 
           <div className="tc-op-list">
             {patch.ops.map((op, idx) => {

@@ -138,6 +138,7 @@ interface WorkbenchState {
   openExternalReview: () => void;
   closeReview: () => void;
   toggleReviewOp: (index: number, checked: boolean) => void;
+  selectAllReviewOps: (checked: boolean) => void;
   applyActivePatch: () => Promise<void>;
   rejectActivePatch: () => Promise<void>;
   acceptExternalChange: () => Promise<void>;
@@ -667,6 +668,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       ...navigation,
       reviewSelectedIndices: indices
     });
+  },
+
+  selectAllReviewOps: (checked) => {
+    const state = get();
+    if (state.reviewTarget?.kind !== "patch" || state.mutating) return;
+    const patchId = state.reviewTarget.patchId;
+    const item = state.pendingPatches.find((p) => p.patch.id === patchId);
+    if (!item) return;
+    const indices = checked ? item.patch.ops.map((_, i) => i) : [];
+    const preview = state.graph ? patchPreviewGraph(state.graph, item.patch, indices) : null;
+    const navigation = state.graph && preview
+      ? revealReviewNodes(preview, reviewNodeIds(state.graph, preview,
+          indices.map((i) => item.patch.ops[i]!)), state)
+      : {};
+    set({ ...navigation, reviewSelectedIndices: indices });
   },
 
   applyActivePatch: async () => {
