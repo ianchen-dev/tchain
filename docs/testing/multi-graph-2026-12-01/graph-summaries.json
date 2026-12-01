@@ -1,0 +1,89 @@
+{
+  "ok": true,
+  "workspaceRoot": "C:\\Users\\xy\\AppData\\Local\\Temp\\tchain-multigraph-e2e-20261201-170734",
+  "graphs": [
+    {
+      "id": "e2e-broken",
+      "file": ".thoughtchain/graphs/e2e-broken.tgraph.json",
+      "title": "e2e-broken",
+      "valid": false,
+      "errorCount": 1,
+      "warningCount": 0,
+      "pendingPatchCount": 0,
+      "hasExternalChange": false,
+      "lastError": {
+        "message": "JSON 解析失败: Expected property name or '}' in JSON at position 2 (line 1 column 3)",
+        "errors": [
+          {
+            "level": "error",
+            "path": "$",
+            "code": "JSON_PARSE_ERROR",
+            "message": "Expected property name or '}' in JSON at position 2 (line 1 column 3)",
+            "hint": "请检查 JSON 语法是否合法（例如多余逗号或括号不匹配）"
+          }
+        ],
+        "at": "2026-12-01T09:07:35.299Z"
+      }
+    },
+    {
+      "id": "e2e-child",
+      "file": ".thoughtchain/graphs/e2e-child.tgraph.json",
+      "title": "E2E 专项图谱",
+      "valid": true,
+      "hash": "sha256:fffebcd0ca4ab2bbd1520c16c2f1878211c4c4578dfc9b860e6d5e46f196bf50",
+      "counts": {
+        "active": 0,
+        "todo": 0,
+        "blocked": 1,
+        "done": 2,
+        "parked": 0,
+        "discarded": 1,
+        "total": 6,
+        "leafTotal": 4,
+        "containerTotal": 2
+      },
+      "derivedStatus": "blocked",
+      "lastUpdatedAt": "2026-12-01T09:08:25.576Z",
+      "focusActiveIds": [],
+      "focusNextIds": [
+        "Block"
+      ],
+      "errorCount": 0,
+      "warningCount": 2,
+      "pendingPatchCount": 1,
+      "hasExternalChange": false,
+      "lastError": null
+    },
+    {
+      "id": "e2e-main",
+      "file": ".thoughtchain/graphs/e2e-main.tgraph.json",
+      "title": "E2E 项目总图",
+      "valid": true,
+      "hash": "sha256:a9749c2ecdb7f8f651acef921011a189af761c967abcc42bf6e7c8445cd0c631",
+      "counts": {
+        "active": 0,
+        "todo": 3,
+        "blocked": 0,
+        "done": 0,
+        "parked": 1,
+        "discarded": 0,
+        "total": 6,
+        "leafTotal": 4,
+        "containerTotal": 2
+      },
+      "derivedStatus": "todo",
+      "lastUpdatedAt": "2026-12-01T09:10:33.847Z",
+      "focusActiveIds": [],
+      "focusNextIds": [
+        "Entry",
+        "Missing",
+        "Broken"
+      ],
+      "errorCount": 0,
+      "warningCount": 3,
+      "pendingPatchCount": 0,
+      "hasExternalChange": false,
+      "lastError": null
+    }
+  ]
+}

@@ -31,6 +31,7 @@ import {
 import {
   GRAPHS_SUBDIR,
   makeFileExistsChecker,
+  makeLinkedGraphResolver,
   PATCHES_SUBDIR,
   resolveGraphFiles,
   THOUGHTCHAIN_DIR
@@ -75,6 +76,8 @@ export interface GraphSummaryItem {
   valid: boolean;
   hash?: string;
   counts?: GraphStatusCounts;
+  derivedStatus?: Status;
+  lastUpdatedAt?: string;
   focusActiveIds?: string[];
   focusNextIds?: string[];
   errorCount: number;
@@ -182,6 +185,20 @@ export function graphIdFromFilename(filePath: string): string {
   return base.endsWith(".tgraph.json") ? base.slice(0, -".tgraph.json".length) : base;
 }
 
+export function summarizeGraphProgress(graph: Graph): Pick<GraphSummaryItem, "derivedStatus" | "lastUpdatedAt"> {
+  const counts = summarizeGraphCounts(graph);
+  const derivedStatus = (["active", "blocked", "todo", "done", "parked", "discarded"] as const)
+    .find((status) => counts[status] > 0);
+  const timestamps = graph.nodes.flatMap((n) => [n.updatedAt, n.statusChangedAt, n.createdAt])
+    .filter((t): t is string => Boolean(t) && Number.isFinite(Date.parse(t!)));
+  const latest = timestamps.reduce<string | undefined>((best, t) =>
+    !best || Date.parse(t) > Date.parse(best) ? t : best, undefined);
+  return {
+    ...(derivedStatus ? { derivedStatus } : {}),
+    ...(latest ? { lastUpdatedAt: new Date(latest).toISOString() } : {})
+  };
+}
+
 export function listWorkspaceGraphs(workspaceRoot: string): GraphSummaryItem[] {
   const files = resolveGraphFiles(workspaceRoot);
   const fileExists = makeFileExistsChecker(workspaceRoot);
@@ -219,7 +236,7 @@ export function listWorkspaceGraphs(workspaceRoot: string): GraphSummaryItem[] {
       continue;
     }
 
-    const validation = validateGraph(parsed, { fileExists });
+    const validation = validateGraph(parsed, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) });
     if (!validation.ok) {
       const partial = parsed as Partial<Graph>;
       items.push({
@@ -247,6 +264,7 @@ export function listWorkspaceGraphs(workspaceRoot: string): GraphSummaryItem[] {
       valid: true,
       hash: hashGraph(graph),
       counts: summarizeGraphCounts(graph),
+      ...summarizeGraphProgress(graph),
       focusActiveIds: focus.activeIds,
       focusNextIds: focus.nextIds,
       errorCount: 0,
@@ -508,7 +526,7 @@ export class WorkspaceStore {
       return;
     }
 
-    const validation = validateGraph(parsed, { fileExists: this.fileExists });
+    const validation = validateGraph(parsed, { fileExists: this.fileExists, resolveLinkedGraph: makeLinkedGraphResolver(this.workspaceRoot) });
     if (!validation.ok) {
       const partial = parsed as Partial<Graph>;
       const id = typeof partial.id === "string" ? partial.id : fallbackId;
@@ -582,7 +600,8 @@ export class WorkspaceStore {
       if (rawOps.length > 0) {
         try {
           const prepared = preparePatchOps(existing.lastValidGraph, rawOps, {
-            fileExists: this.fileExists
+            fileExists: this.fileExists,
+            resolveLinkedGraph: makeLinkedGraphResolver(this.workspaceRoot)
           });
           enrichedOps = prepared.ops;
           summary = prepared.summary;
@@ -890,7 +909,11 @@ export class WorkspaceStore {
   }
 
   getEntry(graphId: string): StoredGraphEntry | undefined {
-    return this.entries.get(graphId);
+    const entry = this.entries.get(graphId);
+    if (!entry?.lastValidGraph) return entry;
+    return { ...entry, lastValidWarnings: validateGraph(entry.lastValidGraph, {
+      fileExists: this.fileExists, resolveLinkedGraph: makeLinkedGraphResolver(this.workspaceRoot)
+    }).warnings };
   }
 
   listValidGraphs(): { graphs: Graph[]; skipped: SkippedGraphNotice[] } {
@@ -933,12 +956,12 @@ export class WorkspaceStore {
         title: g?.title ?? entry.id,
         valid: entry.lastError === null && g !== null,
         ...(entry.lastValidHash ? { hash: entry.lastValidHash } : {}),
-        ...(g ? { counts: summarizeGraphCounts(g) } : {}),
+        ...(g ? { counts: summarizeGraphCounts(g), ...summarizeGraphProgress(g) } : {}),
         ...(focus
           ? { focusActiveIds: focus.activeIds, focusNextIds: focus.nextIds }
           : {}),
         errorCount: entry.lastError ? entry.lastError.errors.length : 0,
-        warningCount: entry.lastValidWarnings.length,
+        warningCount: this.getEntry(entry.id)!.lastValidWarnings.length,
         pendingPatchCount: pendingByGraph.get(entry.id) ?? 0,
         hasExternalChange: this.pendingExternalChanges.has(entry.id),
         lastError: entry.lastError

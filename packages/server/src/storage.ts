@@ -28,6 +28,7 @@ import {
 import {
   HISTORY_SUBDIR,
   makeFileExistsChecker,
+  makeLinkedGraphResolver,
   PATCHES_ARCHIVE_SUBDIR,
   PATCHES_SUBDIR,
   resolveGraphFiles,
@@ -164,7 +165,7 @@ export function readValidatedGraph(
   }
 
   const fileExists = makeFileExistsChecker(workspaceRoot);
-  const validation = validateGraph(parsed, { fileExists });
+  const validation = validateGraph(parsed, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) });
   if (!validation.ok) {
     throw new ApplyError("Graph file failed validation", validation.errors);
   }
@@ -208,7 +209,7 @@ export function loadWorkspaceValidGraphs(workspaceRoot: string): {
       continue;
     }
 
-    const validation = validateGraph(parsed, { fileExists });
+    const validation = validateGraph(parsed, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) });
     if (!validation.ok) {
       const partial = parsed as Partial<Graph>;
       skipped.push({
@@ -364,6 +365,7 @@ export async function mutateGraph(params: MutateGraphParams): Promise<MutateGrap
 
     const applied = applyOps(loaded.graph, ops, {
       fileExists,
+      resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot),
       ...(params.preserveTimestamps ? {} : { now: params.now ?? new Date().toISOString() })
     });
     const nextText = serializeGraph(applied.graph);
@@ -435,7 +437,7 @@ export async function rollbackGraph(params: {
       counts: summarizeOps(diffOps)
     });
 
-    const validation = validateGraph(targetGraph, { fileExists });
+    const validation = validateGraph(targetGraph, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) });
     const nextText = serializeGraph(targetGraph);
     const nextHash = hashGraph(targetGraph);
 
@@ -522,7 +524,7 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
 
   return await withWorkspaceLock(workspaceRoot, async () => {
     const loaded = readValidatedGraph(workspaceRoot, graphId);
-    const prepared = preparePatchOps(loaded.graph, ops, { fileExists });
+    const prepared = preparePatchOps(loaded.graph, ops, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) });
 
     const id = generatePatchId(author, title);
     const patch: PatchFile = {
@@ -603,7 +605,7 @@ export function listPendingPatches(
 
       const curGraph = loadGraphCached(patch.graphId);
       const evaluation = curGraph
-        ? evaluatePatchAgainstGraph(curGraph, patch, { fileExists })
+        ? evaluatePatchAgainstGraph(curGraph, patch, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) })
         : undefined;
 
       records.push({
@@ -746,7 +748,7 @@ export async function applyPatchById(params: {
     }
 
     const loaded = readValidatedGraph(workspaceRoot, rec.patch.graphId);
-    const evaluation = evaluatePatchAgainstGraph(loaded.graph, rec.patch, { fileExists });
+    const evaluation = evaluatePatchAgainstGraph(loaded.graph, rec.patch, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) });
 
     let selectedIndices: number[];
     if (only !== undefined) {
@@ -783,6 +785,7 @@ export async function applyPatchById(params: {
 
     const applied = applySelectedPatchOps(loaded.graph, rec.patch, selectedIndices, {
       fileExists,
+      resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot),
       now: new Date().toISOString()
     });
     const selectedSet = new Set(selectedIndices);

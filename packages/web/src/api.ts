@@ -57,6 +57,8 @@ export interface GraphSummaryItem {
   valid: boolean;
   hash?: string;
   counts?: GraphStatusCounts;
+  derivedStatus?: import("@tchain/core").Status;
+  lastUpdatedAt?: string;
   focusActiveIds?: string[];
   focusNextIds?: string[];
   errorCount: number;

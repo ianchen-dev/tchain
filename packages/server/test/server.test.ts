@@ -92,94 +92,82 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     expect(parsed.graphs[0].focusActiveIds).toEqual(["K1"]);
   });
 
-  it("enforces token auth, HttpOnly SameSite=Strict cookie bootstrap, and Host/Origin checks", async () => {
+  it("enforces Host/Origin/Sec-Fetch-Site checks and serves workbench and API directly", async () => {
     const dir = makeTempWorkspace();
+    const webDistDir = path.join(dir, "web-dist");
+    fs.mkdirSync(webDistDir, { recursive: true });
+    fs.writeFileSync(path.join(webDistDir, "index.html"), "<html><body>tchain-test-ui</body></html>", "utf8");
+
     const srv = await startWorkbenchServer({
       workspaceRoot: dir,
       port: 14500,
-      token: "test-secret-token-123",
+      webDistDir,
       watch: false
     });
     runningServers.push(srv);
+    expect(srv.url).toBe(`http://127.0.0.1:${srv.port}/`);
 
     // 1. Auto-increment port when second server starts on same port
     const srv2 = await startWorkbenchServer({
       workspaceRoot: dir,
       port: srv.port,
-      token: "second-token",
       watch: false
     });
     runningServers.push(srv2);
     expect(srv2.port).toBe(srv.port + 1);
 
-    // 2. Unauthenticated API request rejected with 401
-    const unauth = await rawHttpRequest({
-      port: srv.port,
-      path: "/api/graphs"
-    });
-    expect(unauth.status).toBe(401);
-
-    // 3. Cross-origin request rejected with 403
+    // 2. Cross-origin request rejected with 403
     const crossOrigin = await rawHttpRequest({
       port: srv.port,
       path: "/api/graphs",
       headers: {
-        Origin: "https://evil.example.com",
-        Authorization: `Bearer ${srv.token}`
+        Origin: "https://evil.example.com"
       }
     });
     expect(crossOrigin.status).toBe(403);
     expect(JSON.parse(crossOrigin.body).code).toBe("INVALID_ORIGIN");
 
-    // 4. DNS rebinding (invalid Host header) rejected with 403
+    // 3. DNS rebinding (invalid Host header) rejected with 403
     const badHost = await rawHttpRequest({
       port: srv.port,
       path: "/api/graphs",
       headers: {
-        Host: `attacker.local:${srv.port}`,
-        Authorization: `Bearer ${srv.token}`
+        Host: `attacker.local:${srv.port}`
       }
     });
     expect(badHost.status).toBe(403);
     expect(JSON.parse(badHost.body).code).toBe("INVALID_HOST");
 
-    // 5. Cross-site Sec-Fetch-Site rejected with 403
+    // 4. Cross-site Sec-Fetch-Site rejected with 403
     const crossSite = await rawHttpRequest({
       port: srv.port,
       path: "/api/graphs",
       headers: {
-        "Sec-Fetch-Site": "cross-site",
-        Authorization: `Bearer ${srv.token}`
+        "Sec-Fetch-Site": "cross-site"
       }
     });
     expect(crossSite.status).toBe(403);
 
-    // 6. Token URL sets HttpOnly; SameSite=Strict cookie and redirects to /
-    const boot = await rawHttpRequest({
+    // 5. Workbench HTML is served directly without cookies
+    const rootRes = await rawHttpRequest({
       port: srv.port,
-      path: `/?token=${srv.token}`
+      path: "/"
     });
-    expect(boot.status).toBe(302);
-    const setCookieHeader = String(boot.headers["set-cookie"] ?? "");
-    expect(setCookieHeader).toContain(`tchain_token=${srv.token}`);
-    expect(setCookieHeader).toContain("HttpOnly");
-    expect(setCookieHeader).toContain("SameSite=Strict");
-    expect(setCookieHeader).toContain("Max-Age=15552000");
+    expect(rootRes.status).toBe(200);
+    expect(rootRes.body).toContain("tchain-test-ui");
+    expect(rootRes.headers["set-cookie"]).toBeUndefined();
 
-    // 7. Cookie authenticates /api/graphs and /api/graphs/:id
-    const cookieVal = `tchain_token=${srv.token}`;
+    // 6. Direct access to /api/graphs and /api/graphs/:id
     const listRes = await rawHttpRequest({
       port: srv.port,
-      path: "/api/graphs",
-      headers: { Cookie: cookieVal }
+      path: "/api/graphs"
     });
     expect(listRes.status).toBe(200);
     expect(JSON.parse(listRes.body).graphs[0].id).toBe("announcement-pipeline");
 
     const detailRes = await rawHttpRequest({
       port: srv.port,
-      path: "/api/graphs/announcement-pipeline",
-      headers: { Cookie: cookieVal }
+      path: "/api/graphs/announcement-pipeline"
     });
     expect(detailRes.status).toBe(200);
     const detail = JSON.parse(detailRes.body);
@@ -192,17 +180,14 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     const srv = await startWorkbenchServer({
       workspaceRoot: dir,
       port: 14600,
-      token: "file-test-token",
       watch: false
     });
     runningServers.push(srv);
-    const authHeaders = { Authorization: `Bearer ${srv.token}` };
 
     // Valid markdown file inside workspace
     const okMd = await rawHttpRequest({
       port: srv.port,
-      path: "/api/files?path=docs/sample.md",
-      headers: authHeaders
+      path: "/api/files?path=docs/sample.md"
     });
     expect(okMd.status).toBe(200);
     expect(okMd.body).toContain("# 调研结论");
@@ -211,40 +196,35 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     // Path traversal rejected
     const traversal = await rawHttpRequest({
       port: srv.port,
-      path: "/api/files?path=../outside.md",
-      headers: authHeaders
+      path: "/api/files?path=../outside.md"
     });
     expect(traversal.status).toBe(403);
 
     // .env rejected
     const dotEnv = await rawHttpRequest({
       port: srv.port,
-      path: "/api/files?path=.env",
-      headers: authHeaders
+      path: "/api/files?path=.env"
     });
     expect(dotEnv.status).toBe(403);
 
     // .git/HEAD rejected
     const dotGit = await rawHttpRequest({
       port: srv.port,
-      path: "/api/files?path=.git/HEAD",
-      headers: authHeaders
+      path: "/api/files?path=.git/HEAD"
     });
     expect(dotGit.status).toBe(403);
 
     // .thoughtchain/.lock rejected
     const lockFile = await rawHttpRequest({
       port: srv.port,
-      path: "/api/files?path=.thoughtchain/.lock",
-      headers: authHeaders
+      path: "/api/files?path=.thoughtchain/.lock"
     });
     expect(lockFile.status).toBe(403);
 
     // Disallowed extension (.js) rejected
     const jsFile = await rawHttpRequest({
       port: srv.port,
-      path: "/api/files?path=script.js",
-      headers: authHeaders
+      path: "/api/files?path=script.js"
     });
     expect(jsFile.status).toBe(403);
   });
@@ -254,7 +234,6 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     const srv = await startWorkbenchServer({
       workspaceRoot: dir,
       port: 14700,
-      token: "sse-test-token",
       watch: true
     });
     runningServers.push(srv);
@@ -271,8 +250,7 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     const sseReq = http.request({
       host: "127.0.0.1",
       port: srv.port,
-      path: "/api/events",
-      headers: { Authorization: `Bearer ${srv.token}` }
+      path: "/api/events"
     });
 
     await new Promise<void>((resolve, reject) => {
@@ -337,8 +315,7 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
           host: "127.0.0.1",
           port: srv.port,
           path: "/api/graphs/announcement-pipeline/external/accept",
-          method: "POST",
-          headers: { Authorization: `Bearer ${srv.token}` }
+          method: "POST"
         },
         (res) => {
           const chunks: Buffer[] = [];
@@ -372,8 +349,7 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
 
     const afterErr = await rawHttpRequest({
       port: srv.port,
-      path: "/api/graphs/announcement-pipeline",
-      headers: { Authorization: `Bearer ${srv.token}` }
+      path: "/api/graphs/announcement-pipeline"
     });
     const detail = JSON.parse(afterErr.body);
     expect(detail.ok).toBe(true);
@@ -384,25 +360,20 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     sseReq.destroy();
   });
 
-  it("exposes GET /api/activity and GET /api/graphs/:id/activity with token, Host, Origin & time validation", async () => {
+  it("exposes GET /api/activity and GET /api/graphs/:id/activity with Host, Origin & time validation", async () => {
     const dir = makeTempWorkspace();
     const srv = await startWorkbenchServer({
       workspaceRoot: dir,
       port: 14700,
-      token: "activity-http-token",
       watch: false
     });
     runningServers.push(srv);
-    const authHeaders = { Authorization: `Bearer ${srv.token}` };
 
-    // 1. Auth / Host / Origin guards
-    const unauth = await rawHttpRequest({ port: srv.port, path: "/api/activity" });
-    expect(unauth.status).toBe(401);
-
+    // 1. Host / Origin guards
     const badHost = await rawHttpRequest({
       port: srv.port,
       path: "/api/graphs/announcement-pipeline/activity",
-      headers: { ...authHeaders, Host: `evil.local:${srv.port}` }
+      headers: { Host: `evil.local:${srv.port}` }
     });
     expect(badHost.status).toBe(403);
     expect(JSON.parse(badHost.body).code).toBe("INVALID_HOST");
@@ -410,7 +381,7 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     const badOrigin = await rawHttpRequest({
       port: srv.port,
       path: "/api/activity",
-      headers: { ...authHeaders, Origin: "https://evil.example" }
+      headers: { Origin: "https://evil.example" }
     });
     expect(badOrigin.status).toBe(403);
     expect(JSON.parse(badOrigin.body).code).toBe("INVALID_ORIGIN");
@@ -418,8 +389,7 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     // 2. Valid workspace activity
     const wsRes = await rawHttpRequest({
       port: srv.port,
-      path: "/api/activity?since=7d&format=md",
-      headers: authHeaders
+      path: "/api/activity?since=7d&format=md"
     });
     expect(wsRes.status).toBe(200);
     const wsJson = JSON.parse(wsRes.body);
@@ -432,8 +402,7 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     // 3. Valid single-graph activity
     const gRes = await rawHttpRequest({
       port: srv.port,
-      path: "/api/graphs/announcement-pipeline/activity?since=this-week&format=json&includeNext=false",
-      headers: authHeaders
+      path: "/api/graphs/announcement-pipeline/activity?since=this-week&format=json&includeNext=false"
     });
     expect(gRes.status).toBe(200);
     const gJson = JSON.parse(gRes.body);
@@ -445,8 +414,7 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     // 4. Invalid time range -> 400 INVALID_TIME_RANGE
     const invalidTime = await rawHttpRequest({
       port: srv.port,
-      path: "/api/graphs/announcement-pipeline/activity?since=2026-02-30",
-      headers: authHeaders
+      path: "/api/graphs/announcement-pipeline/activity?since=2026-02-30"
     });
     expect(invalidTime.status).toBe(400);
     expect(JSON.parse(invalidTime.body).code).toBe("INVALID_TIME_RANGE");
@@ -454,8 +422,7 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     // 5. Missing graph -> 404 GRAPH_NOT_FOUND
     const missing = await rawHttpRequest({
       port: srv.port,
-      path: "/api/graphs/non-existent/activity",
-      headers: authHeaders
+      path: "/api/graphs/non-existent/activity"
     });
     expect(missing.status).toBe(404);
     expect(JSON.parse(missing.body).code).toBe("GRAPH_NOT_FOUND");

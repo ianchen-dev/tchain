@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "weekly-idle",
+  "title": "无变化验收图",
+  "nodes": [
+    {
+      "id": "IDLE",
+      "type": "task",
+      "title": "IDLE",
+      "status": "done",
+      "createdAt": "2026-11-05T10:00:00+08:00",
+      "updatedAt": "2026-11-05T10:00:00+08:00",
+      "statusChangedAt": "2026-11-05T10:00:00+08:00"
+    }
+  ],
+  "edges": []
+}

@@ -31,7 +31,6 @@ function makeTempWorkspace(): string {
 
 function apiRequest(opts: {
   port: number;
-  token: string;
   method?: string;
   path: string;
   body?: unknown;
@@ -44,15 +43,13 @@ function apiRequest(opts: {
         port: opts.port,
         path: opts.path,
         method: opts.method ?? "GET",
-        headers: {
-          Authorization: `Bearer ${opts.token}`,
-          ...(payload !== undefined
+        headers:
+          payload !== undefined
             ? {
                 "Content-Type": "application/json",
                 "Content-Length": String(Buffer.byteLength(payload))
               }
-            : {})
-        }
+            : undefined
       },
       (res) => {
         const chunks: Buffer[] = [];
@@ -89,14 +86,12 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     const srv = await startWorkbenchServer({
       workspaceRoot: dir,
       port: 14800,
-      token: "p2-ops-token",
       watch: false
     });
     runningServers.push(srv);
 
     const initial = await apiRequest({
       port: srv.port,
-      token: srv.token,
       path: "/api/graphs/announcement-pipeline"
     });
     const baseHash = String(initial.json.hash);
@@ -104,7 +99,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     // 1. Valid manual op via POST /ops
     const edit1 = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: "/api/graphs/announcement-pipeline/ops",
       body: {
@@ -134,7 +128,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     // 2. Stale baseHash -> 409 STALE_BASE
     const stale = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: "/api/graphs/announcement-pipeline/ops",
       body: {
@@ -149,7 +142,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     // 3. Undo via returned inverse ops with preserveTimestamps -> returns exact original baseHash
     const undo = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: "/api/graphs/announcement-pipeline/ops",
       body: {
@@ -169,7 +161,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     // 4. Re-apply edit1, then rollback to rev 1, then verify rollback itself is reversible!
     const edit2 = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: "/api/graphs/announcement-pipeline/ops",
       body: {
@@ -181,14 +172,12 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
 
     const hist1 = await apiRequest({
       port: srv.port,
-      token: srv.token,
       path: "/api/graphs/announcement-pipeline/history"
     });
     expect((hist1.json.entries as unknown[]).length).toBeGreaterThanOrEqual(1);
 
     const rb1 = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: "/api/graphs/announcement-pipeline/rollback",
       body: { rev: 1 }
@@ -200,7 +189,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     // Roll back the rollback -> restores hashAfterEdit2!
     const rb2 = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: "/api/graphs/announcement-pipeline/rollback",
       body: { rev: savedPreRollbackRev }
@@ -214,14 +202,12 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     const srv = await startWorkbenchServer({
       workspaceRoot: dir,
       port: 14820,
-      token: "p2-patch-token",
       watch: false
     });
     runningServers.push(srv);
 
     const initial = await apiRequest({
       port: srv.port,
-      token: srv.token,
       path: "/api/graphs/announcement-pipeline"
     });
     const baseHash = String(initial.json.hash);
@@ -229,7 +215,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     // 1. Propose patch touching K3 and adding K7 + edge K7->H10
     const prop = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: "/api/graphs/announcement-pipeline/patches",
       body: {
@@ -259,7 +244,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     // 2. Human manually edits K3 before reviewing patch
     const humanEdit = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: "/api/graphs/announcement-pipeline/ops",
       body: {
@@ -272,7 +256,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     // 3. Fetch patches -> op 0 (K3) is conflicted & unchecked by default, ops 1 & 2 are clean
     const listRes = await apiRequest({
       port: srv.port,
-      token: srv.token,
       path: "/api/graphs/announcement-pipeline/patches"
     });
     const patches = listRes.json.patches as Array<{
@@ -292,7 +275,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     // 4. Apply without overriding `only` -> applies only non-conflicted [1, 2], preserves human edit!
     const applied = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: `/api/graphs/announcement-pipeline/patches/${encodeURIComponent(patchId)}/apply`,
       body: {}
@@ -326,7 +308,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     const srv = await startWorkbenchServer({
       workspaceRoot: dir,
       port: 14840,
-      token: "p2-ext-token",
       watch: true
     });
     runningServers.push(srv);
@@ -352,7 +333,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     while (Date.now() < deadline) {
       const res = await apiRequest({
         port: srv.port,
-        token: srv.token,
         path: "/api/graphs/announcement-pipeline/external"
       });
       if (res.json.pendingExternalChange) {
@@ -367,7 +347,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     // One-click revert restores disk file back to baseline (K3.status === "todo")
     const revRes = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: "/api/graphs/announcement-pipeline/external/revert"
     });
@@ -382,7 +361,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     const srv = await startWorkbenchServer({
       workspaceRoot: dir,
       port: 14845,
-      token: "p2-ext-accept-token",
       watch: true
     });
     runningServers.push(srv);
@@ -414,7 +392,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     while (Date.now() < deadline) {
       const res = await apiRequest({
         port: srv.port,
-        token: srv.token,
         path: "/api/graphs/announcement-pipeline/external"
       });
       if (res.json.pendingExternalChange) {
@@ -427,7 +404,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
 
     const acceptRes = await apiRequest({
       port: srv.port,
-      token: srv.token,
       method: "POST",
       path: "/api/graphs/announcement-pipeline/external/accept"
     });
@@ -469,7 +445,6 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     await new Promise((r) => setTimeout(r, 250));
     const afterWait = await apiRequest({
       port: srv.port,
-      token: srv.token,
       path: "/api/graphs/announcement-pipeline/external"
     });
     expect(afterWait.json.pendingExternalChange).toBeNull();

@@ -13,6 +13,8 @@ import {
   Flame
 } from "lucide-react";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
+import { LinkedGraphPortal } from "./LinkedGraphPortal.js";
+import { useWorkbenchStore } from "../store.js";
 
 export interface ThoughtNodeData extends Record<string, unknown> {
   renderNode: RenderNode;
@@ -118,6 +120,9 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
         if (isContainer) {
           e.stopPropagation();
           onDrillInto(rn.id);
+        } else if (node.linkedGraph) {
+          e.stopPropagation();
+          void useWorkbenchStore.getState().openLinkedGraph(node.id);
         }
       }}
     >
@@ -257,6 +262,8 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
           </div>
         </div>
       )}
+
+      {node.linkedGraph && <LinkedGraphPortal node={node} effectiveStatus={effectiveStatus} />}
 
       <Handle
         type="source"

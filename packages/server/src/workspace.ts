@@ -1,6 +1,28 @@
 import fs from "node:fs";
 import path from "node:path";
-import { exportGraphJsonSchema, normalizeAttachmentPath } from "@tchain/core";
+import { exportGraphJsonSchema, normalizeAttachmentPath, GRAPH_ID_REGEX, validateGraph, type Graph, type LinkedGraphCheckResult } from "@tchain/core";
+
+/** Resolve workspace references without recursively following other links. */
+export function makeLinkedGraphResolver(workspaceRoot: string): (graphId: string) => LinkedGraphCheckResult {
+  return (graphId) => {
+    if (!GRAPH_ID_REGEX.test(graphId)) return { exists: false, valid: false };
+    const files = resolveGraphFiles(workspaceRoot);
+    const expected = path.join(workspaceRoot, THOUGHTCHAIN_DIR, GRAPHS_SUBDIR, `${graphId}.tgraph.json`);
+    // Graph identity comes from its stable id, even when the filename differs.
+    for (const file of files) {
+      try {
+        const input = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+        if (input?.id !== graphId) continue;
+        if (!validateGraph(input).ok) return { exists: true, valid: false };
+        const ids = new Set((input as Graph).nodes.map((n) => n.id));
+        return { exists: true, valid: true, hasNode: (id) => ids.has(id) };
+      } catch {
+        if (file === expected) return { exists: true, valid: false };
+      }
+    }
+    return { exists: false, valid: false };
+  };
+}
 
 export const THOUGHTCHAIN_DIR = ".thoughtchain";
 export const GRAPHS_SUBDIR = "graphs";
@@ -14,7 +36,6 @@ const GITIGNORE_ENTRIES = [
   "history/",
   "ui-state.json",
   "server.json",
-  ".server-token",
   ".server-start.lock/",
   ".lock"
 ];
@@ -93,6 +114,18 @@ export function resolveGraphFiles(
   const inGraphsDir = path.join(graphsDir, fileName);
   if (fs.existsSync(inGraphsDir) && fs.statSync(inGraphsDir).isFile()) {
     return [inGraphsDir];
+  }
+
+  // Navigation references use graph identity, which survives filename changes.
+  if (GRAPH_ID_REGEX.test(graphArg)) {
+    for (const file of resolveGraphFiles(workspaceRoot)) {
+      try {
+        const input = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+        if (input?.id === graphArg) return [file];
+      } catch {
+        // Unrelated invalid files do not prevent resolving a valid graph.
+      }
+    }
   }
 
   return [];

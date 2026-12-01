@@ -1,0 +1,9 @@
+{
+  "status": 400,
+  "contentType": "application/json",
+  "body": {
+    "ok": false,
+    "code": "INVALID_REQUEST",
+    "message": "Invalid maxTokens parameter: 0"
+  }
+}

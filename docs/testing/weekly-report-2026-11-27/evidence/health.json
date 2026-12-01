@@ -1,0 +1,13 @@
+{
+  "status": 200,
+  "contentType": "application/json",
+  "body": {
+    "ok": true,
+    "version": "0.1.0",
+    "pid": 69084,
+    "instanceId": "29bf6fb9-18a0-4964-a361-46ed9d6d64a1",
+    "mcpUrl": "http://127.0.0.1:4399/mcp",
+    "workspaceRoot": "C:\\aProject\\tchain\\.test-workspace-timestamps",
+    "graphCount": 1
+  }
+}

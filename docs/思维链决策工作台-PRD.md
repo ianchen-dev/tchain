@@ -1,7 +1,7 @@
 # 思维链决策工作台（ThoughtChain Workbench）产品需求文档（PRD）
 
-> **文档状态**：v1.4（新增「周报自动生成 / 活动简报」独立功能规范链接）  
-> **更新日期**：2026-11-27  
+> **文档状态**：v1.5（新增「多图谱与跨图跳转引用（Linked Graph）」独立功能规范链接）  
+> **更新日期**：2026-12-01  
 > **参考样板**：`新需求-思维链图.md`（业务仓库 `finance-news-flash/docs/feature/个股公告分析管道/全市场公告采集解析与多空分析/新需求-思维链图.md`）  
 > **0 号样板图**：[fixtures/announcement-pipeline.tgraph.json](../fixtures/announcement-pipeline.tgraph.json)  
 > **目标平台**：PC 桌面端浏览器（个人本机使用 + 现场投屏汇报）+ CLI / MCP 协议
@@ -14,6 +14,7 @@
 | v1.2 | 新增 `parked` 状态与容器状态汇总；`summary` 拆为 `description` / `conclusion`；删除 `order`、`rejected_branch`、边 `id`；新增唯一位置原则与环约束；所有写入统一为 ops 管线，Patch 增加 `baseHash` / `before` / `deps`；外部直接改文件纳入审查；规定 `project()` 投影流水线并修正焦点算法；补充锁 + CAS、本地服务安全；推送改为 SSE；路线图新增 Phase 0，Phase 1 只读 |
 | v1.3 | 新增节点级可选时间戳 `createdAt` / `updatedAt` / `statusChangedAt`（边暂不加）；由 `applyOps` 统一自动维护并在 Undo/Redo 中精确还原；容器动态派生 `subtreeUpdatedAt`；接受外部文件变更时自动补齐/刷新变更节点时间戳并回写磁盘；Inspector 抽屉新增时间记录展示 |
 | v1.4 | 新增独立功能规范 [周报自动生成（Activity）](./features/weekly-report.md)：基于节点时间戳与当前图态的确定性活动简报编译、CLI `tchain activity`、MCP `get_graph_activity`、HTTP API 与 Web 顶栏轻入口设计 |
+| v1.5 | 新增独立功能规范 [多图谱与跨图跳转引用（Linked Graph）](./features/multi-graph.md)：明确单工作区多图谱需求背景与四大组织范式；节点新增可选一等字段 `linkedGraph`；在保留父节点显式 `status` 与单图纯函数边界的前提下，融合跨图低摩擦跳转（门户入口/叶子双击/返回栈/URL 路由/汇报态继承）与父图对子图谱的实时只读进度叠加及背离轻提醒 |
 
 ---
 
@@ -171,6 +172,7 @@ flowchart LR
 | `statusNote` | string? | 状态备注，语义由 `status` 决定：`blocked` 时为阻塞原因，`parked` 时为搁置原因与恢复条件，`discarded` 时为否决原因 |
 | `metrics[]` | `{ label, value, tone? }[]` | 结构化量化指标，`tone ∈ neutral / positive / warning` |
 | `attachments[]` | `{ path? , url? , title?, note? }[]` | 证据挂载。`path` 与 `url` 必须且只能填一个；`path` 是**相对工作区根目录的 POSIX 路径**（`/` 分隔，存储解码后的原文，不存 `%20`）；附件类型由扩展名或 URL 推导 |
+| `linkedGraph` | `{ graphId, nodeId?, label? }?` | 关联子图谱入口（可选）。指向同一工作区内的目标图谱（及可选锚点节点），用于父图实时只读展示子图谱进度与低摩擦一键跳转；不改变父节点显式 `status`，详见 [多图谱与跨图跳转引用](./features/multi-graph.md) |
 | `report` | boolean? | 覆盖汇报态的默认可见规则 |
 | `createdAt` | string? | 节点创建时间（ISO 8601 UTC，由变更管线在 `add_node` 时自动写入，之后不变） |
 | `updatedAt` | string? | 节点最近更新时间（ISO 8601 UTC，节点语义内容或状态发生实质变更时自动刷新） |
@@ -204,6 +206,7 @@ type Node = {
   conclusion?: string;
   metrics?: { label: string; value: string; tone?: "neutral" | "positive" | "warning" }[];
   attachments?: { path?: string; url?: string; title?: string; note?: string }[];
+  linkedGraph?: { graphId: string; nodeId?: string; label?: string }; // 可选子图谱入口，详见 features/multi-graph.md
   report?: boolean;
   createdAt?: string;                    // ISO 8601 UTC；可选，向后兼容历史图谱，由系统自动维护
   updatedAt?: string;                    // ISO 8601 UTC；内容或状态实质变化时刷新
@@ -235,7 +238,8 @@ type Edge = {
 - `discarded` / `blocked` / `parked` 缺少 `statusNote`；
 - 附件路径指向的文件不存在；
 - 容器显式填写的 `status` 与汇总结果冲突（如容器写 `done`，但仍有子节点 `active`）；
-- 同一图中存在多个 `goal` 顶层节点（允许，仅提示）。
+- 同一图中存在多个 `goal` 顶层节点（允许，仅提示）；
+- `linkedGraph` 自指本图、目标图谱不存在/校验失败，或指定 `nodeId` 不存在（仅警告，不阻断主图保存；详见 [多图谱与跨图跳转引用](./features/multi-graph.md)）。
 
 **错误格式**统一为结构化对象，便于 Agent 自行修正：
 
@@ -256,7 +260,7 @@ type Edge = {
 
 - 两空格缩进，UTF-8，LF 换行，文件末尾保留换行；
 - 顶层字段顺序固定：`$schema, schemaVersion, id, title, layout, nodes, edges`；
-- 节点字段顺序固定：`id, parentId, type, title, status, statusNote, description, conclusion, metrics, attachments, report, createdAt, updatedAt, statusChangedAt`；边字段顺序固定：`source, target, kind`；
+- 节点字段顺序固定：`id, parentId, type, title, status, statusNote, description, conclusion, metrics, attachments, linkedGraph, report, createdAt, updatedAt, statusChangedAt`；边字段顺序固定：`source, target, kind`；
 - `nodes` 保持模型顺序（即同级顺序）；`edges` 按 `nodes` 中 source 的位置、再按 target 的位置排序；
 - 省略空数组、空字符串和默认值（如 `kind: "flow"`）；时间戳统一归一化为 UTC ISO 字符串（`.toISOString()`）；
 - 附件路径统一为 `/` 分隔。
@@ -320,7 +324,7 @@ G   公告分析是否值得投入数万元？（decision 容器）
 
 桌面端主界面由三个区域组成：
 
-- **顶部控制栏**：图谱选择器、层级面包屑、视图切换器、已废弃/已搁置显隐开关、版本历史、待审 Patch 徽章、搜索；
+- **顶部控制栏**：图谱选择器、跨图返回胶囊与层级面包屑、视图切换器、已废弃/已搁置显隐开关、版本历史、待审 Patch 徽章、搜索（跨图导航、URL 路由同步与子图谱进度门户详见 [多图谱与跨图跳转引用](./features/multi-graph.md)）；
 - **中央画布**：React Flow 渲染，节点位置锁定，只能平移和缩放；布局由 ELK.js 自动计算；
 - **右侧 Inspector 抽屉**：节点详情、指标、结论、证据预览；Phase 2 起提供编辑表单。
 
@@ -453,7 +457,7 @@ flowchart LR
 
 - 同一批操作**按顺序执行**，后面的操作可以引用前面新增的节点；
 - **节点时间戳自动维护与精确还原**：
-  - 正常写入（人工编辑、Patch 应用）向 `applyOps` 注入当前 UTC 时间 `now`：`add_node` 自动写入 `createdAt`、`updatedAt`（若带 `status` 同时写入 `statusChangedAt`）；`update_node` 仅在语义内容字段（`type`、`title`、`status`、`statusNote`、`description`、`conclusion`、`metrics`、`attachments`、`report`）实际变化时刷新 `updatedAt`，在 `status` 变化时刷新 `statusChangedAt`。
+  - 正常写入（人工编辑、Patch 应用）向 `applyOps` 注入当前 UTC 时间 `now`：`add_node` 自动写入 `createdAt`、`updatedAt`（若带 `status` 同时写入 `statusChangedAt`）；`update_node` 仅在语义内容字段（`type`、`title`、`status`、`statusNote`、`description`、`conclusion`、`metrics`、`attachments`、`linkedGraph`、`report`）实际变化时刷新 `updatedAt`，在 `status` 变化时刷新 `statusChangedAt`。
   - 纯同级重排（`after`）、移动父容器（`parentId`）、无实际字段变化更新，以及容器拆散（`remove_node { cascade: false }`）引起子节点上移，均不刷新节点时间戳。
   - `update_node` 生成的 `inverse` ops 会完整记录旧时间戳（含原本无时间戳时的 `unset`），前端撤销/重做通过 `preserveTimestamps: true` 跳过 `now` 注入，确保精确还原旧时间戳或空白状态；`diff` 与 Patch 冲突检测（`before`）仅比对语义字段，不把时间戳当作变更噪点。
 - “废弃时缺少 `statusNote`”“附件不存在”这类检查属于校验器的 lint 警告，不需要单独的操作类型。
@@ -513,22 +517,22 @@ flowchart LR
 
 ### 7.5 MCP Server 工具清单
 
-共享部署使用 `tchain serve` 同进程提供的 `/mcp`（Streamable HTTP，无状态 JSON 响应）。每个服务固定绑定一个工作区；多个 Codex/Cursor 客户端配置同一 URL，各请求隔离协议状态，共享文件存储及现有写锁/CAS/Patch 审查管线。HTTP MCP 复用 Web 服务的 token、Host/Origin 与跨站请求校验。无独立 SSE 流或会话，GET/DELETE 返回 405。
+共享部署使用 `tchain serve` 同进程提供的 `/mcp`（Streamable HTTP，无状态 JSON 响应）。每个服务固定绑定一个工作区；多个 Codex/Cursor 客户端配置同一 URL，各请求隔离协议状态，共享文件存储及现有写锁/CAS/Patch 审查管线。HTTP MCP 复用 Web 服务的 Host/Origin 与跨站请求校验。无独立 SSE 流或会话，GET/DELETE 返回 405。
 
-`serve` 以真实工作区路径识别实例，启动锁串行化并发启动；复用前验证存活 PID、鉴权健康接口、工作区、随机实例 ID 与 MCP URL。PID 已不存在时恢复，PID 存活但校验失败时拒绝重复启动。token 持久保存在 `.thoughtchain/.server-token`，实例信息保存在 `server.json`；两者及启动锁均忽略版本控制。stdio 保留为兼容入口，不对其应用“工作区单进程”锁，因为独立 stdio 客户端需要独立通信管道。
+`serve` 以真实工作区路径识别实例，启动锁串行化并发启动；复用前验证存活 PID、健康接口、工作区、随机实例 ID 与 MCP URL。PID 已不存在时恢复，PID 存活但校验失败时拒绝重复启动。实例信息保存在 `server.json`，实例文件及启动锁均忽略版本控制。stdio 保留为兼容入口，不对其应用“工作区单进程”锁，因为独立 stdio 客户端需要独立通信管道。
 
 工具入参 Schema 直接复用 `core` 中的 Zod 定义；工具描述中明确写出“**修改图谱请调用 `propose_graph_patch`，不要直接编辑 `.tgraph.json`**”。
 
 #### 只读工具（Context Discovery）
 
-1. `list_graphs()`：所有图谱的元数据、当前哈希与焦点节点列表。
-2. `get_graph_overview(graphId, maxDepth?)`：顶层结构、关键决策、进行中分支、已搁置路线概览。
+1. `list_graphs()`：所有图谱的元数据、当前哈希、派生汇总状态（`derivedStatus`）、最近更新时间（`lastUpdatedAt`）与焦点节点列表。
+2. `get_graph_overview(graphId, maxDepth?)`：顶层结构、关键决策、进行中分支、已搁置路线概览（节点含 `linkedGraph` 时一并透出）。
 3. `get_node_context(graphId, nodeId, format = "md", maxTokens?)`：**上下文编译器**。默认输出 Markdown，比 JSON 更省 token，固定包含 6 段：
    - ① **全局目标**：所属的 `goal` 节点及其当前状态；
    - ② **决策来路**：包含链 + 上游 `decision` / `milestone` 节点及其 `conclusion`；
    - ③ **避坑约束**：同级及上游有效状态为 `discarded` 的方案及其否决原因；
    - ④ **可恢复路线**：同级及上游有效状态为 `parked` 的路线及其搁置原因和恢复条件；
-   - ⑤ **当前任务与邻接节点**：节点详情、指标、前置依赖、直接下游；
+   - ⑤ **当前任务与邻接节点**：节点详情、指标、前置依赖、直接下游（节点含 `linkedGraph` 时附带跨图查询指引）；
    - ⑥ **关联证据路径**：相关节点挂载的文件相对路径，方便 Agent 直接读取。
 
    超出 `maxTokens` 时，按 ⑥ → ④ → ② 的顺序裁剪远端内容。
@@ -644,7 +648,6 @@ tchain/
 只监听 localhost 并不足够：浏览器中的任意网页都能向 `127.0.0.1` 发请求（CSRF），也可以借助 DNS rebinding 读取响应。而本服务恰好能读取工作区文件。因此：
 
 - 只绑定 `127.0.0.1`；
-- `tchain serve` 启动时生成随机 token，打印带 token 的访问 URL；首次访问后写入 `HttpOnly; SameSite=Strict` cookie；
 - 所有 HTTP / SSE 请求校验 `Host`（必须是 `127.0.0.1:<port>` 或 `localhost:<port>`）和 `Origin`；
 - 文件读取接口：`realpath` 后必须仍在工作区根目录内（防止 symlink 逃逸）；拒绝 `.env*`、`.git/` 以及 `.thoughtchain/.lock`；只允许白名单内的扩展名。
 
@@ -696,7 +699,7 @@ flowchart LR
 ### Phase 1：只读工作台 + 现场汇报可用
 
 - **交付范围**：
-  - `tchain serve`（Hono + SSE + chokidar + token 鉴权 + 文件读取边界）、`tchain list`；
+  - `tchain serve`（Hono + SSE + chokidar + Host/Origin 校验 + 文件读取边界）、`tchain list`；
   - `project()` 投影流水线全部步骤；React Flow 绝对坐标渲染 + ELK Worker + 自定义折线边；
   - 原地展开/折叠、双击钻入、面包屑、外部节点桩、已否决/已搁置胶囊；
   - 「全量工作态」「焦点态」「汇报态（含现场下钻）」三视图切换；

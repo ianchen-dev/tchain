@@ -50,14 +50,13 @@ function sameWorkspace(a: string, b: string): boolean {
 
 /** CLI entry point: one Web + HTTP MCP listener per canonical workspace. */
 export async function ensureWorkspaceService(
-  options: Omit<StartServerOptions, "token" | "instanceId">
+  options: Omit<StartServerOptions, "instanceId">
 ): Promise<WorkspaceService> {
   const workspaceRoot = fs.realpathSync.native(path.resolve(options.workspaceRoot));
   const requestedWebDist = options.webDistDir === undefined ? undefined : validateWebDistDir(options.webDistDir);
   const stateDir = path.join(workspaceRoot, ".thoughtchain");
   fs.mkdirSync(stateDir, { recursive: true });
   const recordFile = path.join(stateDir, "server.json");
-  const tokenFile = path.join(stateDir, ".server-token");
   const lockOptions = {
     lockfilePath: path.join(stateDir, ".server-start.lock"),
     realpath: false,
@@ -69,25 +68,16 @@ export async function ensureWorkspaceService(
     // Upgrade existing workspaces without rewriting their graphs or schema.
     const ignoreFile = path.join(stateDir, ".gitignore");
     const existing = fs.existsSync(ignoreFile) ? fs.readFileSync(ignoreFile, "utf8") : "";
-    const entries = ["server.json", ".server-token", ".server-start.lock/"];
+    const entries = ["server.json", ".server-start.lock/"];
     const missing = entries.filter((entry) => !existing.split(/\r?\n/).includes(entry));
     if (missing.length) {
       fs.appendFileSync(ignoreFile, `${existing && !existing.endsWith("\n") ? "\n" : ""}${missing.join("\n")}\n`);
     }
 
-    let token: string;
-    if (fs.existsSync(tokenFile)) {
-      token = fs.readFileSync(tokenFile, "utf8").trim();
-      if (!/^[a-f0-9]{48}$/.test(token)) throw new Error(`Invalid service token file: ${tokenFile}`);
-    } else {
-      token = crypto.randomBytes(24).toString("hex");
-      fs.writeFileSync(tokenFile, `${token}\n`, { flag: "wx", mode: 0o600 });
-    }
-
     const describe = (record: Instance, reused: boolean, server?: RunningServer): WorkspaceService => ({
       ...record,
       host: "127.0.0.1",
-      url: `http://127.0.0.1:${record.port}/?token=${token}`,
+      url: `http://127.0.0.1:${record.port}/`,
       mcpUrl: `http://127.0.0.1:${record.port}/mcp`,
       reused,
       server,
@@ -95,17 +85,16 @@ export async function ensureWorkspaceService(
     });
     const previous = readInstance(recordFile);
     if (previous && isAlive(previous.pid)) {
-      // A PID alone is insufficient: verify authenticated identity at its endpoint.
+      // A PID alone is insufficient: verify service identity at its endpoint.
       let health: Record<string, unknown>;
       try {
         const response = await fetch(`http://127.0.0.1:${previous.port}/api/health`, {
-          headers: { Authorization: `Bearer ${token}` },
           signal: AbortSignal.timeout(1500)
         });
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         health = await response.json() as Record<string, unknown>;
       } catch {
-        throw new Error(`Workspace service PID ${previous.pid} is alive but failed authentication/health checks; refusing to start a duplicate.`);
+        throw new Error(`Workspace service PID ${previous.pid} is alive but failed health checks; refusing to start a duplicate.`);
       }
       if (!sameWorkspace(previous.workspaceRoot, workspaceRoot) ||
           health.workspaceRoot !== previous.workspaceRoot || health.pid !== previous.pid ||
@@ -120,7 +109,7 @@ export async function ensureWorkspaceService(
     }
 
     const instanceId = crypto.randomUUID();
-    const server = await startWorkbenchServer({ ...options, workspaceRoot, token, instanceId });
+    const server = await startWorkbenchServer({ ...options, workspaceRoot, instanceId });
     const record: Instance = { version: 1, workspaceRoot, pid: process.pid, instanceId, port: server.port };
     try {
       await writeFileAtomic(recordFile, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });

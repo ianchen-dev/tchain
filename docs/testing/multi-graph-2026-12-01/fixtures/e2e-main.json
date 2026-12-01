@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "id": "e2e-main",
+  "title": "E2E 项目总图",
+  "nodes": [
+    {
+      "id": "Root",
+      "type": "goal",
+      "title": "E2E 总目标",
+      "report": true
+    },
+    {
+      "id": "Branch",
+      "parentId": "Root",
+      "type": "option",
+      "title": "专项分支",
+      "linkedGraph": {
+        "graphId": "e2e-child",
+        "nodeId": "Target",
+        "label": "容器子图入口"
+      },
+      "report": true
+    },
+    {
+      "id": "Entry",
+      "parentId": "Branch",
+      "type": "task",
+      "title": "专项叶子入口",
+      "status": "todo",
+      "linkedGraph": {
+        "graphId": "e2e-child",
+        "nodeId": "Target",
+        "label": "专项任务入口"
+      },
+      "report": true
+    },
+    {
+      "id": "Missing",
+      "parentId": "Root",
+      "type": "task",
+      "title": "缺失引用测试",
+      "status": "todo",
+      "linkedGraph": {
+        "graphId": "e2e-gone"
+      },
+      "report": true
+    },
+    {
+      "id": "Broken",
+      "parentId": "Root",
+      "type": "task",
+      "title": "损坏引用测试",
+      "status": "todo",
+      "linkedGraph": {
+        "graphId": "e2e-broken"
+      },
+      "report": true
+    },
+    {
+      "id": "Parked",
+      "parentId": "Root",
+      "type": "task",
+      "title": "搁置管理覆盖",
+      "status": "parked",
+      "linkedGraph": {
+        "graphId": "e2e-child"
+      },
+      "report": true
+    }
+  ],
+  "edges": []
+}

@@ -1,0 +1,81 @@
+[
+  {
+    "case": "双窗口 SSE 进度同步",
+    "result": "pass",
+    "elapsedMs": 328,
+    "detail": "子窗口完成 Target；父窗口 1/3→2/3，父节点仍 todo，提示阻塞；单次样本。"
+  },
+  {
+    "case": "显式状态同步与撤销按钮",
+    "result": "pass",
+    "detail": "Entry todo→active→todo，撤销栈正常。"
+  },
+  {
+    "case": "门户单击/锚点/刷新/返回链/浏览器前进后退",
+    "result": "pass",
+    "detail": "子图 Target 选中，刷新保留返回胶囊，返回恢复 Entry；back/forward 正确。"
+  },
+  {
+    "case": "容器/叶子双击及来源钻入恢复",
+    "result": "pass",
+    "detail": "容器双击 drill=Branch；叶子双击进入 child#Target；返回恢复 node=Entry&drill=Branch。"
+  },
+  {
+    "case": "汇报态跨图/锚点临时展示/Alt+Left 返回",
+    "result": "pass",
+    "detail": "汇报态跳 child#Target 及返回全程 view=report；Target 未设 report 仍可定位；门户无背离草稿提示。"
+  },
+  {
+    "case": "缺失/损坏图谱降级",
+    "result": "pass",
+    "detail": "门户标注缺失或存在错误，点击 toast，保留 main，不崩溃。"
+  },
+  {
+    "case": "容器门户/选择器主动切换清返回栈",
+    "result": "pass",
+    "detail": "容器头部门户进入 child#Target；选择器切回 main 后返回胶囊数为 0。"
+  },
+  {
+    "case": "折叠祖先锚点自动展开",
+    "result": "pass",
+    "detail": "同会话先折叠 child 全部容器，再从 main 门户跳转，ChildRoot/Group 展开并显示 Target。"
+  },
+  {
+    "case": "引用编辑/缺失锚点/清除引用/Ctrl+Z",
+    "result": "pass",
+    "detail": "编辑锚点 Gone 后保存；跳转根视图并 toast；恢复 Target；清除引用后 Ctrl+Z 还原。"
+  },
+  {
+    "case": "无效 URL 图谱回退",
+    "result": "pass",
+    "detail": "?graph=e2e-gone&view=report 回退到首张有效 child，保留汇报态并提示。"
+  },
+  {
+    "case": "容器门户布局",
+    "result": "out_of_scope",
+    "detail": "Branch 仅一个 Entry 子节点。有关联时 .tc-container-title 宽0px高76px，四字标题竖排且文本不可点击；清除关联后宽54px高19px，Ctrl+Z恢复后再次归零。 用户确认：早先已存在，非 multi-graph feature 引起，移交独立 fix，不计本 feature 失败。",
+    "originalResult": "fail",
+    "scope": "existing_issue",
+    "confirmationSource": "user",
+    "followUp": "docs/fixes/container-title-squeezed.md"
+  },
+  {
+    "case": "系统级全屏投屏",
+    "result": "pass",
+    "detail": "用户于 2026-12-01 补充确认系统级全屏正常 ✅；内部浏览器未重新执行该项验证。",
+    "originalResult": "unverified",
+    "originalDetail": "已点击全屏投屏并完成汇报态往返，但内部浏览器未给出可确认系统全屏的有效信号，不能据此判定产品成功或失败。",
+    "verificationSource": "user",
+    "verifiedDate": "2026-12-01"
+  },
+  {
+    "case": "MCP 待审 Patch 提示分级/浏览器复制 AI 上下文",
+    "result": "pass",
+    "detail": "MCP 向 child 提交待审 Patch；工作态门户 title 含待审角标与背离，汇报态均隐藏；复制内容含 child、Target 及 get_graph_overview 引导。"
+  },
+  {
+    "case": "HTTP MCP 读取工具",
+    "result": "pass",
+    "detail": "list_graphs 包含 derivedStatus/lastUpdatedAt；get_graph_overview 保留 linkedGraph；get_node_context 包含子图锚点及工具调用提示。"
+  }
+]

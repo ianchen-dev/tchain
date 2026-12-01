@@ -1,0 +1,42 @@
+{
+  "date": "2026-12-01",
+  "timezone": "Asia/Shanghai",
+  "browser": "ChatGPT in-app browser",
+  "testWorkspace": "C:\\Users\\xy\\AppData\\Local\\Temp\\tchain-multigraph-e2e-20261201-170734",
+  "origin": "http://127.0.0.1:4407",
+  "buildId": "666201263d96",
+  "files": [
+    {
+      "file": "packages/server/dist/cli.js",
+      "sha256": "23683aeed93fcc8db4a61cdb62a320579694c8f70e34206171503f8860db5aae"
+    },
+    {
+      "file": "packages/web/dist/index.html",
+      "sha256": "666201263d96835c29d224c36b8abca78fe27fe1dc3ed694f77d2b0f9a1bed94"
+    },
+    {
+      "file": "packages/web/src/styles.css",
+      "sha256": "e00286340246c41e88be2e8ba71dc2a1bfaec7cb3656a7548ccd8c82864da466"
+    },
+    {
+      "file": "packages/web/src/components/ContainerNode.tsx",
+      "sha256": "7e13203aa46c8961bb761d7bdcdb830d4077f73db8d069372b8a78c403eef1ec"
+    }
+  ],
+  "resultGroups": {
+    "pass": 13,
+    "out_of_scope": 1
+  },
+  "originalResultGroups": {
+    "pass": 12,
+    "fail": 1,
+    "unverified": 1
+  },
+  "resultUpdate": {
+    "date": "2026-12-01",
+    "source": "user",
+    "browserPassedGroups": 12,
+    "userVerifiedGroups": 1,
+    "excludedExistingIssues": 1
+  }
+}

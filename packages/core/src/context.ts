@@ -1,5 +1,5 @@
 import { deriveGraph } from "./derive.js";
-import type { Attachment, EdgeKind, Graph, Metric, Node, Status } from "./schema.js";
+import type { Attachment, EdgeKind, Graph, LinkedGraph, Metric, Node, Status } from "./schema.js";
 
 export interface CompileContextOptions {
   format?: "md" | "json";
@@ -17,6 +17,7 @@ export interface ContextNodeSummary {
   description?: string;
   conclusion?: string;
   metrics?: Metric[];
+  linkedGraph?: LinkedGraph;
 }
 
 export interface ContextEvidenceEntry {
@@ -35,6 +36,7 @@ export interface ContextNeighbor {
   effectiveStatus: Status;
   edgeKind: EdgeKind;
   conclusion?: string;
+  linkedGraph?: LinkedGraph;
 }
 
 export interface CompiledContextData {
@@ -99,6 +101,7 @@ function summarizeNode(
     title: node.title,
     status,
     effectiveStatus,
+    ...(node.linkedGraph ? { linkedGraph: node.linkedGraph } : {}),
     ...(inheritedStatusFrom ? { inheritedStatusFrom } : {}),
     ...(node.statusNote ? { statusNote: node.statusNote } : {}),
     ...(node.description ? { description: node.description } : {}),
@@ -110,6 +113,11 @@ function summarizeNode(
 function formatMetricsInline(metrics?: Metric[]): string {
   if (!metrics || metrics.length === 0) return "";
   return ` [${metrics.map((m) => `${m.label}: ${m.value}`).join(" | ")}]`;
+}
+
+function linkedGraphTag(node: { linkedGraph?: LinkedGraph }): string {
+  const link = node.linkedGraph;
+  return link ? ` [子图谱: ${link.graphId}${link.nodeId ? `#${link.nodeId}` : ""}]` : "";
 }
 
 function renderMarkdown(data: CompiledContextData): string {
@@ -135,7 +143,7 @@ function renderMarkdown(data: CompiledContextData): string {
   lines.push("## ② 决策来路");
   if (data.decisionPath.containmentChain.length > 0) {
     const breadcrumb = data.decisionPath.containmentChain
-      .map((n) => `${n.id} ${n.title} [${n.effectiveStatus}]`)
+      .map((n) => `${n.id} ${n.title} [${n.effectiveStatus}]${linkedGraphTag(n)}`)
       .join(" > ");
     lines.push(`- **所属层级**：${breadcrumb}`);
   }
@@ -145,7 +153,7 @@ function renderMarkdown(data: CompiledContextData): string {
     lines.push("- **上游关键决策 / 里程碑**：");
     for (const d of data.decisionPath.upstreamDecisions) {
       lines.push(
-        `  - **${d.id} ${d.title}** \`[${d.type} / ${d.effectiveStatus}]\`${formatMetricsInline(d.metrics)}`
+        `  - **${d.id} ${d.title}** \`[${d.type} / ${d.effectiveStatus}]\`${formatMetricsInline(d.metrics)}${linkedGraphTag(d)}`
       );
       if (d.conclusion) lines.push(`    - 结论：${d.conclusion}`);
       else if (d.description) lines.push(`    - 说明：${d.description}`);
@@ -196,37 +204,41 @@ function renderMarkdown(data: CompiledContextData): string {
   if (cur.target.description) lines.push(`  - 任务说明：${cur.target.description}`);
   if (cur.target.conclusion) lines.push(`  - 已有结论：${cur.target.conclusion}`);
   if (cur.target.statusNote) lines.push(`  - 状态备注：${cur.target.statusNote}`);
+  if (cur.target.linkedGraph) {
+    const { graphId, nodeId } = cur.target.linkedGraph;
+    lines.push(`  - 关联子图谱：\`${graphId}\`${nodeId ? `（锚点：\`${nodeId}\`）` : ""} — 可调用 \`get_graph_overview("${graphId}")\`${nodeId ? ` 或 \`get_node_context("${graphId}", "${nodeId}")\`` : ""} 获取子图详情`);
+  }
 
   if (cur.predecessors.length > 0) {
     lines.push("- **前置依赖**：");
     for (const p of cur.predecessors) {
       lines.push(
-        `  - ${p.id} ${p.title} \`[${p.effectiveStatus} via ${p.edgeKind}]\`${p.conclusion ? ` — ${p.conclusion}` : ""}`
+        `  - ${p.id} ${p.title} \`[${p.effectiveStatus} via ${p.edgeKind}]\`${linkedGraphTag(p)}${p.conclusion ? ` — ${p.conclusion}` : ""}`
       );
     }
   }
   if (cur.successors.length > 0) {
     lines.push("- **直接后续**：");
     for (const s of cur.successors) {
-      lines.push(`  - ${s.id} ${s.title} \`[${s.effectiveStatus} via ${s.edgeKind}]\``);
+      lines.push(`  - ${s.id} ${s.title} \`[${s.effectiveStatus} via ${s.edgeKind}]\`${linkedGraphTag(s)}`);
     }
   }
   if (cur.children.length > 0) {
     lines.push("- **包含子节点**：");
     for (const c of cur.children) {
-      lines.push(`  - ${c.id} ${c.title} \`[${c.type} / ${c.effectiveStatus}]\``);
+      lines.push(`  - ${c.id} ${c.title} \`[${c.type} / ${c.effectiveStatus}]\`${linkedGraphTag(c)}`);
     }
   }
   if (cur.revisesIncoming.length > 0) {
     lines.push("- **回流修正（输入）**：");
     for (const r of cur.revisesIncoming) {
-      lines.push(`  - ${r.id} ${r.title} \`[${r.effectiveStatus}]\``);
+      lines.push(`  - ${r.id} ${r.title} \`[${r.effectiveStatus}]\`${linkedGraphTag(r)}`);
     }
   }
   if (cur.revisesOutgoing.length > 0) {
     lines.push("- **回流修正（输出）**：");
     for (const r of cur.revisesOutgoing) {
-      lines.push(`  - ${r.id} ${r.title} \`[${r.effectiveStatus}]\``);
+      lines.push(`  - ${r.id} ${r.title} \`[${r.effectiveStatus}]\`${linkedGraphTag(r)}`);
     }
   }
   lines.push("");
@@ -388,6 +400,7 @@ export function compileContext(
       type: n.type,
       effectiveStatus: derived.effectiveStatus.get(n.id) ?? "todo",
       edgeKind: kind ?? "flow",
+      ...(n.linkedGraph ? { linkedGraph: n.linkedGraph } : {}),
       ...(n.conclusion ? { conclusion: n.conclusion } : {})
     };
   };

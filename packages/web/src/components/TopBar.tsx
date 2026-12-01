@@ -57,6 +57,9 @@ export function TopBar() {
   const warnings = useWorkbenchStore((s) => s.warnings);
   const view = useWorkbenchStore((s) => s.view);
   const drillRoot = useWorkbenchStore((s) => s.drillRoot);
+  const graphNavStack = useWorkbenchStore((s) => s.graphNavStack);
+  const returnToGraph = useWorkbenchStore((s) => s.returnToGraph);
+  const loading = useWorkbenchStore((s) => s.loading);
   const collapsed = useWorkbenchStore((s) => s.collapsedByView[s.view]);
   const showDiscarded = useWorkbenchStore((s) => s.showDiscarded);
   const showParked = useWorkbenchStore((s) => s.showParked);
@@ -359,9 +362,14 @@ export function TopBar() {
         </div>
       </div>
 
-      {breadcrumbs.length > 1 && (
+      {(breadcrumbs.length > 1 || graphNavStack.length > 0) && (
         <div className="tc-breadcrumb-bar">
           <nav className="tc-breadcrumbs" aria-label="层级面包屑">
+            {graphNavStack.length > 0 && <button type="button" className="tc-graph-return" disabled={loading}
+              title={`${graphNavStack.map((entry) => `${entry.graphTitle} · ${entry.fromNodeId} ${entry.fromNodeTitle}`).join(" → ")}\nAlt + ← 返回`}
+              onClick={() => void returnToGraph()}>
+              ← 返回「{graphNavStack.at(-1)!.graphTitle} · {graphNavStack.at(-1)!.fromNodeId}」
+            </button>}
             {breadcrumbs.map((crumb, idx) => {
               const isLast = idx === breadcrumbs.length - 1;
               return (

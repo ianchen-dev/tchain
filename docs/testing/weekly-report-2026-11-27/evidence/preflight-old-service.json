@@ -1,0 +1,9 @@
+{
+  "port": 4399,
+  "pid": 93300,
+  "authenticatedHealth": 200,
+  "bearerActivityStatus": 401,
+  "queryActivityStatus": 200,
+  "queryActivityContent": "HTML frontend fallback; no activity route",
+  "action": "Restarted this identified test-workspace service after successful build; original graphs preserved."
+}

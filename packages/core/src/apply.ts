@@ -331,7 +331,9 @@ export function applyOps(
 
       // Record inverse for all touched fields
       for (const field of MUTABLE_NODE_FIELDS) {
-        const isUnset = unsetFields.has(field) || (field === "parentId" && setObj.parentId === null);
+        const isUnset = unsetFields.has(field) ||
+          (field === "parentId" && setObj.parentId === null) ||
+          (field === "linkedGraph" && setObj.linkedGraph === null);
         const isSet =
           !isUnset &&
           Object.prototype.hasOwnProperty.call(setObj, field) &&

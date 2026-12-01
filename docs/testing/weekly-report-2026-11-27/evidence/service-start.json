@@ -1,0 +1,29 @@
+{
+  "ok": true,
+  "workspace": "C:\\aProject\\tchain\\.test-workspace-timestamps",
+  "host": "127.0.0.1",
+  "port": 4399,
+  "url": "http://127.0.0.1:4399/?token=[REDACTED]",
+  "mcpUrl": "http://127.0.0.1:4399/mcp",
+  "tokenFile": "C:\\aProject\\tchain\\.test-workspace-timestamps\\.thoughtchain\\.server-token",
+  "reused": false,
+  "pid": 60020,
+  "graphs": [
+    {
+      "id": "announcement-pipeline",
+      "title": "公告采集解析方案决策链",
+      "valid": true,
+      "counts": {
+        "active": 3,
+        "todo": 9,
+        "blocked": 0,
+        "done": 13,
+        "parked": 3,
+        "discarded": 2,
+        "total": 38,
+        "leafTotal": 30,
+        "containerTotal": 8
+      }
+    }
+  ]
+}

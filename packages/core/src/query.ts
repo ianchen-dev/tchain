@@ -1,9 +1,10 @@
 import { hashGraph } from "./canonicalize.js";
 import { deriveGraph } from "./derive.js";
 import { computeFocus } from "./focus.js";
-import type { Graph, Node, Status } from "./schema.js";
+import type { Graph, LinkedGraph, Node, Status } from "./schema.js";
 
 export interface OverviewTreeNode {
+  linkedGraph?: LinkedGraph;
   id: string;
   type: Node["type"];
   title: string;
@@ -32,17 +33,20 @@ export interface GraphOverview {
     isFallback: boolean;
   };
   keyDecisions: Array<{
+    linkedGraph?: LinkedGraph;
     id: string;
     title: string;
     effectiveStatus: Status;
     conclusion?: string;
   }>;
   parkedRoutes: Array<{
+    linkedGraph?: LinkedGraph;
     id: string;
     title: string;
     statusNote?: string;
   }>;
   discardedNodes: Array<{
+    linkedGraph?: LinkedGraph;
     id: string;
     title: string;
     statusNote?: string;
@@ -84,6 +88,7 @@ export function getGraphOverview(graph: Graph, maxDepth = 2): GraphOverview {
       const item: OverviewTreeNode = {
         id: n.id,
         type: n.type,
+        ...(n.linkedGraph ? { linkedGraph: n.linkedGraph } : {}),
         title: n.title,
         status: derived.resolvedStatus.get(id) ?? "todo",
         effectiveStatus: derived.effectiveStatus.get(id) ?? "todo",
@@ -103,6 +108,7 @@ export function getGraphOverview(graph: Graph, maxDepth = 2): GraphOverview {
     .map((n) => ({
       id: n.id,
       title: n.title,
+      ...(n.linkedGraph ? { linkedGraph: n.linkedGraph } : {}),
       effectiveStatus: derived.effectiveStatus.get(n.id) ?? "todo",
       ...(n.conclusion ? { conclusion: n.conclusion } : {})
     }));
@@ -112,6 +118,7 @@ export function getGraphOverview(graph: Graph, maxDepth = 2): GraphOverview {
     .map((n) => ({
       id: n.id,
       title: n.title,
+      ...(n.linkedGraph ? { linkedGraph: n.linkedGraph } : {}),
       ...(n.statusNote ? { statusNote: n.statusNote } : {})
     }));
 
@@ -120,6 +127,7 @@ export function getGraphOverview(graph: Graph, maxDepth = 2): GraphOverview {
     .map((n) => ({
       id: n.id,
       title: n.title,
+      ...(n.linkedGraph ? { linkedGraph: n.linkedGraph } : {}),
       ...(n.statusNote ? { statusNote: n.statusNote } : {})
     }));
 

@@ -1,0 +1,191 @@
+{
+  "graphId": "announcement-pipeline",
+  "graphTitle": "公告采集解析方案决策链",
+  "window": {
+    "sinceIso": "2026-11-19T16:00:00.000Z",
+    "untilIso": "2026-11-27T15:59:59.999Z",
+    "nowIso": "2026-11-27T08:24:21.269Z",
+    "sinceExpr": "2026-11-20",
+    "untilExpr": "2026-11-27",
+    "tzOffsetMinutes": 480
+  },
+  "coverage": {
+    "totalNodes": 38,
+    "timestampedNodes": 6,
+    "untrackedNodes": 32
+  },
+  "counts": {
+    "done": 0,
+    "progressed": 4,
+    "blockedOrParkedOrDiscarded": 0,
+    "discarded": 0,
+    "created": 2,
+    "ongoingBlocked": 0,
+    "ongoingActiveUntouched": 0,
+    "nextReady": 3
+  },
+  "sections": {
+    "done": [],
+    "progressed": [
+      {
+        "id": "K1",
+        "type": "task",
+        "title": "按公告类别统计数量、页数和文本长度",
+        "breadcrumb": [
+          "G 公告分析是否值得投入数万元？",
+          "H 小规模研究公告分析的价值",
+          "K 研究可筛除或替代的公告类别"
+        ],
+        "status": "active",
+        "effectiveStatus": "active",
+        "eventAt": "2026-11-26T10:02:30.746Z",
+        "tags": [],
+        "description": "筛选可剔除或可用结构化数据替代的类别",
+        "conclusion": "已有近一年公告类别筛选命中数统计；分类可能重叠，尚未完成按类别统计 PDF 页数和文本长度，不能据此认定本任务已完成",
+        "statusNote": "1",
+        "attachments": [
+          {
+            "path": "全市场公告采集解析与多空分析/公告类别分布.md",
+            "title": "公告类别分布"
+          }
+        ]
+      },
+      {
+        "id": "K4",
+        "type": "task",
+        "title": "按实际计费单位测算节省额",
+        "breadcrumb": [
+          "G 公告分析是否值得投入数万元？",
+          "H 小规模研究公告分析的价值",
+          "K 研究可筛除或替代的公告类别"
+        ],
+        "status": "active",
+        "effectiveStatus": "active",
+        "eventAt": "2026-11-26T09:56:12.238Z",
+        "tags": [],
+        "description": "云解析按可跳过的 PDF 计费量计算，模型按替代前后的 token 差额计算"
+      },
+      {
+        "id": "K3",
+        "type": "task",
+        "title": "核对已有结构化财报数据的覆盖范围",
+        "breadcrumb": [
+          "G 公告分析是否值得投入数万元？",
+          "H 小规模研究公告分析的价值",
+          "K 研究可筛除或替代的公告类别"
+        ],
+        "status": "todo",
+        "effectiveStatus": "todo",
+        "eventAt": "2026-11-26T09:54:37.507Z",
+        "tags": [],
+        "description": "覆盖分析所需信息时，筛除对应的财报原件",
+        "conclusion": "实测：Patch更新内容触发updatedAt"
+      },
+      {
+        "id": "K2",
+        "type": "task",
+        "title": "优先评估财报原件",
+        "breadcrumb": [
+          "G 公告分析是否值得投入数万元？",
+          "H 小规模研究公告分析的价值",
+          "K 研究可筛除或替代的公告类别"
+        ],
+        "status": "active",
+        "effectiveStatus": "active",
+        "eventAt": "2026-11-26T09:52:08.862Z",
+        "tags": [],
+        "description": "财报原件约占公告总数 7%，每份平均约 10 万字符，优先评估能否用已有结构化财报数据替代",
+        "metrics": [
+          {
+            "label": "数量占比",
+            "value": "~7%",
+            "tone": "neutral"
+          },
+          {
+            "label": "单份长度",
+            "value": "~10万字符",
+            "tone": "warning"
+          }
+        ]
+      }
+    ],
+    "blockedOrParkedOrDiscarded": [],
+    "created": [
+      {
+        "id": "K8",
+        "type": "task",
+        "title": "实测：外部手改新增节点",
+        "breadcrumb": [
+          "G 公告分析是否值得投入数万元？",
+          "H 小规模研究公告分析的价值",
+          "K 研究可筛除或替代的公告类别"
+        ],
+        "status": "todo",
+        "effectiveStatus": "todo",
+        "eventAt": "2026-11-26T09:56:12.238Z",
+        "tags": []
+      },
+      {
+        "id": "K7",
+        "type": "task",
+        "title": "实测：AI提案新增节点时间戳",
+        "breadcrumb": [
+          "G 公告分析是否值得投入数万元？",
+          "H 小规模研究公告分析的价值",
+          "K 研究可筛除或替代的公告类别"
+        ],
+        "status": "todo",
+        "effectiveStatus": "todo",
+        "eventAt": "2026-11-26T09:54:37.507Z",
+        "tags": []
+      }
+    ],
+    "ongoingBlocked": [],
+    "ongoingActiveUntouched": [],
+    "nextReady": [
+      {
+        "id": "K3",
+        "type": "task",
+        "title": "核对已有结构化财报数据的覆盖范围",
+        "breadcrumb": [
+          "G 公告分析是否值得投入数万元？",
+          "H 小规模研究公告分析的价值",
+          "K 研究可筛除或替代的公告类别"
+        ],
+        "status": "todo",
+        "effectiveStatus": "todo",
+        "tags": [],
+        "description": "覆盖分析所需信息时，筛除对应的财报原件",
+        "conclusion": "实测：Patch更新内容触发updatedAt"
+      },
+      {
+        "id": "K5",
+        "type": "task",
+        "title": "对照全量处理基线复核节省比例",
+        "breadcrumb": [
+          "G 公告分析是否值得投入数万元？",
+          "H 小规模研究公告分析的价值",
+          "K 研究可筛除或替代的公告类别"
+        ],
+        "status": "todo",
+        "effectiveStatus": "todo",
+        "tags": [],
+        "description": "初步预计 PDF 解析费和 token 费用可节省 10% 以上"
+      },
+      {
+        "id": "K8",
+        "type": "task",
+        "title": "实测：外部手改新增节点",
+        "breadcrumb": [
+          "G 公告分析是否值得投入数万元？",
+          "H 小规模研究公告分析的价值",
+          "K 研究可筛除或替代的公告类别"
+        ],
+        "status": "todo",
+        "effectiveStatus": "todo",
+        "tags": []
+      }
+    ]
+  },
+  "truncatedSections": []
+}

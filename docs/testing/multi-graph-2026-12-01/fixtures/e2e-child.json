@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "id": "e2e-child",
+  "title": "E2E 专项图谱",
+  "nodes": [
+    {
+      "id": "ChildRoot",
+      "type": "goal",
+      "title": "专项目标",
+      "report": true
+    },
+    {
+      "id": "Group",
+      "parentId": "ChildRoot",
+      "type": "option",
+      "title": "任务容器",
+      "report": true
+    },
+    {
+      "id": "Target",
+      "parentId": "Group",
+      "type": "task",
+      "title": "锚点任务",
+      "status": "active"
+    },
+    {
+      "id": "Done",
+      "parentId": "Group",
+      "type": "task",
+      "title": "已完成任务",
+      "status": "done"
+    },
+    {
+      "id": "Block",
+      "parentId": "Group",
+      "type": "task",
+      "title": "阻塞任务",
+      "status": "blocked"
+    },
+    {
+      "id": "Discard",
+      "parentId": "Group",
+      "type": "option",
+      "title": "否决方案",
+      "status": "discarded"
+    }
+  ],
+  "edges": []
+}

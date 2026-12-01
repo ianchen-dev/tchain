@@ -21,6 +21,7 @@ import {
 import {
   initWorkspace,
   makeFileExistsChecker,
+  makeLinkedGraphResolver,
   resolveGraphFiles,
   resolveWorkspaceRoot
 } from "./workspace.js";
@@ -126,7 +127,7 @@ export function createProgram(): Command {
           };
         }
 
-        const validation = validateGraph(parsed.data, { fileExists });
+        const validation = validateGraph(parsed.data, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspace) });
         if (!validation.ok) allOk = false;
 
         const graphObj = parsed.data as Partial<Graph>;
@@ -436,7 +437,7 @@ export function createProgram(): Command {
         }
 
         const fileExists = makeFileExistsChecker(workspace);
-        const validation = validateGraph(parsed.data, { fileExists });
+        const validation = validateGraph(parsed.data, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspace) });
         if (!validation.ok) {
           printJson({
             ok: false,
@@ -510,7 +511,6 @@ export function createProgram(): Command {
           port: running.port,
           url: running.url,
           mcpUrl: running.mcpUrl,
-          tokenFile: path.join(running.workspaceRoot, ".thoughtchain", ".server-token"),
           reused: running.reused,
           pid: running.pid,
           webAssets: running.webAssets ?? null,
@@ -688,7 +688,8 @@ export function createProgram(): Command {
         try {
           const loaded = readValidatedGraph(workspace, rec.patch.graphId);
           evaluation = evaluatePatchAgainstGraph(loaded.graph, rec.patch, {
-            fileExists: makeFileExistsChecker(workspace)
+            fileExists: makeFileExistsChecker(workspace),
+            resolveLinkedGraph: makeLinkedGraphResolver(workspace)
           });
         } catch {
           evaluation = null;

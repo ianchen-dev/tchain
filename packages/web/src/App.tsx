@@ -37,6 +37,14 @@ export function App() {
     void bootstrap();
   }, [bootstrap]);
 
+  useEffect(() => {
+    const onPopState = (event: PopStateEvent) => {
+      void useWorkbenchStore.getState().restoreGraphRoute(event.state?.graphNavStack);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+
   // Live SSE subscription (PRD §7.6 / §8.1)
   useEffect(() => {
     const es = new EventSource("/api/events");
@@ -55,7 +63,7 @@ export function App() {
     });
 
     es.addEventListener("patches:updated", () => {
-      void refreshPatches();
+      void refreshActiveGraph();
     });
 
     es.addEventListener("external:changed", () => {
@@ -67,6 +75,7 @@ export function App() {
     });
 
     es.addEventListener("graph:error", (ev: MessageEvent) => {
+      void refreshActiveGraph();
       try {
         const data = JSON.parse(String(ev.data)) as {
           graphId: string;
@@ -140,6 +149,11 @@ export function App() {
       if (inInput) return;
 
       const st = useWorkbenchStore.getState();
+      if (e.altKey && e.key === "ArrowLeft" && st.graphNavStack.length > 0) {
+        e.preventDefault();
+        void st.returnToGraph();
+        return;
+      }
       const canEdit = st.view !== "report" && st.reviewTarget === null;
 
       // Undo / Redo (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y)

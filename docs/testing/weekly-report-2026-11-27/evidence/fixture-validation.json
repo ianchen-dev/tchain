@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "errors": [],
+  "warnings": [
+    {
+      "level": "warning",
+      "path": "nodes[6].statusNote",
+      "code": "MISSING_STATUS_NOTE",
+      "message": "节点 HIDDEN 状态为 blocked，但未填写 statusNote",
+      "hint": "建议在 statusNote 中说明阻塞原因、搁置恢复条件或否决原因"
+    },
+    {
+      "level": "warning",
+      "path": "nodes[10].statusNote",
+      "code": "MISSING_STATUS_NOTE",
+      "message": "节点 LEGACY 状态为 blocked，但未填写 statusNote",
+      "hint": "建议在 statusNote 中说明阻塞原因、搁置恢复条件或否决原因"
+    }
+  ],
+  "diagnostics": [
+    {
+      "level": "warning",
+      "path": "nodes[6].statusNote",
+      "code": "MISSING_STATUS_NOTE",
+      "message": "节点 HIDDEN 状态为 blocked，但未填写 statusNote",
+      "hint": "建议在 statusNote 中说明阻塞原因、搁置恢复条件或否决原因"
+    },
+    {
+      "level": "warning",
+      "path": "nodes[10].statusNote",
+      "code": "MISSING_STATUS_NOTE",
+      "message": "节点 LEGACY 状态为 blocked，但未填写 statusNote",
+      "hint": "建议在 statusNote 中说明阻塞原因、搁置恢复条件或否决原因"
+    }
+  ]
+}

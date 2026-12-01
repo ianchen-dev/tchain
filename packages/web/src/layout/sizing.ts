@@ -69,6 +69,8 @@ export function getContainerPadding(rn: RenderNode, view: ViewMode): ContainerPa
   let top = isReport ? 72 : 58;
   if (hasMetrics) top += isReport ? 28 : 24;
   if (isReport && hasConclusion) top += 34;
+  // A linked container reserves room for the compact portal in its heading.
+  if (rn.node.linkedGraph) top += isReport ? 18 : 14;
 
   return {
     top,
@@ -122,6 +124,7 @@ export function estimateNodeSize(rn: RenderNode, view: ViewMode): NodeSize {
   }
 
   // Collapsed container footer (child count summary)
+  const portalHeight = rn.node.linkedGraph ? (isReport ? 44 : 38) : 0;
   if (rn.isCollapsed) {
     height += isReport ? 30 : 26;
   }
@@ -140,7 +143,7 @@ export function estimateNodeSize(rn: RenderNode, view: ViewMode): NodeSize {
 
   return {
     width,
-    height: Math.max(isReport ? 96 : 78, Math.ceil(height))
+    height: Math.max(isReport ? 96 : 78, Math.ceil(height)) + portalHeight
   };
 }
 

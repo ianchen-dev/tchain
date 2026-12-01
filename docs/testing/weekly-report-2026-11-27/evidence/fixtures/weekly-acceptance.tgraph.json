@@ -1,0 +1,147 @@
+{
+  "schemaVersion": 1,
+  "id": "weekly-acceptance",
+  "title": "周报实测规则图",
+  "nodes": [
+    {
+      "id": "ROOT",
+      "type": "goal",
+      "title": "测试根容器"
+    },
+    {
+      "id": "DONE",
+      "type": "task",
+      "title": "DONE",
+      "status": "done",
+      "parentId": "ROOT",
+      "createdAt": "2026-11-26T10:00:00+08:00",
+      "updatedAt": "2026-11-26T10:00:00+08:00",
+      "statusChangedAt": "2026-11-26T10:00:00+08:00",
+      "conclusion": "本周完成",
+      "attachments": [
+        {
+          "url": "https://example.com/evidence",
+          "title": "验收证据"
+        }
+      ]
+    },
+    {
+      "id": "SUPP",
+      "type": "task",
+      "title": "SUPP",
+      "status": "done",
+      "parentId": "ROOT",
+      "createdAt": "2026-11-05T10:00:00+08:00",
+      "updatedAt": "2026-11-26T10:00:00+08:00",
+      "statusChangedAt": "2026-11-05T10:00:00+08:00",
+      "conclusion": "已完成任务补充记录"
+    },
+    {
+      "id": "PROG",
+      "type": "task",
+      "title": "PROG",
+      "status": "active",
+      "parentId": "ROOT",
+      "createdAt": "2026-11-05T10:00:00+08:00",
+      "updatedAt": "2026-11-26T10:00:00+08:00",
+      "statusChangedAt": "2026-11-05T10:00:00+08:00"
+    },
+    {
+      "id": "NEW",
+      "type": "task",
+      "title": "NEW",
+      "status": "todo",
+      "parentId": "ROOT",
+      "createdAt": "2026-11-26T10:00:00+08:00",
+      "updatedAt": "2026-11-26T10:00:00+08:00",
+      "statusChangedAt": "2026-11-26T10:00:00+08:00"
+    },
+    {
+      "id": "PARK",
+      "type": "option",
+      "title": "PARK",
+      "status": "parked",
+      "parentId": "ROOT",
+      "createdAt": "2026-11-05T10:00:00+08:00",
+      "updatedAt": "2026-11-26T10:00:00+08:00",
+      "statusChangedAt": "2026-11-26T10:00:00+08:00",
+      "statusNote": "等待恢复条件"
+    },
+    {
+      "id": "HIDDEN",
+      "type": "task",
+      "title": "HIDDEN",
+      "status": "blocked",
+      "parentId": "PARK",
+      "createdAt": "2026-11-05T10:00:00+08:00",
+      "updatedAt": "2026-11-05T10:00:00+08:00",
+      "statusChangedAt": "2026-11-05T10:00:00+08:00"
+    },
+    {
+      "id": "DISCARD",
+      "type": "task",
+      "title": "DISCARD",
+      "status": "discarded",
+      "parentId": "ROOT",
+      "createdAt": "2026-11-05T10:00:00+08:00",
+      "updatedAt": "2026-11-26T10:00:00+08:00",
+      "statusChangedAt": "2026-11-26T10:00:00+08:00",
+      "statusNote": "费用过高"
+    },
+    {
+      "id": "NEWBLOCK",
+      "type": "task",
+      "title": "NEWBLOCK",
+      "status": "blocked",
+      "parentId": "ROOT",
+      "createdAt": "2026-11-05T10:00:00+08:00",
+      "updatedAt": "2026-11-26T10:00:00+08:00",
+      "statusChangedAt": "2026-11-26T10:00:00+08:00",
+      "statusNote": "本周新阻塞"
+    },
+    {
+      "id": "OLDBLOCK",
+      "type": "task",
+      "title": "OLDBLOCK",
+      "status": "blocked",
+      "parentId": "ROOT",
+      "createdAt": "2026-11-05T10:00:00+08:00",
+      "updatedAt": "2026-11-05T10:00:00+08:00",
+      "statusChangedAt": "2026-11-05T10:00:00+08:00",
+      "statusNote": "外部依赖未解除"
+    },
+    {
+      "id": "LEGACY",
+      "type": "task",
+      "title": "无时间历史阻塞",
+      "status": "blocked",
+      "parentId": "ROOT"
+    },
+    {
+      "id": "OLDACTIVE",
+      "type": "task",
+      "title": "OLDACTIVE",
+      "status": "active",
+      "parentId": "ROOT",
+      "createdAt": "2026-11-05T10:00:00+08:00",
+      "updatedAt": "2026-11-05T10:00:00+08:00",
+      "statusChangedAt": "2026-11-05T10:00:00+08:00"
+    },
+    {
+      "id": "NEXT",
+      "type": "task",
+      "title": "NEXT",
+      "status": "todo",
+      "parentId": "ROOT",
+      "createdAt": "2026-11-05T10:00:00+08:00",
+      "updatedAt": "2026-11-05T10:00:00+08:00",
+      "statusChangedAt": "2026-11-05T10:00:00+08:00"
+    }
+  ],
+  "edges": [
+    {
+      "source": "PROG",
+      "target": "NEXT"
+    }
+  ]
+}

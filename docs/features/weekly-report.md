@@ -1,8 +1,8 @@
 # 周报自动生成（Activity / Weekly Report）功能规范
 
-> **文档状态**：设计定稿（待实施）  
-> **更新日期**：2026-11-27  
-> **关联主文档**：[思维链决策工作台-PRD.md](../思维链决策工作台-PRD.md)（v1.4）  
+> **文档状态**：已实现并验收通过（详见 [实测报告](../testing/weekly-report-2026-11-27/测试报告.md)）  
+> **更新日期**：2026-12-01  
+> **关联主文档**：[思维链决策工作台-PRD.md](../思维链决策工作台-PRD.md)（v1.5）  
 > **依赖前置**：节点级可选时间戳 `createdAt` / `updatedAt` / `statusChangedAt` 与容器派生 `subtreeUpdatedAt`（PRD v1.3）
 
 ---
@@ -307,7 +307,7 @@ tchain activity [graph] [options]
 
 ### 4.4 本地 HTTP API
 
-在 `packages/server/src/server.ts` 新增两个只读接口，自动继承现有 `127.0.0.1` 绑定、`Host` / `Origin` / `Sec-Fetch-Site` 校验与 `token` 鉴权：
+在 `packages/server/src/server.ts` 新增两个只读接口，自动继承现有 `127.0.0.1` 绑定与 `Host` / `Origin` / `Sec-Fetch-Site` 校验：
 
 1. `GET /api/activity`：汇总工作区所有有效图谱的活动简报；
 2. `GET /api/graphs/:id/activity`：获取指定图谱的活动简报。
@@ -410,29 +410,29 @@ tchain activity [graph] [options]
 
 ### 6.1 `@tchain/core` 单元测试
 
-- [ ] **时间参数解析**：覆盖 `24h` / `7d` / `4w`、`this-week`（周一边界与周日边界）、`last-week`（自动锁定上周日 `23:59:59.999`）、`YYYY-MM-DD` 闭区间、ISO-8601、非法格式与 `since > until` 报错 `INVALID_TIME_RANGE`；跨时区注入 `tzOffsetMinutes` 100% 确定；
-- [ ] **互斥分桶优先级**：
+- [x] **时间参数解析**：覆盖 `24h` / `7d` / `4w`、`this-week`（周一边界与周日边界）、`last-week`（自动锁定上周日 `23:59:59.999`）、`YYYY-MM-DD` 闭区间、ISO-8601、非法格式与 `since > until` 报错 `INVALID_TIME_RANGE`；跨时区注入 `tzOffsetMinutes` 100% 确定；
+- [x] **互斥分桶优先级**：
   - 本周新建并完成 → 仅入「本周完成」且带 `[本周新建]`；
   - 上周已完成、本周补充结论/附件 → 归入「本周推进」且带 `[补充更新]`，不虚增「本周完成」；
   - 本周新建 `todo` 无后续更新 → 归入「本周新增」而非「本周推进」；
   - 显式 `parked` / `discarded` 容器 → 只报容器自身，不展开继承状态的旧子节点；
   - 容器仅因 `subtreeUpdatedAt` 变化但自身未改 → 不单独入桶，仅作为子节点面包屑；
-- [ ] **Part B 持续项与兼容历史节点**：
+- [x] **Part B 持续项与兼容历史节点**：
   - 持续 `blocked`（上周及更早）且本周无更新 → 稳定出现在「持续阻塞中」，附注精确天数，且不含“停滞警报”措辞；
   - 被祖先 `parked` / `discarded` 屏蔽的旧 `blocked` 节点 → 不进入「持续阻塞中」；
   - 历史三时间字段全空节点 → 正确统计入 `untrackedNodes`，Part B 中标 `无时间记录` 而不编造天数；
   - 容器汇总 `active` 不进入「当前进行中（无更新）」叶子列表；
-- [ ] **`maxTokens` 裁剪与多图谱汇总**：按 `⑥ → ④ → ⑤(进行中) → ②` 顺序裁剪；无变化图谱在汇总模式不展开空段。
+- [x] **`maxTokens` 裁剪与多图谱汇总**：按 `⑥ → ④ → ⑤(进行中) → ②` 顺序裁剪；无变化图谱在汇总模式不展开空段。
 
 ### 6.2 CLI / HTTP / MCP 集成测试
 
-- [ ] `tchain activity <graph> --since 7d` 输出合法 Markdown，`--format json` 输出完整结构化 JSON，省略 `<graph>` 时汇总工作区多张图谱；
-- [ ] `tchain activity --since invalid` 返回非 0 退出码与 `INVALID_TIME_RANGE`；
-- [ ] MCP `get_graph_activity` 支持单图与省略 `graphId` 工作区汇总，合法返回 Markdown / JSON，非法参数返回 `isError: true`；
-- [ ] HTTP `GET /api/activity` 与 `GET /api/graphs/:id/activity` 正确校验 token、Host 与 Origin。
+- [x] `tchain activity <graph> --since 7d` 输出合法 Markdown，`--format json` 输出完整结构化 JSON，省略 `<graph>` 时汇总工作区多张图谱；
+- [x] `tchain activity --since invalid` 返回非 0 退出码与 `INVALID_TIME_RANGE`；
+- [x] MCP `get_graph_activity` 支持单图与省略 `graphId` 工作区汇总，合法返回 Markdown / JSON，非法参数返回 `isError: true`；
+- [x] HTTP `GET /api/activity` 与 `GET /api/graphs/:id/activity` 正确校验 Host 与 Origin。
 
 ### 6.3 Web 工作台验收
 
-- [ ] 工作态 / 焦点态顶栏显示「周报素材」入口，汇报态自动隐藏；
-- [ ] Popover 支持切换 `近 7 天 / 本周 / 上周` 与（多图时）`当前图谱 / 全部图谱`；
-- [ ] 点击复制后剪贴板内容与 API 返回一致，且弹出摘要 toast 提示。
+- [x] 工作态 / 焦点态顶栏显示「周报素材」入口，汇报态自动隐藏；
+- [x] Popover 支持切换 `近 7 天 / 本周 / 上周` 与（多图时）`当前图谱 / 全部图谱`；
+- [x] 点击复制后剪贴板内容与 API 返回一致，且弹出摘要 toast 提示。

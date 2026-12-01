@@ -90,13 +90,32 @@ containers), hides parked/discarded branches as capsules, returns to the whole
 graph, and fits the canvas. Partial expansion, drilling, or hiding branches makes
 the button offer expand all again. Report view retains its node-type filtering rules.
 
+### Multi-graph linking & URL navigation
+
+A workspace can hold multiple independent `*.tgraph.json` files under `.thoughtchain/graphs/`.
+Any node can optionally declare `linkedGraph: { graphId, nodeId?, label? }` to act as a portal
+to another graph in the same workspace (see [docs/features/multi-graph.md](docs/features/multi-graph.md)):
+
+- **Live read-only progress**: Parent cards display the target graph's effective leaf completion
+  (`done / (leafTotal - discarded)`) and live status counts via SSE without overwriting the parent
+  node's explicit `status`. Mild divergence hints and an explicit one-click sync action are shown
+  in the Inspector (draft/divergence hints are hidden in Report view).
+- **Low-friction jump & return**: Click the portal strip (or double-click a linked leaf node; linked
+  containers keep double-click for container drill-down) to jump directly into the target graph and
+  optional anchor `nodeId`. The top bar keeps a cross-graph return pill (`Alt + Left`) and preserves
+  the active view mode across jumps.
+- **URL & history sync**: The address bar syncs `?graph=<id>[&node=<nodeId>][&drill=<drillRoot>][&view=workspace|focus|report]`,
+  supporting refresh restore and browser back/forward navigation.
+- **AI / MCP discovery**: `list_graphs` includes `derivedStatus` and `lastUpdatedAt`,
+  `get_graph_overview` exposes `linkedGraph`, and `get_node_context` adds follow-up hints for linked subgraphs.
+
 ```powershell
 node C:/aProject/tchain/packages/server/dist/cli.js serve "C:/your/workspace" --port 4377
 ```
 
 `serve` starts the Web workbench and a Streamable HTTP MCP endpoint at
 `http://127.0.0.1:4377/mcp` in the **same process**. The output includes the actual
-port, browser URL, MCP URL, PID, token file, and `reused` flag. Repeating `serve`
+port, browser URL, MCP URL, PID, and `reused` flag. Repeating `serve`
 for the same canonical directory verifies the existing service's identity and
 returns its address, even when a different port was requested. The second
 command exits without stopping the original service. Concurrent starts are
@@ -109,18 +128,15 @@ request; connecting, refreshing, and disconnecting clients do not start more
 service processes. The five tools and Patch review workflow are identical to
 stdio. A parent workspace does not recursively include child workspaces.
 
-The token is saved in `<workspace>/.thoughtchain/.server-token`, remains stable
-across restarts, and is required for HTTP requests. Runtime files are ignored by
-Git. Copy the token locally into the clients' Authorization headers; do not
-commit these client credentials. For predictable URLs, restart with the same
-`--port` and use the actual port printed at startup if it was occupied.
+Runtime files (`server.json`, `.server-start.lock/`) are ignored by Git. For
+predictable URLs, restart with the same `--port` and use the actual port
+printed at startup if it was occupied.
 
 Codex (`~/.codex/config.toml`):
 
 ```toml
 [mcp_servers.tchain_project]
 url = "http://127.0.0.1:4377/mcp"
-http_headers = { Authorization = "Bearer <contents-of-.server-token>" }
 ```
 
 Cursor (`~/.cursor/mcp.json`):
@@ -129,8 +145,7 @@ Cursor (`~/.cursor/mcp.json`):
 {
   "mcpServers": {
     "tchain_project": {
-      "url": "http://127.0.0.1:4377/mcp",
-      "headers": { "Authorization": "Bearer <contents-of-.server-token>" }
+      "url": "http://127.0.0.1:4377/mcp"
     }
   }
 }

@@ -32,12 +32,9 @@ async function start(dir: string): Promise<WorkspaceService> {
 }
 
 async function connect(service: WorkspaceService, name: string): Promise<Client> {
-  const token = fs.readFileSync(path.join(service.workspaceRoot, ".thoughtchain/.server-token"), "utf8").trim();
   const client = new Client({ name, version: "1.0.0" });
   clients.push(client);
-  await client.connect(new StreamableHTTPClientTransport(new URL(service.mcpUrl), {
-    requestInit: { headers: { Authorization: `Bearer ${token}` } }
-  }));
+  await client.connect(new StreamableHTTPClientTransport(new URL(service.mcpUrl)));
   return client;
 }
 
@@ -86,34 +83,31 @@ describe("shared workspace Web + HTTP MCP service", () => {
     expect((await cursor.listTools()).tools).toHaveLength(6);
   });
 
-  it("isolates workspaces and rejects invalid authentication and cross-site requests", async () => {
+  it("isolates workspaces and rejects cross-site requests", async () => {
     const a = await start(workspace());
     const b = await start(workspace());
     const ca = await connect(a, "a");
     const cb = await connect(b, "b");
     expect(resultJson(await ca.callTool({ name: "list_graphs" })).workspaceRoot).toBe(a.workspaceRoot);
     expect(resultJson(await cb.callTool({ name: "list_graphs" })).workspaceRoot).toBe(b.workspaceRoot);
-    const token = fs.readFileSync(path.join(a.workspaceRoot, ".thoughtchain/.server-token"), "utf8").trim();
     const request = (headers: Record<string, string>) => fetch(a.mcpUrl, { method: "POST", headers, body: "{}" });
-    expect((await request({})).status).toBe(401);
-    expect((await request({ Authorization: "Bearer wrong" })).status).toBe(401);
-    expect((await request({ Authorization: `Bearer ${token}`, Origin: "https://evil.example" })).status).toBe(403);
-    expect((await request({ Authorization: `Bearer ${token}`, "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
+    expect((await request({ Origin: "https://evil.example" })).status).toBe(403);
+    expect((await request({ "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
     // Fetch may replace Host, so exercise the actual wire header with node:http.
     const badHost = await new Promise<number>((resolve, reject) => {
       const req = http.request(a.mcpUrl, { method: "POST", headers: {
-        Authorization: `Bearer ${token}`, Host: "evil.example"
+        Host: "evil.example"
       } }, (res) => { res.resume(); resolve(res.statusCode!); });
       req.on("error", reject);
       req.end("{}");
     });
     expect(badHost).toBe(403);
     for (const method of ["GET", "DELETE"]) {
-      expect((await fetch(a.mcpUrl, { method, headers: { Authorization: `Bearer ${token}` } })).status).toBe(405);
+      expect((await fetch(a.mcpUrl, { method })).status).toBe(405);
     }
   });
 
-  it("reuses a healthy workspace despite a different requested port; keeps token on restart", async () => {
+  it("reuses a healthy workspace despite a different requested port", async () => {
     const dir = workspace();
     const first = await start(dir);
     const second = await ensureWorkspaceService({ workspaceRoot: path.join(dir, "."), port: first.port + 20 });
@@ -144,11 +138,17 @@ describe("shared workspace Web + HTTP MCP service", () => {
     const service = await start(dir);
     expect(service.reused).toBe(false);
     const record = JSON.parse(fs.readFileSync(recordFile, "utf8"));
-    const tokenFile = path.join(dir, ".thoughtchain/.server-token");
-    const token = fs.readFileSync(tokenFile, "utf8");
-    fs.writeFileSync(tokenFile, "a".repeat(48));
-    await expect(start(dir)).rejects.toThrow("failed authentication/health checks");
-    fs.writeFileSync(tokenFile, token);
+    const closedPort = await new Promise<number>((resolve, reject) => {
+      const dummy = http.createServer();
+      dummy.once("error", reject);
+      dummy.listen(0, "127.0.0.1", () => {
+        const addr = dummy.address();
+        const port = typeof addr === "object" && addr ? addr.port : 0;
+        dummy.close((err) => (err ? reject(err) : resolve(port)));
+      });
+    });
+    fs.writeFileSync(recordFile, JSON.stringify({ ...record, port: closedPort }));
+    await expect(start(dir)).rejects.toThrow("failed health checks");
     fs.writeFileSync(recordFile, JSON.stringify({ ...record, instanceId: "00000000-0000-4000-8000-000000000002" }));
     await expect(start(dir)).rejects.toThrow("identity mismatch");
     // Restore ownership so teardown can remove its own record.

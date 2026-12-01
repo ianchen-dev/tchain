@@ -1,0 +1,9 @@
+{
+  "args": [
+    "--max-tokens",
+    "1.2"
+  ],
+  "status": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"code\": \"INVALID_MAX_TOKENS\",\n  \"error\": \"Invalid --max-tokens value: 1.2\"\n}\n",
+  "stderr": ""
+}

@@ -1,0 +1,48 @@
+[
+  {
+    "id": "UI-01",
+    "status": "PASS",
+    "description": "工作态入口可见，菜单包含三个时间预设和多图范围选择"
+  },
+  {
+    "id": "UI-02",
+    "status": "PASS",
+    "description": "近7天当前图谱复制成功，已复制按钮与摘要Toast出现，剪贴板可读",
+    "clipboardChars": 1314
+  },
+  {
+    "id": "UI-03",
+    "status": "PASS",
+    "description": "焦点态显示入口"
+  },
+  {
+    "id": "UI-04",
+    "status": "PASS",
+    "description": "汇报态自动隐藏入口"
+  },
+  {
+    "id": "UI-05",
+    "status": "PASS",
+    "description": "本周预设按周一开始，复制和Toast成功"
+  },
+  {
+    "id": "UI-06",
+    "status": "PASS",
+    "description": "上周预设锁定上周日，Part B 保留当前态3项进行中"
+  },
+  {
+    "id": "UI-07",
+    "status": "PASS",
+    "description": "全部图谱复制3个有效图谱，损坏图跳过，静默图仅保留总览，Toast计数1/6/2"
+  },
+  {
+    "id": "UI-08",
+    "status": "PASS",
+    "description": "Escape可关闭Popover"
+  },
+  {
+    "id": "UI-09",
+    "status": "PASS",
+    "description": "临时图清理后单图菜单隐藏范围切换"
+  }
+]

@@ -163,9 +163,10 @@ export function WorkbenchCanvas() {
       collapsed,
       showDiscarded,
       showParked,
-      focusHideDimmed
+      focusHideDimmed,
+      revealNodeIds: fitViewTarget?.nonce === fitViewNonce ? fitViewTarget.nodeIds : []
     });
-  }, [displayGraph, view, drillRoot, collapsed, showDiscarded, showParked, focusHideDimmed]);
+  }, [displayGraph, view, drillRoot, collapsed, showDiscarded, showParked, focusHideDimmed, fitViewTarget, fitViewNonce]);
 
   const measuredContentHeights = nodeMeasurements?.renderHash === renderGraph?.renderHash
     ? nodeMeasurements?.heights

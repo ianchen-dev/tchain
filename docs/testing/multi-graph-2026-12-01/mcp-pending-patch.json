@@ -1,0 +1,8 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\n  \"ok\": true,\n  \"patchId\": \"20261201-171256-mcp-agent-e2e-7e9f\",\n  \"graphId\": \"e2e-child\",\n  \"baseHash\": \"sha256:fffebcd0ca4ab2bbd1520c16c2f1878211c4c4578dfc9b860e6d5e46f196bf50\",\n  \"file\": \".thoughtchain/patches/20261201-171256-mcp-agent-e2e-7e9f.patch.json\",\n  \"summary\": {\n    \"totalOps\": 1,\n    \"addedNodes\": 0,\n    \"updatedNodes\": 1,\n    \"removedNodes\": 0,\n    \"statusChanges\": 0,\n    \"addedAttachments\": 0,\n    \"addedEdges\": 0,\n    \"removedEdges\": 0\n  },\n  \"warnings\": [\n    {\n      \"level\": \"warning\",\n      \"path\": \"nodes[4].statusNote\",\n      \"code\": \"MISSING_STATUS_NOTE\",\n      \"message\": \"节点 Block 状态为 blocked，但未填写 statusNote\",\n      \"hint\": \"建议在 statusNote 中说明阻塞原因、搁置恢复条件或否决原因\"\n    },\n    {\n      \"level\": \"warning\",\n      \"path\": \"nodes[5].statusNote\",\n      \"code\": \"MISSING_STATUS_NOTE\",\n      \"message\": \"节点 Discard 状态为 discarded，但未填写 statusNote\",\n      \"hint\": \"建议在 statusNote 中说明阻塞原因、搁置恢复条件或否决原因\"\n    }\n  ]\n}\n"
+    }
+  ]
+}

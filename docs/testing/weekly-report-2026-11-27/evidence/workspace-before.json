@@ -1,0 +1,42 @@
+[
+  {
+    "file": ".thoughtchain\\.gitignore",
+    "sha256": "2d49f0eb2d799a2d43283e4c139592a43a3777b108afd0559905b86739a4e975"
+  },
+  {
+    "file": ".thoughtchain\\graphs\\announcement-pipeline.tgraph.json",
+    "sha256": "b53b24b64e1536f2d234b06869a5bb6521bb64c4726867cfa187c1d20b7e8b5f"
+  },
+  {
+    "file": ".thoughtchain\\history\\announcement-pipeline\\index.json",
+    "sha256": "24671695937c3692cfb2f0bf4eb0dda3840709925a20925525dd64158634fa8f"
+  },
+  {
+    "file": ".thoughtchain\\history\\announcement-pipeline\\rev-0001.json",
+    "sha256": "ed8ed27aba79ee59d7b7924c0686493edcfd87a995b6710a82e46854a44b0d52"
+  },
+  {
+    "file": ".thoughtchain\\history\\announcement-pipeline\\rev-0002.json",
+    "sha256": "0a03cfdbcc24dd6dcbe57ac8adcd17dddbf92d30b45647338bdeb267c2f1e35b"
+  },
+  {
+    "file": ".thoughtchain\\history\\announcement-pipeline\\rev-0003.json",
+    "sha256": "0a03cfdbcc24dd6dcbe57ac8adcd17dddbf92d30b45647338bdeb267c2f1e35b"
+  },
+  {
+    "file": ".thoughtchain\\history\\announcement-pipeline\\rev-0004.json",
+    "sha256": "3cb410230e806f63a19ddc0551d6bc860a1e08fa585c2902bf28d5e3849a42cf"
+  },
+  {
+    "file": ".thoughtchain\\history\\announcement-pipeline\\rev-0005.json",
+    "sha256": "b53b24b64e1536f2d234b06869a5bb6521bb64c4726867cfa187c1d20b7e8b5f"
+  },
+  {
+    "file": ".thoughtchain\\patches\\archive\\20261126-175355-live-test-k7-k3-9f59.patch.json",
+    "sha256": "666b81b92c00bdc13ec71b25ac65462352bdc8b2fbaaf012a7e29e5d8eef7351"
+  },
+  {
+    "file": ".thoughtchain\\tgraph.schema.json",
+    "sha256": "7467e6b9f85388cf5866c069be9a071ff0a2a7276c73bb4d53d17e0d0817a1ef"
+  }
+]

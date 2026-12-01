@@ -19,6 +19,7 @@ export const NODE_CONTENT_FIELDS = [
   "conclusion",
   "metrics",
   "attachments",
+  "linkedGraph",
   "report"
 ] as const;
 
@@ -75,6 +76,13 @@ export const AttachmentSchema = z
   .strict();
 export type Attachment = z.infer<typeof AttachmentSchema>;
 
+export const LinkedGraphSchema = z.object({
+  graphId: z.string().regex(GRAPH_ID_REGEX, "Invalid linked graphId format"),
+  nodeId: z.string().regex(NODE_ID_REGEX, "Invalid linked nodeId format").optional(),
+  label: z.string().min(1).optional()
+}).strict();
+export type LinkedGraph = z.infer<typeof LinkedGraphSchema>;
+
 export const NodeSchema = z
   .object({
     id: z.string().regex(NODE_ID_REGEX, "Invalid node id format"),
@@ -87,6 +95,7 @@ export const NodeSchema = z
     conclusion: z.string().optional(),
     metrics: z.array(MetricSchema).optional(),
     attachments: z.array(AttachmentSchema).optional(),
+    linkedGraph: LinkedGraphSchema.optional(),
     report: z.boolean().optional(),
     createdAt: IsoTimestampSchema.optional(),
     updatedAt: IsoTimestampSchema.optional(),
@@ -138,6 +147,7 @@ export const NodePatchSetSchema = z
     conclusion: z.string().optional(),
     metrics: z.array(MetricSchema).optional(),
     attachments: z.array(AttachmentSchema).optional(),
+    linkedGraph: LinkedGraphSchema.nullable().optional(),
     report: z.boolean().optional(),
     createdAt: IsoTimestampSchema.optional(),
     updatedAt: IsoTimestampSchema.optional(),

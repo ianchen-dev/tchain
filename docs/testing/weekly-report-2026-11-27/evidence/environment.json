@@ -1,0 +1,16 @@
+{
+  "at": "2026-11-27T08:24:20.812Z",
+  "node": "v24.13.0",
+  "workspace": "C:\\aProject\\tchain\\.test-workspace-timestamps",
+  "service": {
+    "version": 1,
+    "workspaceRoot": "C:\\aProject\\tchain\\.test-workspace-timestamps",
+    "pid": 69084,
+    "instanceId": "29bf6fb9-18a0-4964-a361-46ed9d6d64a1",
+    "port": 4399
+  },
+  "timezone": "Asia/Shanghai",
+  "sourceHead": "496c4fb73fa6764123ce1e659903984b76ab284a",
+  "sourceState": "working tree with uncommitted weekly-report implementation",
+  "originalGraphCount": 1
+}

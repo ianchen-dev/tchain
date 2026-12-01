@@ -1,0 +1,41 @@
+{
+  "at": "2026-11-27T08:30:10.254Z",
+  "checks": [
+    {
+      "id": "COPY-7d",
+      "status": "PASS",
+      "file": "ui-current-7d.md",
+      "exactTextEqual": false,
+      "bodyEqualIgnoringMovingWindowHeader": true,
+      "note": "Separate requests use different now; rolling window header is checked separately."
+    },
+    {
+      "id": "COPY-this-week",
+      "status": "PASS",
+      "file": "ui-this-week.md",
+      "exactTextEqual": false,
+      "bodyEqualIgnoringMovingWindowHeader": true,
+      "note": "Separate requests use different now; rolling window header is checked separately."
+    },
+    {
+      "id": "COPY-last-week",
+      "status": "PASS",
+      "file": "ui-last-week.md",
+      "exactTextEqual": true,
+      "bodyEqualIgnoringMovingWindowHeader": true,
+      "note": "Natural-week header is fixed."
+    },
+    {
+      "id": "CLEANUP",
+      "status": "PASS",
+      "originalFilesChecked": 10,
+      "differences": [],
+      "remainingGraphFiles": [
+        "announcement-pipeline.tgraph.json"
+      ],
+      "apiGraphs": [
+        "announcement-pipeline"
+      ]
+    }
+  ]
+}

@@ -241,7 +241,8 @@ function applySingleOpLight(nodes: Node[], edges: Edge[], op: Op): { nodes: Node
       const setObj = op.set ?? {};
       const unsetSet = new Set(op.unset ?? []);
       for (const field of MUTABLE_NODE_FIELDS) {
-        if (unsetSet.has(field) || (field === "parentId" && setObj.parentId === null)) {
+        if (unsetSet.has(field) || (field === "parentId" && setObj.parentId === null) ||
+            (field === "linkedGraph" && setObj.linkedGraph === null)) {
           delete (node as Record<string, unknown>)[field];
         } else if (
           Object.prototype.hasOwnProperty.call(setObj, field) &&

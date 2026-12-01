@@ -30,6 +30,7 @@ import { copyTextToClipboard } from "../utils/clipboard.js";
 import { formatFullLocalTime, formatRelativeTime } from "../utils/time.js";
 import { MarkdownPreview } from "./MarkdownPreview.js";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
+import { LinkedGraphInspector } from "./LinkedGraphInspector.js";
 
 const STATUS_ORDER: Array<{ id: Status; key: string }> = [
   { id: "todo", key: "1" },
@@ -467,6 +468,7 @@ export function InspectorDrawer() {
             )}
 
             {/* StatusNote / Conclusion / Description (Editable in Workspace/Focus, Read-only in Report) */}
+            <LinkedGraphInspector key={`${graph?.id}:${node.id}`} node={node} effectiveStatus={effStatus} canEdit={canEdit} />
             {canEdit ? (
               <>
                 <div className="tc-insp-section">

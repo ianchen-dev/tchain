@@ -15,6 +15,8 @@ export interface ViewState {
   showParked?: boolean;
   focusHideDimmed?: boolean;
   focusOverride?: readonly string[];
+  /** Transient navigation anchors that must remain visible in the current view. */
+  revealNodeIds?: readonly string[];
 }
 
 export interface RenderNode {
@@ -318,8 +320,14 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
 
   // Step 2: View visibility predicate (excluding status-hidden subtrees)
   const visibleBeforeClose = new Set<string>();
+  const revealNodeIds = new Set(viewState.revealNodeIds ?? []);
   for (const node of graph.nodes) {
     if (hiddenByStatusReason.has(node.id)) continue;
+
+    if (revealNodeIds.has(node.id)) {
+      visibleBeforeClose.add(node.id);
+      continue;
+    }
 
     if (view === "workspace") {
       visibleBeforeClose.add(node.id);
@@ -840,6 +848,7 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
       description: n.node.description,
       metrics: n.node.metrics,
       attachments: n.node.attachments?.length ?? 0,
+      linkedGraph: n.node.linkedGraph,
       isContainer: n.isContainer,
       isCollapsed: n.isCollapsed,
       effectiveStatus: n.effectiveStatus,

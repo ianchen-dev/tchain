@@ -1,0 +1,344 @@
+{
+  "at": "2026-11-27T08:23:47.924Z",
+  "summary": {
+    "total": 47,
+    "passed": 43,
+    "failed": 4
+  },
+  "results": [
+    {
+      "id": "ENV-01",
+      "description": "最新服务健康检查及工作区身份",
+      "status": "PASS",
+      "ms": 36,
+      "detail": {
+        "pid": 69084,
+        "port": 4399
+      }
+    },
+    {
+      "id": "CLI-01",
+      "description": "现有单图 JSON 的人工预期分桶与覆盖率",
+      "status": "PASS",
+      "ms": 514,
+      "detail": {
+        "counts": {
+          "done": 0,
+          "progressed": 4,
+          "blockedOrParkedOrDiscarded": 0,
+          "discarded": 0,
+          "created": 2,
+          "ongoingBlocked": 0,
+          "ongoingActiveUntouched": 0,
+          "nextReady": 3
+        },
+        "coverage": {
+          "totalNodes": 38,
+          "timestampedNodes": 6,
+          "untrackedNodes": 32
+        }
+      }
+    },
+    {
+      "id": "CLI-02",
+      "description": "单图 Markdown 六段与未回填时间提示",
+      "status": "PASS",
+      "ms": 561
+    },
+    {
+      "id": "CLI-03",
+      "description": "关闭下一步前沿",
+      "status": "PASS",
+      "ms": 400
+    },
+    {
+      "id": "CLI-E1",
+      "description": "CLI 错误 INVALID_TIME_RANGE: --since invalid",
+      "status": "PASS",
+      "ms": 377
+    },
+    {
+      "id": "CLI-E2",
+      "description": "CLI 错误 INVALID_TIME_RANGE: --since 2026-02-30",
+      "status": "PASS",
+      "ms": 378
+    },
+    {
+      "id": "CLI-E3",
+      "description": "CLI 错误 INVALID_TIME_RANGE: --since 2026-11-27 --until 2026-11-20",
+      "status": "PASS",
+      "ms": 407
+    },
+    {
+      "id": "CLI-E4",
+      "description": "CLI 错误 INVALID_TIME_RANGE: --since 2026-11-27T12:00:00",
+      "status": "PASS",
+      "ms": 459
+    },
+    {
+      "id": "CLI-E5",
+      "description": "CLI 错误 INVALID_FORMAT: --format html",
+      "status": "PASS",
+      "ms": 379
+    },
+    {
+      "id": "CLI-E6",
+      "description": "CLI 错误 INVALID_MAX_TOKENS: --max-tokens 1.2",
+      "status": "PASS",
+      "ms": 404
+    },
+    {
+      "id": "CLI-E7",
+      "description": "CLI 错误 GRAPH_NOT_FOUND: missing-acceptance-graph",
+      "status": "PASS",
+      "ms": 420
+    },
+    {
+      "id": "CLI-04",
+      "description": "本周与上周自然周及历史当前态",
+      "status": "PASS",
+      "ms": 745
+    },
+    {
+      "id": "HTTP-01",
+      "description": "现有单图 HTTP 与 CLI 完整业务数据一致",
+      "status": "PASS",
+      "ms": 12
+    },
+    {
+      "id": "HTTP-02",
+      "description": "单图 Markdown HTTP 响应与 CLI 素材一致",
+      "status": "PASS",
+      "ms": 4
+    },
+    {
+      "id": "SEC-W-TOKEN",
+      "description": "/api/activity 拒绝 TOKEN",
+      "status": "PASS",
+      "ms": 1
+    },
+    {
+      "id": "SEC-W-BADTOKEN",
+      "description": "/api/activity 拒绝 BADTOKEN",
+      "status": "PASS",
+      "ms": 3
+    },
+    {
+      "id": "SEC-W-ORIGIN",
+      "description": "/api/activity 拒绝 ORIGIN",
+      "status": "PASS",
+      "ms": 2
+    },
+    {
+      "id": "SEC-W-FETCH",
+      "description": "/api/activity 拒绝 FETCH",
+      "status": "PASS",
+      "ms": 1
+    },
+    {
+      "id": "SEC-W-HOST",
+      "description": "/api/activity 拒绝伪造 Host",
+      "status": "PASS",
+      "ms": 8
+    },
+    {
+      "id": "SEC-G-TOKEN",
+      "description": "/api/graphs/announcement-pipeline/activity 拒绝 TOKEN",
+      "status": "PASS",
+      "ms": 1
+    },
+    {
+      "id": "SEC-G-BADTOKEN",
+      "description": "/api/graphs/announcement-pipeline/activity 拒绝 BADTOKEN",
+      "status": "PASS",
+      "ms": 3
+    },
+    {
+      "id": "SEC-G-ORIGIN",
+      "description": "/api/graphs/announcement-pipeline/activity 拒绝 ORIGIN",
+      "status": "PASS",
+      "ms": 2
+    },
+    {
+      "id": "SEC-G-FETCH",
+      "description": "/api/graphs/announcement-pipeline/activity 拒绝 FETCH",
+      "status": "PASS",
+      "ms": 2
+    },
+    {
+      "id": "SEC-G-HOST",
+      "description": "/api/graphs/announcement-pipeline/activity 拒绝伪造 Host",
+      "status": "PASS",
+      "ms": 3
+    },
+    {
+      "id": "HTTP-E-TIME",
+      "description": "HTTP 参数拒绝 since=invalid",
+      "status": "PASS",
+      "ms": 2
+    },
+    {
+      "id": "HTTP-E-CALENDAR",
+      "description": "HTTP 参数拒绝 since=2026-02-30",
+      "status": "PASS",
+      "ms": 2
+    },
+    {
+      "id": "HTTP-E-REVERSE",
+      "description": "HTTP 参数拒绝 since=2026-11-27&until=2026-11-20",
+      "status": "PASS",
+      "ms": 1
+    },
+    {
+      "id": "HTTP-E-FORMAT",
+      "description": "HTTP 参数拒绝 format=html",
+      "status": "FAIL",
+      "ms": 2,
+      "error": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'INVALID_REQUEST'\n- 'INVALID_FORMAT'\n           ^\n"
+    },
+    {
+      "id": "HTTP-E-TOKENS",
+      "description": "HTTP 参数拒绝 maxTokens=0",
+      "status": "FAIL",
+      "ms": 3,
+      "error": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'INVALID_REQUEST'\n- 'INVALID_MAX_TOKENS'\n           ^\n"
+    },
+    {
+      "id": "HTTP-E-NEXT",
+      "description": "HTTP 参数拒绝 includeNext=maybe",
+      "status": "FAIL",
+      "ms": 2,
+      "error": "Expected values to be strictly equal:\n+ actual - expected\n\n+ 'INVALID_REQUEST'\n- 'INVALID_INCLUDE_NEXT'\n           ^\n"
+    },
+    {
+      "id": "HTTP-03",
+      "description": "不存在图谱返回 404",
+      "status": "PASS",
+      "ms": 2
+    },
+    {
+      "id": "HTTP-04",
+      "description": "关闭下一步前沿且 JSON 文本可解析",
+      "status": "PASS",
+      "ms": 3
+    },
+    {
+      "id": "MCP-01",
+      "description": "实际 HTTP MCP tools/list 暴露六个工具",
+      "status": "PASS",
+      "ms": 15
+    },
+    {
+      "id": "MCP-02",
+      "description": "单图 JSON 与 CLI 业务数据一致",
+      "status": "PASS",
+      "ms": 19
+    },
+    {
+      "id": "MCP-03",
+      "description": "纯 Markdown MCP 输出与 CLI 一致",
+      "status": "PASS",
+      "ms": 9
+    },
+    {
+      "id": "MCP-04",
+      "description": "非法时间 isError 和结构化错误",
+      "status": "PASS",
+      "ms": 6
+    },
+    {
+      "id": "MCP-05",
+      "description": "MCP 参数约束拒绝非法 format 和非正数预算",
+      "status": "PASS",
+      "ms": 10
+    },
+    {
+      "id": "RULE-01",
+      "description": "补充规则图通过独立语义校验",
+      "status": "PASS",
+      "ms": 6
+    },
+    {
+      "id": "RULE-02",
+      "description": "真实 HTTP 分桶互斥、补充更新、新增与负向原因",
+      "status": "FAIL",
+      "ms": 4,
+      "error": "Expected values to be strictly deep-equal:\n+ actual - expected\n... Skipped lines\n\n  {\n    blockedOrParkedOrDiscarded: [\n      'PARK',\n      'DISCARD',\n      'NEWBLOCK'\n...\n    nextReady: [\n+     'NEW',\n+     'NEWBLOCK',\n+     'OLDBLOCK',\n+     'LEGACY',\n      'NEXT'\n    ],\n    ongoingActiveUntouched: [\n      'OLDACTIVE'\n    ],\n"
+    },
+    {
+      "id": "RULE-03",
+      "description": "旧阻塞附注精确天数、无时间节点不编造",
+      "status": "PASS",
+      "ms": 0
+    },
+    {
+      "id": "MULTI-01",
+      "description": "CLI 多图汇总跳过损坏图并折叠静默图",
+      "status": "PASS",
+      "ms": 412
+    },
+    {
+      "id": "MULTI-02",
+      "description": "HTTP 多图统计及损坏图跳过原因",
+      "status": "PASS",
+      "ms": 5
+    },
+    {
+      "id": "MULTI-03",
+      "description": "MCP 不指定 graphId 汇总并跳过损坏图",
+      "status": "PASS",
+      "ms": 12
+    },
+    {
+      "id": "BUDGET-01",
+      "description": "HTTP 极小预算按优先级裁剪并保留关键项",
+      "status": "PASS",
+      "ms": 3,
+      "detail": {
+        "requestedBudget": 1,
+        "estimatedTokens": 574,
+        "counts": {
+          "done": 1,
+          "progressed": 2,
+          "blockedOrParkedOrDiscarded": 3,
+          "discarded": 1,
+          "created": 1,
+          "ongoingBlocked": 2,
+          "ongoingActiveUntouched": 1,
+          "nextReady": 5
+        },
+        "remainingLengths": {
+          "done": 1,
+          "progressed": 0,
+          "blockedOrParkedOrDiscarded": 3,
+          "created": 0,
+          "ongoingBlocked": 2,
+          "ongoingActiveUntouched": 0,
+          "nextReady": 0
+        },
+        "note": "Budget is best effort: protected sections and metadata are preserved; counts describe pre-truncation totals."
+      }
+    },
+    {
+      "id": "TIME-01",
+      "description": "独立时间边界对照 24h / 4w / 闭区间 / ISO / 跨时区",
+      "status": "PASS",
+      "ms": 1
+    },
+    {
+      "id": "TIME-02",
+      "description": "时间窗闭区间包含毫秒端点并排除窗外",
+      "status": "PASS",
+      "ms": 2
+    },
+    {
+      "id": "DATA-01",
+      "description": "实测未修改原有图谱、历史、Patch 与 schema",
+      "status": "PASS",
+      "ms": 4,
+      "detail": {
+        "originalFilesChecked": 10
+      }
+    }
+  ]
+}

@@ -1,0 +1,248 @@
+{
+  "status": 200,
+  "contentType": "application/json",
+  "body": {
+    "ok": true,
+    "format": "md",
+    "text": "# 活动简报：周报实测规则图（weekly-acceptance）\n\n- 统计区间：2026-11-20 00:00 ~ 2026-11-27 23:59 (+08:00)\n- 概览：完成 1 | 推进 2 | 阻塞/搁置/否决 3 | 新增 1 | 持续阻塞 2 | 进行中(无更新) 1\n- 时间覆盖：11/13 个节点含时间记录（2 个历史节点无时间戳，未参与时间筛选）\n\n## ① 本周完成（1）\n- **[task] DONE DONE**（路径：ROOT） `完成于 2026-11-26` `[本周新建]`\n  - 结论：本周完成\n  - 证据：验收证据 (`https://example.com/evidence`)\n\n## ② 本周推进（2）\n- **[task] SUPP SUPP**（路径：ROOT） `[done]` `[补充更新]` `更新于 2026-11-26`\n  - 补充结论：已完成任务补充记录\n- **[task] PROG PROG**（路径：ROOT） `[active]` `更新于 2026-11-26`\n\n## ③ 本周新阻塞、搁置与否决（3）\n- **[option] PARK PARK**（路径：ROOT） `[parked]` `变更于 2026-11-26`\n  - 搁置原因/恢复条件：等待恢复条件\n- **[task] DISCARD DISCARD**（路径：ROOT） `[discarded]` `变更于 2026-11-26`\n  - 否决原因（避坑）：费用过高\n- **[task] NEWBLOCK NEWBLOCK**（路径：ROOT） `[blocked]` `变更于 2026-11-26`\n  - 阻塞原因：本周新阻塞\n\n## ④ 本周新增（1）\n- **[task] NEW NEW**（路径：ROOT） `[todo]` `创建于 2026-11-26`\n\n## ⑤ 持续阻塞与进行中（本周无更新）\n- **持续阻塞中（2）**\n  - **[task] OLDBLOCK OLDBLOCK**（路径：ROOT） `上次更新于 2026-11-05（22 天前）`\n    - 阻塞原因：外部依赖未解除\n  - **[task] LEGACY 无时间历史阻塞**（路径：ROOT） `无时间记录`\n- **当前进行中（本周无更新，1）**\n  - **[task] OLDACTIVE OLDACTIVE**（路径：ROOT） `上次更新于 2026-11-05（22 天前）`\n\n## ⑥ 下一步就绪前沿（供下周计划参考）\n- **[task] NEW NEW**（路径：ROOT） `[todo]`\n- **[task] NEWBLOCK NEWBLOCK**（路径：ROOT） `[blocked]`\n- **[task] OLDBLOCK OLDBLOCK**（路径：ROOT） `[blocked]`\n- **[task] LEGACY 无时间历史阻塞**（路径：ROOT） `[blocked]`\n- **[task] NEXT NEXT**（路径：ROOT） `[todo]`\n",
+    "data": {
+      "graphId": "weekly-acceptance",
+      "graphTitle": "周报实测规则图",
+      "window": {
+        "sinceIso": "2026-11-19T16:00:00.000Z",
+        "untilIso": "2026-11-27T15:59:59.999Z",
+        "nowIso": "2026-11-27T08:24:26.314Z",
+        "sinceExpr": "2026-11-20",
+        "untilExpr": "2026-11-27",
+        "tzOffsetMinutes": 480
+      },
+      "coverage": {
+        "totalNodes": 13,
+        "timestampedNodes": 11,
+        "untrackedNodes": 2
+      },
+      "counts": {
+        "done": 1,
+        "progressed": 2,
+        "blockedOrParkedOrDiscarded": 3,
+        "discarded": 1,
+        "created": 1,
+        "ongoingBlocked": 2,
+        "ongoingActiveUntouched": 1,
+        "nextReady": 5
+      },
+      "sections": {
+        "done": [
+          {
+            "id": "DONE",
+            "type": "task",
+            "title": "DONE",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "done",
+            "effectiveStatus": "done",
+            "eventAt": "2026-11-26T02:00:00.000Z",
+            "tags": [
+              "本周新建"
+            ],
+            "conclusion": "本周完成",
+            "attachments": [
+              {
+                "url": "https://example.com/evidence",
+                "title": "验收证据"
+              }
+            ]
+          }
+        ],
+        "progressed": [
+          {
+            "id": "SUPP",
+            "type": "task",
+            "title": "SUPP",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "done",
+            "effectiveStatus": "done",
+            "eventAt": "2026-11-26T02:00:00.000Z",
+            "tags": [
+              "补充更新"
+            ],
+            "conclusion": "已完成任务补充记录"
+          },
+          {
+            "id": "PROG",
+            "type": "task",
+            "title": "PROG",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "active",
+            "effectiveStatus": "active",
+            "eventAt": "2026-11-26T02:00:00.000Z",
+            "tags": []
+          }
+        ],
+        "blockedOrParkedOrDiscarded": [
+          {
+            "id": "PARK",
+            "type": "option",
+            "title": "PARK",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "parked",
+            "effectiveStatus": "parked",
+            "eventAt": "2026-11-26T02:00:00.000Z",
+            "tags": [],
+            "statusNote": "等待恢复条件"
+          },
+          {
+            "id": "DISCARD",
+            "type": "task",
+            "title": "DISCARD",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "discarded",
+            "effectiveStatus": "discarded",
+            "eventAt": "2026-11-26T02:00:00.000Z",
+            "tags": [],
+            "statusNote": "费用过高"
+          },
+          {
+            "id": "NEWBLOCK",
+            "type": "task",
+            "title": "NEWBLOCK",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "blocked",
+            "effectiveStatus": "blocked",
+            "eventAt": "2026-11-26T02:00:00.000Z",
+            "tags": [],
+            "statusNote": "本周新阻塞"
+          }
+        ],
+        "created": [
+          {
+            "id": "NEW",
+            "type": "task",
+            "title": "NEW",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "todo",
+            "effectiveStatus": "todo",
+            "eventAt": "2026-11-26T02:00:00.000Z",
+            "tags": []
+          }
+        ],
+        "ongoingBlocked": [
+          {
+            "id": "OLDBLOCK",
+            "type": "task",
+            "title": "OLDBLOCK",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "blocked",
+            "effectiveStatus": "blocked",
+            "eventAt": "2026-11-05T02:00:00.000Z",
+            "daysSinceLastTouch": 22,
+            "tags": [],
+            "statusNote": "外部依赖未解除"
+          },
+          {
+            "id": "LEGACY",
+            "type": "task",
+            "title": "无时间历史阻塞",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "blocked",
+            "effectiveStatus": "blocked",
+            "tags": []
+          }
+        ],
+        "ongoingActiveUntouched": [
+          {
+            "id": "OLDACTIVE",
+            "type": "task",
+            "title": "OLDACTIVE",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "active",
+            "effectiveStatus": "active",
+            "eventAt": "2026-11-05T02:00:00.000Z",
+            "daysSinceLastTouch": 22,
+            "tags": []
+          }
+        ],
+        "nextReady": [
+          {
+            "id": "NEW",
+            "type": "task",
+            "title": "NEW",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "todo",
+            "effectiveStatus": "todo",
+            "tags": []
+          },
+          {
+            "id": "NEWBLOCK",
+            "type": "task",
+            "title": "NEWBLOCK",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "blocked",
+            "effectiveStatus": "blocked",
+            "tags": [],
+            "statusNote": "本周新阻塞"
+          },
+          {
+            "id": "OLDBLOCK",
+            "type": "task",
+            "title": "OLDBLOCK",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "blocked",
+            "effectiveStatus": "blocked",
+            "tags": [],
+            "statusNote": "外部依赖未解除"
+          },
+          {
+            "id": "LEGACY",
+            "type": "task",
+            "title": "无时间历史阻塞",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "blocked",
+            "effectiveStatus": "blocked",
+            "tags": []
+          },
+          {
+            "id": "NEXT",
+            "type": "task",
+            "title": "NEXT",
+            "breadcrumb": [
+              "ROOT 测试根容器"
+            ],
+            "status": "todo",
+            "effectiveStatus": "todo",
+            "tags": []
+          }
+        ]
+      },
+      "truncatedSections": []
+    },
+    "estimatedTokens": 694
+  }
+}

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { graphRouteSearch, parseGraphRoute, type GraphNavEntry, type GraphNavigationOptions } from "./graphNavigation.js";
 import {
   patchPreviewGraph,
   resolveReviewNodeIds,
@@ -67,11 +68,15 @@ export interface ToastNotice {
 }
 
 let toastSeq = 0;
+let graphLoadSeq = 0;
+let graphNavigationPending = false;
+let graphRefreshSeq = 0;
 
 interface WorkbenchState {
   workspaceRoot: string;
   graphs: GraphSummaryItem[];
   activeGraphId: string | null;
+  graphNavStack: GraphNavEntry[];
   graph: Graph | null;
   graphHash: string | null;
   warnings: Diagnostic[];
@@ -120,7 +125,10 @@ interface WorkbenchState {
 
   // Actions
   bootstrap: () => Promise<void>;
-  selectGraph: (graphId: string) => Promise<void>;
+  selectGraph: (graphId: string, options?: GraphNavigationOptions) => Promise<void>;
+  openLinkedGraph: (fromNodeId: string) => Promise<void>;
+  returnToGraph: () => Promise<void>;
+  restoreGraphRoute: (stack?: GraphNavEntry[]) => Promise<void>;
   refreshActiveGraph: () => Promise<void>;
   refreshPatches: () => Promise<void>;
   refreshHistory: () => Promise<void>;
@@ -191,6 +199,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   workspaceRoot: "",
   graphs: [],
   activeGraphId: null,
+  graphNavStack: [],
   graph: null,
   graphHash: null,
   warnings: [],
@@ -241,13 +250,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ loading: true, loadError: null });
     try {
       const list = await fetchGraphs();
-      const firstId = list.graphs[0]?.id ?? null;
       set({
         workspaceRoot: list.workspaceRoot,
         graphs: list.graphs
       });
-      if (firstId) {
-        await get().selectGraph(firstId);
+      if (list.graphs.length) {
+        await get().restoreGraphRoute(typeof window === "undefined" ? [] : window.history.state?.graphNavStack);
       } else {
         set({ loading: false });
       }
@@ -259,14 +267,30 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
   },
 
-  selectGraph: async (graphId: string) => {
+  selectGraph: async (graphId: string, options = {}) => {
+    if (get().mutating) {
+      get().showToast("info", "正在保存修改，请稍后切换图谱");
+      return;
+    }
+    const request = ++graphLoadSeq;
+    graphNavigationPending = true;
+    const previousId = get().graph?.id ?? null;
     set({ loading: true, loadError: null, activeGraphId: graphId });
     try {
       const [detail, patchesRes] = await Promise.all([
         fetchGraphDetail(graphId),
         fetchPendingPatches(graphId).catch(() => ({ patches: [] as PendingPatchItem[] }))
       ]);
+      if (request !== graphLoadSeq) return;
+      if (options.requireValid && (!detail.graph || detail.lastError)) {
+        set({ loading: false, activeGraphId: previousId });
+        graphNavigationPending = false;
+        get().showToast("error", detail.lastError?.message ?? "目标图谱不可用");
+        return;
+      }
       set({
+        graphNavStack: (options.stack ?? []).slice(-20),
+        view: options.view ?? get().view,
         workspaceRoot: detail.workspaceRoot,
         graph: detail.graph,
         graphHash: detail.hash,
@@ -280,7 +304,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         historyEntries: [],
         undoStack: [],
         redoStack: [],
-        drillRoot: null,
+        drillRoot: detail.graph && options.drillRoot && deriveGraph(detail.graph).isContainer.has(options.drillRoot) ? options.drillRoot : null,
         selectedNodeId: null,
         selectedEdge: null,
         confirmDeleteNodeId: null,
@@ -292,26 +316,90 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           report: detail.graph ? getDefaultCollapsed(detail.graph, "report") : []
         },
         loading: false,
-        fitViewNonce: get().fitViewNonce + 1
+        fitViewNonce: get().fitViewNonce + 1,
+        fitViewTarget: null
       });
+      if (options.nodeId && detail.graph) {
+        if (detail.graph.nodes.some((n) => n.id === options.nodeId)) {
+          const state = get();
+          set({ ...revealReviewNodes(detail.graph, [options.nodeId], state, true), selectedNodeId: options.nodeId });
+        } else {
+          set({ drillRoot: null });
+          get().showToast("info", `目标节点 ${options.nodeId} 不存在，已定位至图谱根视图`);
+        }
+      }
+      if (options.history !== "none") syncGraphHistory(options.history ?? "push");
+      graphNavigationPending = false;
     } catch (err) {
+      if (request !== graphLoadSeq) return;
       set({
         loading: false,
+        activeGraphId: previousId,
         loadError: err instanceof Error ? err.message : String(err)
       });
+      get().showToast("error", err instanceof Error ? err.message : String(err));
+      graphNavigationPending = false;
     }
+  },
+
+  openLinkedGraph: async (fromNodeId) => {
+    const state = get();
+    if (state.loading) return;
+    const node = state.graph?.nodes.find((n) => n.id === fromNodeId);
+    if (!node?.linkedGraph || !state.graph) return;
+    const target = state.graphs.find((g) => g.id === node.linkedGraph!.graphId);
+    if (!target?.valid) {
+      get().showToast("error", target ? "目标图谱存在错误" : "目标图谱缺失", target?.lastError?.message ?? node.linkedGraph.graphId);
+      return;
+    }
+    await get().selectGraph(node.linkedGraph.graphId, {
+      requireValid: true,
+      nodeId: node.linkedGraph.nodeId,
+      stack: [...state.graphNavStack, {
+        graphId: state.graph.id, graphTitle: state.graph.title,
+        fromNodeId, fromNodeTitle: node.title, drillRoot: state.drillRoot
+      }].slice(-20)
+    });
+  },
+
+  returnToGraph: async () => {
+    const state = get();
+    const source = state.graphNavStack.at(-1);
+    if (!source || state.loading) return;
+    await get().selectGraph(source.graphId, {
+      requireValid: true,
+      nodeId: source.fromNodeId, drillRoot: source.drillRoot, stack: state.graphNavStack.slice(0, -1)
+    });
+  },
+
+  restoreGraphRoute: async (stack) => {
+    const route = parseGraphRoute(typeof window === "undefined" ? "" : window.location.search);
+    const graphs = get().graphs;
+    const requested = graphs.find((g) => g.id === route.graphId);
+    const target = requested ?? graphs.find((g) => g.valid) ?? graphs[0];
+    if (!target) return;
+    await get().selectGraph(target.id, {
+      nodeId: requested ? route.nodeId : null,
+      drillRoot: requested ? route.drillRoot : null,
+      view: route.view, stack: stack ?? [], history: "replace"
+    });
+    if (route.graphId && !requested) get().showToast("info", `图谱 ${route.graphId} 不存在，已打开 ${target.title}`);
   },
 
   refreshActiveGraph: async () => {
     const { activeGraphId } = get();
+    const request = graphLoadSeq;
+    const refresh = ++graphRefreshSeq;
     try {
       const list = await fetchGraphs();
+      if (request !== graphLoadSeq || refresh !== graphRefreshSeq) return;
       set({ workspaceRoot: list.workspaceRoot, graphs: list.graphs });
+      if (get().loading) return;
 
       const targetId =
         activeGraphId && list.graphs.some((g) => g.id === activeGraphId)
           ? activeGraphId
-          : (list.graphs[0]?.id ?? null);
+          : (list.graphs.find((g) => g.valid)?.id ?? list.graphs[0]?.id ?? null);
 
       if (!targetId) {
         set({
@@ -324,11 +412,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         });
         return;
       }
+      if (targetId !== activeGraphId) {
+        await get().selectGraph(targetId, { history: "replace" });
+        return;
+      }
 
       const [detail, patchesRes] = await Promise.all([
         fetchGraphDetail(targetId),
         fetchPendingPatches(targetId).catch(() => ({ patches: [] as PendingPatchItem[] }))
       ]);
+      if (request !== graphLoadSeq || refresh !== graphRefreshSeq) return;
 
       set((state) => {
         let nextDrill = state.drillRoot;
@@ -385,6 +478,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (!activeGraphId) return;
     try {
       const res = await fetchPendingPatches(activeGraphId);
+      if (activeGraphId !== get().activeGraphId) return;
       set((state) => {
         let nextReview = state.reviewTarget;
         let nextSelected = state.reviewSelectedIndices;
@@ -413,6 +507,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ historyLoading: true });
     try {
       const res = await fetchHistory(activeGraphId);
+      if (activeGraphId !== get().activeGraphId) return;
       set({ historyEntries: res.entries, historyLoading: false });
     } catch {
       set({ historyLoading: false });
@@ -1020,3 +1115,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ lastLayoutMs: ms, lastLayoutCacheHit: cacheHit }),
   triggerFitView: () => set((state) => ({ fitViewNonce: state.fitViewNonce + 1 }))
 }));
+
+function syncGraphHistory(mode: "push" | "replace") {
+  if (typeof window === "undefined") return;
+  const state = useWorkbenchStore.getState();
+  const search = graphRouteSearch({ graphId: state.activeGraphId, nodeId: state.selectedNodeId,
+    drillRoot: state.drillRoot, view: state.view }, window.location.search);
+  const url = `${window.location.pathname}${search}${window.location.hash}`;
+  const historyState = { ...window.history.state, graphNavStack: state.graphNavStack };
+  if (mode === "push") window.history.pushState(historyState, "", url);
+  else window.history.replaceState(historyState, "", url);
+}
+
+useWorkbenchStore.subscribe((state, previous) => {
+  if (graphNavigationPending || state.loading || !state.activeGraphId) return;
+  if (state.selectedNodeId !== previous.selectedNodeId || state.drillRoot !== previous.drillRoot ||
+      state.view !== previous.view || state.collapsedByView !== previous.collapsedByView) {
+    syncGraphHistory("replace");
+  }
+});

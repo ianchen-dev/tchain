@@ -1,0 +1,8 @@
+{
+  "args": [
+    "missing-acceptance-graph"
+  ],
+  "status": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"code\": \"GRAPH_NOT_FOUND\",\n  \"error\": \"Graph not found: missing-acceptance-graph\"\n}\n",
+  "stderr": ""
+}

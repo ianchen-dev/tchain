@@ -1,0 +1,167 @@
+- banner:
+  - generic "ThoughtChain Decision Workbench":
+    - generic: tchain
+  - generic "announcement-pipeline": 公告采集解析方案决策链
+  - tablist "视图切换":
+    - tab "工作态" [selected]:
+      - generic: 工作态
+    - tab "焦点态":
+      - generic: 焦点态
+    - tab "汇报态":
+      - generic: 汇报态
+  - button "全部展开":
+    - generic: 全部展开
+  - button "已搁置":
+    - generic: 已搁置
+  - button "已否决":
+    - generic: 已否决
+  - button "跨层":
+    - generic: 跨层
+  - button "暂无可撤销操作 (Ctrl+Z)" [disabled]:
+  - button "暂无可重做操作 (Ctrl+Shift+Z)" [disabled]:
+  - button "历史":
+    - generic: 历史
+  - button "周报素材" [expanded] [active]:
+    - generic: 周报素材
+  - dialog "周报素材设置":
+    - generic: 时间范围
+    - button "近 7 天"
+    - button "本周"
+    - button "上周"
+    - button "复制周报素材":
+      - generic: 复制周报素材
+    - generic: 复制后可直接粘贴到 Codex / Antigravity 对话中润色为周报。
+  - button "⌘K":
+    - generic: ⌘K
+  - button "自适应画布 (F)":
+  - generic: 20 警告
+  - 'generic "实时监听: connected | 最近布局: 35.6ms"':
+    - generic: 同步
+- main:
+  - application:
+    - generic: 回流修正
+    - generic: 决策
+    - generic: G
+    - generic: 公告分析是否值得投入数万元？
+    - generic: 进行中
+    - button "折叠容器":
+    - button "钻入此容器（也可双击标题栏）":
+    - generic: 方案
+    - generic: H
+    - generic: 小规模研究公告分析的价值
+    - generic: 进行中
+    - button "折叠容器":
+    - button "钻入此容器（也可双击标题栏）":
+    - generic: 研究范围
+    - generic: 10 个重点板块 / 近 1 年
+    - generic: 任务
+    - generic: K
+    - generic: 研究可筛除或替代的公告类别
+    - generic: 进行中
+    - button "折叠容器":
+    - button "钻入此容器（也可双击标题栏）":
+    - generic: 预计降本
+    - generic: ≥ 10%
+    - generic: 目标
+    - generic: A
+    - generic: 搁置
+    - generic: 持续采集全市场公告并回补历史一年
+    - generic "领导决定搁置两套全市场方案（见 F），转为先小规模验证公告分析价值（见 G）；验证结论积极时可恢复"
+    - generic: 决策
+    - generic: B
+    - generic: 已完成
+    - button "展开容器":
+    - button "双击或点击钻入子图":
+    - generic: 方案评估：是否购买 Gangtise 服务？
+    - generic "领导层犹豫是否购买 Gangtise；分别评估购买与自主本地建设两条路线，形成对比结论供二选一"
+    - generic: 已折叠 · 10 个子节点
+    - generic: 5 完成
+    - generic: 里程碑
+    - generic: F
+    - generic: 已完成
+    - generic: 领导决定搁置两套全市场方案
+    - generic "Gangtise 与自主本地建设均暂不实施，转而评估公告分析本身是否值得投入"
+    - generic: 方案
+    - generic: I
+    - generic: 搁置
+    - generic: 暂停公告分析，恢复新闻分析
+    - generic "备选路线：新闻分析无需 PDF 解析，现阶段资金需求低；若小规模研究结论为不值得投入，则恢复此路线"
+    - generic: 任务
+    - generic: H1
+    - generic: 已完成
+    - generic: 采用爬虫采集 PDF，交由云服务解析
+    - generic "没有 Gangtise、也没有本地 PDF 解析时，小规模研究采用爬虫 + 云解析服务"
+    - generic: 任务
+    - generic: H2
+    - generic: 已完成
+    - button "1":
+      - generic: "1"
+    - button "展开容器":
+    - button "双击或点击钻入子图":
+    - generic: 小规模研究公告的费用估算
+    - generic "总费用 = DeepSeek API 费用 + 云解析费用 + IP 代理池费用；若可接受则开始采集"
+    - generic: 已折叠 · 7 个子节点
+    - generic: 6 完成
+    - generic: 任务
+    - generic: M
+    - generic: 待办
+    - button "1":
+      - generic: "1"
+    - generic: 自建公告分类体系
+    - generic: 任务
+    - generic: "N"
+    - generic: 待办
+    - generic: 公告分析结果测评与优化
+    - generic: 任务
+    - generic: L
+    - generic: 待办
+    - generic: 公告事件与行情相关性研究
+    - generic: 决策
+    - generic: H10
+    - generic: 待办
+    - generic: 是否值得继续投入？
+    - generic: 任务
+    - generic: K1
+    - generic: 进行中
+    - button "1":
+      - generic: "1"
+    - generic: 按公告类别统计数量、页数和文本长度
+    - generic "已有近一年公告类别筛选命中数统计；分类可能重叠，尚未完成按类别统计 PDF 页数和文本长度，不能据此认定本任务已完成"
+    - generic: 任务
+    - generic: K2
+    - generic: 进行中
+    - generic: 优先评估财报原件
+    - generic: 数量占比
+    - generic: ~7%
+    - generic: 单份长度
+    - generic: ~10万字符
+    - generic: 任务
+    - generic: K3
+    - generic: 待办
+    - generic: 核对已有结构化财报数据的覆盖范围
+    - generic "实测：Patch更新内容触发updatedAt"
+    - generic: 任务
+    - generic: K4
+    - generic: 进行中
+    - generic: 按实际计费单位测算节省额
+    - generic: 任务
+    - generic: K5
+    - generic: 待办
+    - generic: 对照全量处理基线复核节省比例
+    - generic: 里程碑
+    - generic: K6
+    - generic: 待办
+    - generic: 汇总降本后的研究预算
+    - generic: 任务
+    - generic: K7
+    - generic: 待办
+    - generic: 实测：AI提案新增节点时间戳
+    - generic: 任务
+    - generic: K8
+    - generic: 待办
+    - generic: 实测：外部手改新增节点
+    - generic "Control Panel":
+      - button "Zoom In":
+      - button "Zoom Out":
+      - button "Fit View":
+    - img "Mini Map"

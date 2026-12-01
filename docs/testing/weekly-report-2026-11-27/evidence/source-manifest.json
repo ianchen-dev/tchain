@@ -1,0 +1,198 @@
+[
+  {
+    "file": "packages\\core\\src\\activity.ts",
+    "sha256": "3c2346cb33018db20c71656504feb78370a9de656cf7e93e30880234ce4e4a34"
+  },
+  {
+    "file": "packages\\core\\src\\apply.ts",
+    "sha256": "b6d43c4ef7e2cae141fd1aaace4aaa352ad01067510a96a0e90051163d796621"
+  },
+  {
+    "file": "packages\\core\\src\\canonicalize.ts",
+    "sha256": "0266ea8117eaf8c46be35b3bed8daea9fc7ae03508f04c2b30c774b69aea60a5"
+  },
+  {
+    "file": "packages\\core\\src\\context.ts",
+    "sha256": "d99dd563b87fcb57a0b8b7e6d46c049f50891935499a562ad62907e6bc504b5e"
+  },
+  {
+    "file": "packages\\core\\src\\derive.ts",
+    "sha256": "9f00933d9afcef1ab51293203f9a43e8db7cb1520f16db0b615eb5a6ee8423ed"
+  },
+  {
+    "file": "packages\\core\\src\\diff.ts",
+    "sha256": "5c8d45fad59d1f761932dde2e2ac12fd009563c4f84c23457cab781ee43821b2"
+  },
+  {
+    "file": "packages\\core\\src\\focus.ts",
+    "sha256": "cfd99a2d336a91535bd844c27bd55e948b03118df792ff05c9a14f5ca20b120b"
+  },
+  {
+    "file": "packages\\core\\src\\index.ts",
+    "sha256": "e6bc390d210e362f26cf1e673672c1e26ad617cc84f54d84c63fd77317815a5e"
+  },
+  {
+    "file": "packages\\core\\src\\patch.ts",
+    "sha256": "8899891e2dd4a276819f772a876c526a5fac7fed0f25eaf0a243cef4cb9e13a4"
+  },
+  {
+    "file": "packages\\core\\src\\project.ts",
+    "sha256": "9f04d519ab09d4e5752fa6eb143260c647cdca347170e68ebb8845fb78696830"
+  },
+  {
+    "file": "packages\\core\\src\\query.ts",
+    "sha256": "7bdcac02775fda64324f03fd36b0f10e51ceaeffdc8a113ecc573ee0713bc53b"
+  },
+  {
+    "file": "packages\\core\\src\\schema.ts",
+    "sha256": "298ac7ed2c05cdb6d39e99c9667ac7cf891ab2156cab16f42f3283083a31d723"
+  },
+  {
+    "file": "packages\\core\\src\\sha256.ts",
+    "sha256": "8d40b4be419595bb78b4531a9d8f2d3b414a72a524f09e627bac274e0c49959b"
+  },
+  {
+    "file": "packages\\core\\src\\validate.ts",
+    "sha256": "fbd95c6a7d47881b17b11f596a3b600a6d1d5090e746104199faaf085f7780bc"
+  },
+  {
+    "file": "packages\\server\\src\\cli.ts",
+    "sha256": "6c218877b8d56dfc6d93c4ec92035d1b3bf0d73722f6c1209175c0cc94c3ddb0"
+  },
+  {
+    "file": "packages\\server\\src\\files.ts",
+    "sha256": "1be99bdf97b5640ca47eb898a9dc7c8f7380d19a55735131d01955aef004ac3c"
+  },
+  {
+    "file": "packages\\server\\src\\mcp.ts",
+    "sha256": "d23eadd978fb03c787ebe470e09bdb175c3e908fadc909665ca5a6aa2968fa07"
+  },
+  {
+    "file": "packages\\server\\src\\server.ts",
+    "sha256": "522ed03a2a5fd706a7b1047451011eebcee933cca3d20e48ceaa2cd955d30afc"
+  },
+  {
+    "file": "packages\\server\\src\\service.ts",
+    "sha256": "c13e660a4a5df7bc2cfb5e52ce567cb059da580f284f99ada7e25126413386a7"
+  },
+  {
+    "file": "packages\\server\\src\\storage.ts",
+    "sha256": "449f3a12ed7a8247e7b49ecb99bbd70e1854c5954fb6c372200c2be6061689e6"
+  },
+  {
+    "file": "packages\\server\\src\\store.ts",
+    "sha256": "b813d5d0cd646a3dbbbf19c181437cd963e60d6857ee0dfa00a78ed09e534cbb"
+  },
+  {
+    "file": "packages\\server\\src\\workspace.ts",
+    "sha256": "ae32001a3192b765a452bd11adab2e168ae0ed0be6aabd94cb562551aa49f420"
+  },
+  {
+    "file": "packages\\web\\src\\api.ts",
+    "sha256": "144223e2455993fed6658c01065750ba47a83c614a96a148b58d603e00cc8936"
+  },
+  {
+    "file": "packages\\web\\src\\App.tsx",
+    "sha256": "c6a3d184683cb92e30ffd53f6de848209743e767a87effd98c7fa10fa700023e"
+  },
+  {
+    "file": "packages\\web\\src\\components\\ActivityReportMenu.tsx",
+    "sha256": "e8071bc95e1e139426d2c14047d9cb0c7e6190e95cb7bb9b76f45664518aad81"
+  },
+  {
+    "file": "packages\\web\\src\\components\\CapsuleNode.tsx",
+    "sha256": "f4034d19c74f0c218dc4c0a79c308316a1523a149f0a951939e086596cb4ef8e"
+  },
+  {
+    "file": "packages\\web\\src\\components\\CommandPalette.tsx",
+    "sha256": "1282a5df9209b2b138dd2793180fa33cdd4886d93b27974b592a62efb4f2e58a"
+  },
+  {
+    "file": "packages\\web\\src\\components\\ContainerNode.tsx",
+    "sha256": "7fa0700d9ae2494d2a5cdd40fcea741a2f8d570199592f42e5205a6d1b8e4e93"
+  },
+  {
+    "file": "packages\\web\\src\\components\\ElkEdge.tsx",
+    "sha256": "bb14f4d243426279493707c0fe7f6499420ee182ea5056d73955aadd06cc45d2"
+  },
+  {
+    "file": "packages\\web\\src\\components\\ExternalStubNode.tsx",
+    "sha256": "e6ae00543dfea6f70f01a0615e35f15b0df09b6e175a073d5294ab85d7430ba5"
+  },
+  {
+    "file": "packages\\web\\src\\components\\HistoryDrawer.tsx",
+    "sha256": "e504c03aec6f8cf46ad63c635bab943e89aed28316eba50b0fa0b8389bbbac72"
+  },
+  {
+    "file": "packages\\web\\src\\components\\InspectorDrawer.tsx",
+    "sha256": "715d2624be7039e10bc77e5152eaa64afe685cb6c40c3996bb91bd503030005c"
+  },
+  {
+    "file": "packages\\web\\src\\components\\MarkdownPreview.tsx",
+    "sha256": "dfa28df4aed3db3919006e8b83782b6bf8876fd1caa0b75637404eb2dfed1090"
+  },
+  {
+    "file": "packages\\web\\src\\components\\PatchReviewDrawer.tsx",
+    "sha256": "8f33bcaf44abb9e9e07dfc49002e4219a36f14d8223184f51f641a1d2a3f4ed8"
+  },
+  {
+    "file": "packages\\web\\src\\components\\statusMeta.ts",
+    "sha256": "2db95296f78efee626e991a0f22137f2321127149bf3624927cce9957d57257d"
+  },
+  {
+    "file": "packages\\web\\src\\components\\ThoughtNode.tsx",
+    "sha256": "4a3c4857d93149fa2cb423d2dbb61308ae9501df491522598bba55acdb8b3435"
+  },
+  {
+    "file": "packages\\web\\src\\components\\TopBar.tsx",
+    "sha256": "4ba91f098509e60d8ef4188bd82a176d465c2a331b62d09cf2ab16f1e7186460"
+  },
+  {
+    "file": "packages\\web\\src\\components\\WorkbenchCanvas.tsx",
+    "sha256": "7df11f18f3899865e8d29794aa6defdbc72375ac6c3ba35095897353789f4851"
+  },
+  {
+    "file": "packages\\web\\src\\layout\\elkGraph.ts",
+    "sha256": "25d015a82144ee880d62bdc71e6bf9e0b97584966c6668d42b3b0677bd5d54ac"
+  },
+  {
+    "file": "packages\\web\\src\\layout\\layoutClient.ts",
+    "sha256": "e750d73530d60c66e07e9fe13d521e7f7fad808352855bd91cf47e9913b6d9de"
+  },
+  {
+    "file": "packages\\web\\src\\layout\\sizing.ts",
+    "sha256": "213fdc240c30c9e5748ff2249732ef4243720c2a577a89f913f9b6ade23106d6"
+  },
+  {
+    "file": "packages\\web\\src\\main.tsx",
+    "sha256": "dfba460578fe96fc2a4f25e33450ce4050a6aa169e829ca6fa26153f64729615"
+  },
+  {
+    "file": "packages\\web\\src\\reviewNavigation.ts",
+    "sha256": "4b67e79e6adc1868534c132f096fbb8b2fcf446a9ab804c2651855cd1ee01c28"
+  },
+  {
+    "file": "packages\\web\\src\\store.ts",
+    "sha256": "431dedd6fe6da729beef378c70149b36dc6d52a4c6ef197f34f5bb3e60620dbd"
+  },
+  {
+    "file": "packages\\web\\src\\styles.css",
+    "sha256": "29efbd5cddaabd25e807854f7ba714f1a78bb9d7e249eb1136a34241b971f813"
+  },
+  {
+    "file": "packages\\web\\src\\utils\\activity.ts",
+    "sha256": "7110a2ef2cbd3655081a76165e9c96167bd2585f241dfcbf1d80039f18dc568d"
+  },
+  {
+    "file": "packages\\web\\src\\utils\\clipboard.ts",
+    "sha256": "5e972c2debab63dd142e03e237d6392a32f1b57801dd76c548e02d4a99276ac2"
+  },
+  {
+    "file": "packages\\web\\src\\utils\\time.ts",
+    "sha256": "d77314b37fdad96c3d30a7546c78506c7d21a249cd7851429c3b3d1c88d8ea52"
+  },
+  {
+    "file": "packages\\web\\src\\vite-env.d.ts",
+    "sha256": "684954257b59b86c71e40044a64573e611546f1de8ed7f05791e13d3a0041df0"
+  }
+]

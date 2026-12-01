@@ -63,7 +63,7 @@ function canonicalizeAttachments(
 
 export function canonicalizeNode(node: Node): Node {
   // Preserve exact canonical key order:
-  // id, parentId, type, title, status, statusNote, description, conclusion, metrics, attachments, report, createdAt, updatedAt, statusChangedAt
+  // id, parentId, type, title, status, statusNote, description, conclusion, metrics, attachments, linkedGraph, report, createdAt, updatedAt, statusChangedAt
   const ordered: Record<string, unknown> = {
     id: node.id
   };
@@ -91,6 +91,13 @@ export function canonicalizeNode(node: Node): Node {
   const attachments = canonicalizeAttachments(node.attachments);
   if (attachments !== undefined) {
     ordered.attachments = attachments;
+  }
+  if (node.linkedGraph) {
+    ordered.linkedGraph = {
+      graphId: node.linkedGraph.graphId,
+      ...(node.linkedGraph.nodeId ? { nodeId: node.linkedGraph.nodeId } : {}),
+      ...(node.linkedGraph.label ? { label: node.linkedGraph.label } : {})
+    };
   }
   if (node.report !== undefined) {
     ordered.report = node.report;

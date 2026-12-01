@@ -7,9 +7,16 @@ import {
   type Status
 } from "./schema.js";
 
+export interface LinkedGraphCheckResult {
+  exists: boolean;
+  valid: boolean;
+  hasNode?: (nodeId: string) => boolean;
+}
+
 export interface ValidateOptions {
   /** Optional callback provided by IO layer to check relative POSIX path existence. */
   fileExists?: (posixPath: string) => boolean;
+  resolveLinkedGraph?: (graphId: string) => LinkedGraphCheckResult;
 }
 
 export interface ValidationResult {
@@ -158,6 +165,24 @@ export function validateGraph(
   for (let i = 0; i < graph.nodes.length; i++) {
     const node = graph.nodes[i]!;
     const isContainer = derived.isContainer.has(node.id);
+
+    if (node.linkedGraph) {
+      const link = node.linkedGraph;
+      const warn = (code: string, message: string) => diagnostics.push({
+        level: "warning", path: `nodes[${i}].linkedGraph`, code, message
+      });
+      if (link.graphId === graph.id) {
+        warn("SELF_LINKED_GRAPH", "引用指向本图谱，建议使用容器钻入或连边进行同图导航");
+      }
+      const target = options?.resolveLinkedGraph?.(link.graphId);
+      if (target && !target.exists) {
+        warn("MISSING_LINKED_GRAPH", `目标图谱不存在：${link.graphId}`);
+      } else if (target && !target.valid) {
+        warn("INVALID_LINKED_GRAPH", `目标图谱存在错误：${link.graphId}`);
+      } else if (target && link.nodeId && target.hasNode && !target.hasNode(link.nodeId)) {
+        warn("MISSING_LINKED_NODE", `目标节点不存在：${link.graphId}#${link.nodeId}`);
+      }
+    }
 
     if (!node.parentId && node.type === "goal") {
       topGoalCount += 1;

@@ -1,11 +1,9 @@
-import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
-import { getCookie, setCookie } from "hono/cookie";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import {
@@ -38,13 +36,10 @@ import {
 import { WorkspaceStore, type ServerEvent } from "./store.js";
 import { describeWebAssets, validateWebDistDir, type WebAssetsInfo } from "./webAssets.js";
 
-export const TOKEN_COOKIE_NAME = "tchain_token";
-
 export interface StartServerOptions {
   workspaceRoot: string;
   port?: number;
   maxPortAttempts?: number;
-  token?: string;
   webDistDir?: string;
   watch?: boolean;
   manualSnapshotIdleMs?: number;
@@ -54,7 +49,6 @@ export interface StartServerOptions {
 export interface RunningServer {
   host: "127.0.0.1";
   port: number;
-  token: string;
   url: string;
   workspaceRoot: string;
   store: WorkspaceStore;
@@ -105,14 +99,6 @@ const CheckpointBodySchema = z.object({
   title: z.string().optional()
 });
 
-function safeTokenEquals(a: string | undefined, b: string): boolean {
-  if (!a) return false;
-  const bufA = Buffer.from(a, "utf8");
-  const bufB = Buffer.from(b, "utf8");
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
 export function resolveDefaultWebDistDir(): string | null {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
@@ -139,30 +125,14 @@ function isAllowedOriginHeader(originHeader: string | undefined, port: number): 
   return lower === `http://127.0.0.1:${port}` || lower === `http://localhost:${port}`;
 }
 
-function extractRequestToken(c: Context): string | undefined {
-  const cookieToken = getCookie(c, TOKEN_COOKIE_NAME);
-  if (cookieToken) return cookieToken;
-
-  const authHeader = c.req.header("authorization");
-  if (authHeader?.toLowerCase().startsWith("bearer ")) {
-    return authHeader.slice(7).trim();
-  }
-
-  const queryToken = c.req.query("token");
-  if (queryToken) return queryToken;
-
-  return undefined;
-}
-
 export function createWorkbenchApp(params: {
   store: WorkspaceStore;
-  token: string;
   getPort: () => number;
   webDistDir: string | null;
   instanceId?: string;
   explicitWebDist?: boolean;
 }): Hono {
-  const { store, token, getPort, webDistDir } = params;
+  const { store, getPort, webDistDir } = params;
   const app = new Hono();
 
   // 1. Strict Host & Origin validation on every request (PRD §8.5)
@@ -213,27 +183,9 @@ export function createWorkbenchApp(params: {
     await next();
   });
 
-  // 2. Token authentication middleware for all /api/* routes
-  const requireToken = async (c: Context, next: () => Promise<void>) => {
-    const reqToken = extractRequestToken(c);
-    if (!safeTokenEquals(reqToken, token)) {
-      return c.json(
-        {
-          ok: false,
-          code: "UNAUTHORIZED",
-          message: "Missing or invalid session token"
-        },
-        401
-      );
-    }
-    await next();
-  };
-  app.use("/api/*", requireToken);
-  app.use("/mcp", requireToken);
-
   app.all("/mcp", (c) => handleMcpHttpRequest(store.workspaceRoot, c.req.raw));
 
-  // 3. Read API endpoints
+  // 2. Read API endpoints
   app.get("/api/health", (c) => {
     return c.json({
       ok: true,
@@ -943,30 +895,8 @@ export function createWorkbenchApp(params: {
     });
   });
 
-  // Token cookie bootstrap + static frontend serving
+  // Static frontend serving
   app.get("/", (c) => {
-    const queryToken = c.req.query("token");
-    if (queryToken !== undefined) {
-      if (!safeTokenEquals(queryToken, token)) {
-        return c.text("Invalid token. Please use the URL printed by `tchain serve`.", 401);
-      }
-      setCookie(c, TOKEN_COOKIE_NAME, token, {
-        httpOnly: true,
-        sameSite: "Strict",
-        maxAge: 180 * 24 * 60 * 60,
-        path: "/"
-      });
-      return c.redirect("/", 302);
-    }
-
-    const cookieToken = getCookie(c, TOKEN_COOKIE_NAME);
-    if (!safeTokenEquals(cookieToken, token)) {
-      return c.html(
-        `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>tchain — 需要认证</title></head><body style="font-family:system-ui,sans-serif;padding:48px;color:#0f172a;background:#f8fafc;"><h1>ThoughtChain Workbench</h1><p>请使用 <code>tchain serve</code> 终端输出的带 <code>?token=...</code> 访问链接打开工作台。</p></body></html>`,
-        401
-      );
-    }
-
     if (!webDistDir) {
       return c.text("Web UI assets not built yet. Run `pnpm build` first.", 503);
     }
@@ -976,12 +906,6 @@ export function createWorkbenchApp(params: {
   });
 
   app.get("*", (c) => {
-    const cookieToken = getCookie(c, TOKEN_COOKIE_NAME);
-    const queryToken = c.req.query("token");
-    if (!safeTokenEquals(cookieToken, token) && !safeTokenEquals(queryToken, token)) {
-      return c.text("Unauthorized", 401);
-    }
-
     if (!webDistDir) {
       return c.text("Web UI assets not built.", 503);
     }
@@ -1063,7 +987,6 @@ export async function startWorkbenchServer(
   const workspaceRoot = path.resolve(options.workspaceRoot);
   const startPort = options.port ?? 4377;
   const maxAttempts = options.maxPortAttempts ?? 50;
-  const token = options.token ?? crypto.randomBytes(24).toString("hex");
   const webDistDir = options.webDistDir !== undefined
     ? validateWebDistDir(options.webDistDir)
     : resolveDefaultWebDistDir();
@@ -1075,7 +998,6 @@ export async function startWorkbenchServer(
 
   const app = createWorkbenchApp({
     store,
-    token,
     getPort: () => boundPort,
     webDistDir,
     instanceId: options.instanceId,
@@ -1096,12 +1018,11 @@ export async function startWorkbenchServer(
     store.startWatching();
   }
 
-  const url = `http://127.0.0.1:${port}/?token=${token}`;
+  const url = `http://127.0.0.1:${port}/`;
 
   return {
     host: "127.0.0.1",
     port,
-    token,
     url,
     workspaceRoot,
     store,

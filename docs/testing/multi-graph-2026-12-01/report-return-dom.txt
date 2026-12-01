@@ -1,0 +1,114 @@
+- banner:
+  - generic "ThoughtChain Decision Workbench":
+    - generic: tchain
+  - combobox "选择图谱":
+    - option "e2e-broken (e2e-broken)"
+    - option "E2E 专项图谱 (e2e-child)"
+    - option "E2E 项目总图 (e2e-main)" [selected]
+  - tablist "视图切换":
+    - tab "工作态":
+      - generic: 工作态
+    - tab "焦点态":
+      - generic: 焦点态
+    - tab "汇报态" [selected]:
+      - generic: 汇报态
+  - button "全部折叠":
+    - generic: 全部折叠
+  - button "已搁置":
+    - generic: 已搁置
+  - button "已否决":
+    - generic: 已否决
+  - button "⌘K":
+    - generic: ⌘K
+  - button "自适应画布 (F)":
+  - button "全屏投屏" [active]:
+    - generic: 全屏投屏
+  - 'generic "实时监听: connected | 最近布局: 12.5ms (命中缓存)"'
+- main:
+  - application:
+    - generic: 目标
+    - generic: Root
+    - generic: E2E 总目标
+    - generic: 待办
+    - button "折叠容器":
+    - button "钻入此容器（也可双击标题栏）":
+    - generic: 方案
+    - generic: Branch
+    - generic: 专项分支
+    - generic: 待办
+    - button "打开子图谱：容器子图入口":
+      - generic: 子图谱
+      - generic: 2/3
+      - generic: 🚧 1
+    - button "折叠容器":
+    - button "钻入此容器（也可双击标题栏）":
+    - generic: 任务
+    - generic: Missing
+    - generic: 待办
+    - generic: 缺失引用测试
+    - button "打开子图谱：e2e-gone":
+      - generic: e2e-gone
+      - generic: 目标图谱缺失
+    - generic: 任务
+    - generic: Broken
+    - generic: 待办
+    - generic: 损坏引用测试
+    - button "打开子图谱：e2e-broken":
+      - generic: e2e-broken
+      - generic: 目标图谱存在错误
+    - generic: 任务
+    - generic: Parked
+    - generic: 搁置
+    - generic: 搁置管理覆盖
+    - button "打开子图谱：E2E 专项图谱":
+      - generic: E2E 专项图谱
+      - progressbar "子图谱完成度"
+      - generic: 2/3 完成
+      - generic: 🚧 1
+    - generic: 任务
+    - generic: Entry
+    - generic: 待办
+    - generic: 专项叶子入口
+    - button "打开子图谱：专项任务入口":
+      - generic: 专项任务入口
+      - progressbar "子图谱完成度"
+      - generic: 2/3 完成
+      - generic: 🚧 1
+    - generic "Control Panel":
+      - button "Zoom In":
+      - button "Zoom Out":
+      - button "Fit View":
+  - complementary:
+    - generic: 任务
+    - generic: Entry
+    - generic: 待推进
+    - button "复制 AI 上下文":
+      - generic: 复制 AI 上下文
+    - button "关闭详情面板":
+    - button "Root E2E 总目标"
+    - text: ">"
+    - button "Branch 专项分支"
+    - heading "专项叶子入口" [level=2]
+    - generic "更新：2026-12-01 17:10:33":
+      - generic: 更新
+      - generic: 1 分钟前
+    - generic: 关联子图谱
+    - strong: E2E 专项图谱
+    - code: e2e-child#Target
+    - button "打开子图谱：专项任务入口":
+      - generic: 专项任务入口
+      - progressbar "子图谱完成度"
+      - generic: 2/3 完成
+      - generic: 🚧 1
+    - generic "子图谱状态分布":
+      - generic "阻塞 1"
+      - generic "已完成 2"
+      - generic "否决 1"
+    - generic: 待办 0
+    - generic: 进行中 0
+    - generic: 阻塞 1
+    - generic: 已完成 2
+    - generic: 搁置 0
+    - generic: 否决 1
+    - generic "2026-12-01 17:08:25": 最近更新：3 分钟前
+    - button "打开子图谱 ↗"

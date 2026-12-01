@@ -2544,3 +2544,36 @@ body,
   line-height: 1.45;
   color: var(--text-muted);
 }
+/* Workspace graph portals and read-only child progress. */
+.tc-linked-portal {
+  display: flex; align-items: center; gap: 5px; width: 100%; min-width: 0;
+  min-height: 30px; padding: 6px 8px; margin-top: 4px; border: 1px solid #cddde3;
+  border-radius: 7px; background: #f1f7f8; color: #345963; cursor: pointer;
+  font: inherit; font-size: 10px; white-space: nowrap;
+}
+.tc-linked-portal:hover { background: #e5f0f3; border-color: #91b8c5; }
+.tc-linked-title { display: flex; align-items: center; gap: 4px; min-width: 0; flex: 1; }
+.tc-linked-title > span { overflow: hidden; text-overflow: ellipsis; }
+.tc-linked-title > svg, .tc-linked-portal > svg { flex-shrink: 0; }
+.tc-linked-meter { width: 28px; height: 4px; background: #dce7e8; border-radius: 4px; overflow: hidden; flex-shrink: 0; }
+.tc-linked-meter > i { display: block; height: 100%; background: #459789; }
+.tc-linked-active { color: #bc6b28; }
+.tc-linked-blocked, .tc-linked-hint { color: #a46c20; }
+.tc-linked-hint { font-size: 18px; line-height: 8px; }
+.tc-linked-unavailable { background: #f1f2f2; border-color: #d7dbdd; color: #788087; }
+.tc-linked-problem { font-size: 10px; }
+.tc-linked-compact { width: auto; max-width: 270px; min-height: 24px; padding: 3px 6px; margin: 0; }
+.tc-card-report .tc-linked-portal { min-height: 36px; font-size: 12px; padding: 8px; }
+.tc-container-report .tc-linked-compact { font-size: 12px; }
+.tc-linked-detail, .tc-linked-form { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tc-linked-detail { padding: 10px; border: 1px solid #d9e3e8; background: #f8fbfc; border-radius: 8px; font-size: 12px; }
+.tc-linked-detail code { overflow-wrap: anywhere; color: #687d89; font-size: 11px; }
+.tc-linked-form { margin-top: 12px; }
+.tc-linked-form label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: #637582; }
+.tc-linked-form .tc-input { width: 100%; box-sizing: border-box; }
+.tc-linked-distribution { display: flex; gap: 2px; height: 6px; overflow: hidden; border-radius: 4px; }
+.tc-linked-counts { display: flex; flex-wrap: wrap; gap: 4px 9px; font-size: 10px; color: #637582; }
+.tc-linked-warnings { color: #9b702a; font-size: 11px; }
+.tc-linked-warnings p { margin: 0 0 5px; }
+.tc-graph-return { border: 1px solid #bdd3dd; background: #edf5f8; color: #345963; border-radius: 16px; padding: 4px 10px; cursor: pointer; font-size: 11px; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-mode-report .tc-graph-return { font-size: 13px; padding: 6px 12px; }

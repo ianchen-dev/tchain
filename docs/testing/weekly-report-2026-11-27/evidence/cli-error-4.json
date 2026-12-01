@@ -1,0 +1,9 @@
+{
+  "args": [
+    "--since",
+    "2026-11-27T12:00:00"
+  ],
+  "status": 1,
+  "stdout": "{\n  \"ok\": false,\n  \"code\": \"INVALID_TIME_RANGE\",\n  \"error\": \"无法识别的 since 时间参数：2026-11-27T12:00:00\",\n  \"hint\": \"支持格式：since 可填 <N>h / <N>d / <N>w（如 24h、7d、4w）、this-week、last-week、YYYY-MM-DD 或带时区的 ISO-8601；until 可填 YYYY-MM-DD 或带时区的 ISO-8601，且需满足 since <= until。\"\n}\n",
+  "stderr": ""
+}

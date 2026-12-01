@@ -1,0 +1,32 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+const reportDir=path.dirname(fileURLToPath(import.meta.url));
+const root=path.resolve(reportDir,'../../..');
+const workspace=path.join(root,'.test-workspace-timestamps');
+const out=path.join(reportDir,'evidence');
+const rec=JSON.parse(fs.readFileSync(path.join(workspace,'.thoughtchain/server.json'),'utf8'));
+const token=fs.readFileSync(path.join(workspace,'.thoughtchain/.server-token'),'utf8').trim();
+const auth={Authorization:`Bearer ${token}`};
+const base=`http://127.0.0.1:${rec.port}`;
+const get=async p=>(await fetch(base+p,{headers:auth})).json();
+const save=(name,value)=>fs.writeFileSync(path.join(out,name),JSON.stringify(value,null,2)+'\n');
+const normalized=s=>s.replace(/^- 统计区间：.*$/m,'[WINDOW]');
+const checks=[];
+for(const [name,preset] of [['ui-current-7d.md','7d'],['ui-this-week.md','this-week'],['ui-last-week.md','last-week']]) {
+  const clipboard=fs.readFileSync(path.join(out,name),'utf8');
+  const api=await get(`/api/graphs/announcement-pipeline/activity?since=${preset}`);
+  const equal=clipboard===api.text;
+  checks.push({id:`COPY-${preset}`,status:normalized(clipboard)===normalized(api.text)?'PASS':'FAIL',file:name,exactTextEqual:equal,bodyEqualIgnoringMovingWindowHeader:normalized(clipboard)===normalized(api.text),note:preset==='last-week'?'Natural-week header is fixed.':'Separate requests use different now; rolling window header is checked separately.'});
+  save(`ui-api-${preset}.json`,api);
+}
+const baseline=JSON.parse(fs.readFileSync(path.join(out,'workspace-before.json'),'utf8'));
+const sha=f=>crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+const differences=baseline.filter(f=>!fs.existsSync(path.join(workspace,f.file))||sha(path.join(workspace,f.file))!==f.sha256);
+const graphFiles=fs.readdirSync(path.join(workspace,'.thoughtchain/graphs')).filter(f=>f.endsWith('.tgraph.json'));
+const graphs=await get('/api/graphs');
+checks.push({id:'CLEANUP',status:differences.length===0&&graphFiles.length===1&&graphs.graphs.length===1?'PASS':'FAIL',originalFilesChecked:baseline.length,differences,remainingGraphFiles:graphFiles,apiGraphs:graphs.graphs.map(g=>g.id)});
+save('final-validation.json',{at:new Date().toISOString(),checks});
+console.log(JSON.stringify(checks,null,2));
+process.exitCode=checks.some(c=>c.status==='FAIL')?1:0;

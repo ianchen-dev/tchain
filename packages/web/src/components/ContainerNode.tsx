@@ -4,6 +4,7 @@ import type { RenderNode, ViewMode } from "@tchain/core";
 import { ChevronUp, Maximize2, Paperclip } from "lucide-react";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
 import { getContainerPadding } from "../layout/sizing.js";
+import { LinkedGraphPortal } from "./LinkedGraphPortal.js";
 
 export interface ContainerNodeData extends Record<string, unknown> {
   renderNode: RenderNode;
@@ -127,6 +128,7 @@ export const ContainerNode = memo(function ContainerNode(props: NodeProps) {
           </div>
 
           <div className="tc-container-actions">
+            {node.linkedGraph && <LinkedGraphPortal node={node} effectiveStatus={effectiveStatus} compact />}
             {attachCount > 0 && (
               <button
                 type="button"
