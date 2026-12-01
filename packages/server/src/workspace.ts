@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { exportGraphJsonSchema, normalizeAttachmentPath, GRAPH_ID_REGEX, validateGraph, type Graph, type LinkedGraphCheckResult } from "@tchain/core";
+import { exportGraphJsonSchema, getCanonicalPlanPath, normalizeAttachmentPath, GRAPH_ID_REGEX, validateGraph, type Graph, type LinkedGraphCheckResult, type PlanDocMeta } from "@tchain/core";
 
 /** Resolve workspace references without recursively following other links. */
 export function makeLinkedGraphResolver(workspaceRoot: string): (graphId: string) => LinkedGraphCheckResult {
@@ -26,10 +26,30 @@ export function makeLinkedGraphResolver(workspaceRoot: string): (graphId: string
 
 export const THOUGHTCHAIN_DIR = ".thoughtchain";
 export const GRAPHS_SUBDIR = "graphs";
+export const PLANS_SUBDIR = "plans";
 export const PATCHES_SUBDIR = "patches";
 export const PATCHES_ARCHIVE_SUBDIR = "archive";
 export const HISTORY_SUBDIR = "history";
 export const SCHEMA_FILENAME = "tgraph.schema.json";
+
+export function inspectPlanDoc(workspaceRoot: string, graphId: string): PlanDocMeta {
+  const relPath = getCanonicalPlanPath(graphId);
+  if (!GRAPH_ID_REGEX.test(graphId)) {
+    return { exists: false, path: relPath };
+  }
+  const fullPath = path.join(workspaceRoot, THOUGHTCHAIN_DIR, PLANS_SUBDIR, `${graphId}.md`);
+  try {
+    const stat = fs.statSync(fullPath);
+    if (!stat.isFile()) return { exists: false, path: relPath };
+    return {
+      exists: true,
+      path: relPath,
+      updatedAt: stat.mtime.toISOString()
+    };
+  } catch {
+    return { exists: false, path: relPath };
+  }
+}
 
 const GITIGNORE_ENTRIES = [
   "patches/archive/",

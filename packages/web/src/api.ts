@@ -1,5 +1,6 @@
 import type {
   CompiledActivityData,
+  CompiledPlanningBriefData,
   CompiledWorkspaceActivityData,
   Diagnostic,
   Graph,
@@ -11,6 +12,13 @@ import type {
   PatchFile,
   PatchOp
 } from "@tchain/core";
+
+export interface PlanDocStatus {
+  exists: boolean;
+  path: string;
+  updatedAt?: string;
+  attachedNodeIds: string[];
+}
 
 export interface GraphStatusCounts {
   active: number;
@@ -84,6 +92,7 @@ export interface GraphDetailResponse {
   warnings: Diagnostic[];
   lastError: GraphErrorRecord | null;
   pendingExternalChange: PendingExternalChange | null;
+  planDoc?: PlanDocStatus;
 }
 
 export interface PostOpsResponse {
@@ -151,6 +160,15 @@ export interface WorkspaceActivityApiResponse {
   text: string;
   estimatedTokens: number;
   data: CompiledWorkspaceActivityData;
+}
+
+export interface PlanningBriefApiResponse {
+  ok: true;
+  format: "md" | "json";
+  text: string;
+  estimatedTokens: number;
+  data: CompiledPlanningBriefData;
+  planDoc: PlanDocStatus;
 }
 
 export class ApiRequestError extends Error {
@@ -396,4 +414,28 @@ export async function fetchWorkspaceActivity(
     credentials: "same-origin"
   });
   return await parseJsonOrThrow<WorkspaceActivityApiResponse>(res);
+}
+
+export interface PlanBriefQueryParams {
+  nodeId?: string;
+  format?: "md" | "json";
+  maxTokens?: number;
+  includeGuide?: boolean;
+}
+
+export async function fetchGraphPlanBrief(
+  graphId: string,
+  params?: PlanBriefQueryParams
+): Promise<PlanningBriefApiResponse> {
+  const sp = new URLSearchParams();
+  if (params?.nodeId) sp.set("nodeId", params.nodeId);
+  if (params?.format) sp.set("format", params.format);
+  if (params?.maxTokens !== undefined) sp.set("maxTokens", String(params.maxTokens));
+  if (params?.includeGuide !== undefined) sp.set("includeGuide", String(params.includeGuide));
+  const qs = sp.toString();
+  const res = await fetch(
+    `/api/graphs/${encodeURIComponent(graphId)}/plan-brief${qs ? `?${qs}` : ""}`,
+    { credentials: "same-origin" }
+  );
+  return await parseJsonOrThrow<PlanningBriefApiResponse>(res);
 }

@@ -7,9 +7,12 @@ import {
   ApplyError,
   compileActivity,
   compileContext,
+  compilePlanningBrief,
   compileWorkspaceActivity,
+  findPlanAttachmentNodeIds,
   getGraphOverview,
   OpSchema,
+  PlanningBriefError,
   searchNodes,
   StatusSchema
 } from "@tchain/core";
@@ -21,7 +24,7 @@ import {
   proposePatch,
   readValidatedGraph
 } from "./storage.js";
-import { resolveWorkspaceRoot } from "./workspace.js";
+import { inspectPlanDoc, resolveWorkspaceRoot } from "./workspace.js";
 
 function jsonTextResult(payload: unknown, isError = false) {
   return {
@@ -35,18 +38,32 @@ function jsonTextResult(payload: unknown, isError = false) {
   };
 }
 
+const TCHAIN_MCP_INSTRUCTIONS = [
+  "tchain 是本地优先的思维链决策工作台。常用工作流路由：",
+  "1. 询问任务优先级、执行顺序、先做什么或制定推进计划 → 先调用 get_planning_brief 获取确定性拓扑素材与标准落盘规约（剧本写入 .thoughtchain/plans/<graphId>.md，随 Git 同步，首次通过 propose_graph_patch 挂到根节点 attachments，后续重排直接覆写 .md）。",
+  "2. 调研或推进单个具体节点 → 调用 get_node_context 获取 6 段裁剪上下文。",
+  "3. 整理周报、近期进展或卡点复盘 → 调用 get_graph_activity。",
+  "4. 修改图谱结构、状态、结论或附件 → 必须调用 propose_graph_patch，不要直接编辑 .tgraph.json。"
+].join("\n");
+
 /**
- * Creates the ThoughtChain MCP Server with strictly 6 tools (PRD §7.5):
- * 5 read-only discovery tools + 1 patch-only proposal tool.
+ * Creates the ThoughtChain MCP Server with 7 tools (PRD §7.5 + v1.6):
+ * 6 read-only discovery/compiler tools + 1 patch-only proposal tool,
+ * plus native MCP instructions and `plan_execution` prompt.
  * Deliberately exposes NO direct graph write tool.
  */
 export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
   const workspaceRoot = resolveWorkspaceRoot(workspaceDir);
 
-  const server = new McpServer({
-    name: "tchain",
-    version: "0.1.0"
-  });
+  const server = new McpServer(
+    {
+      name: "tchain",
+      version: "0.1.0"
+    },
+    {
+      instructions: TCHAIN_MCP_INSTRUCTIONS
+    }
+  );
 
   // 1. list_graphs
   server.tool(
@@ -281,7 +298,94 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     }
   );
 
-  // 6. propose_graph_patch (ONLY mutation tool — never edits .tgraph.json directly!)
+  // 6. get_planning_brief
+  server.tool(
+    "get_planning_brief",
+    "执行排期素材与规约编译器（只读）。当用户询问图谱的任务优先级、执行顺序、先做什么或制定推进计划时，必须优先调用本工具。确定性提取指定图谱（或子树）的未完成任务、DAG 依赖边、全图就绪前沿、阻塞项、下游解锁力与关键路径深度，默认附带标准排期与 .thoughtchain/plans/<graphId>.md 落盘/挂载规约。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
+    {
+      graphId: z.string().min(1).describe("图谱 ID（如 announcement-source-replacement）"),
+      nodeId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("可选：限定某容器子树范围（省略时编译全图）"),
+      format: z
+        .enum(["md", "json"])
+        .optional()
+        .describe("输出格式：md（默认，省 token）或 json"),
+      maxTokens: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("最大估算 token 数；超出时按低优先级依次裁剪"),
+      includeGuide: z
+        .boolean()
+        .optional()
+        .describe("是否附带「⑥ 排期与落盘规约」，默认 true")
+    },
+    async ({ graphId, nodeId, format, maxTokens, includeGuide }) => {
+      try {
+        const loaded = readValidatedGraph(workspaceRoot, graphId);
+        const planDocMeta = inspectPlanDoc(workspaceRoot, loaded.graph.id);
+        const compiled = compilePlanningBrief(loaded.graph, {
+          scopeNodeId: nodeId,
+          format: format ?? "md",
+          maxTokens,
+          includeGuide: includeGuide ?? true,
+          planDoc: planDocMeta
+        });
+        const planDoc = {
+          ...planDocMeta,
+          attachedNodeIds: findPlanAttachmentNodeIds(loaded.graph)
+        };
+        if (compiled.format === "md") {
+          return {
+            content: [{ type: "text" as const, text: compiled.text }]
+          };
+        }
+        return jsonTextResult({
+          ok: true,
+          estimatedTokens: compiled.estimatedTokens,
+          planDoc,
+          data: compiled.data
+        });
+      } catch (err) {
+        if (err instanceof PlanningBriefError) {
+          return jsonTextResult(
+            {
+              ok: false,
+              code: err.code,
+              message: err.message,
+              hint: err.hint
+            },
+            true
+          );
+        }
+        if (err instanceof ApplyError) {
+          return jsonTextResult(
+            {
+              ok: false,
+              code: "VALIDATION_ERROR",
+              message: err.message,
+              diagnostics: err.diagnostics
+            },
+            true
+          );
+        }
+        return jsonTextResult(
+          {
+            ok: false,
+            code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "PLAN_BRIEF_ERROR",
+            message: err instanceof Error ? err.message : String(err)
+          },
+          true
+        );
+      }
+    }
+  );
+
+  // 7. propose_graph_patch (ONLY mutation tool — never edits .tgraph.json directly!)
   server.tool(
     "propose_graph_patch",
     "提交思维链图谱变更提案（Patch）。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。服务端会立即执行完整语义校验，合法时写入 .thoughtchain/patches/ 待用户在工作台审查后落盘；不合法时返回带 code/path/hint 的结构化错误供自行修正。节点时间戳（createdAt / updatedAt / statusChangedAt）由系统在应用时自动维护，无需在 ops 中填写。",
@@ -337,6 +441,45 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           true
         );
       }
+    }
+  );
+
+  // Native MCP Prompt for clients supporting `/` prompt invocation
+  server.registerPrompt(
+    "plan_execution",
+    {
+      title: "制定思维链执行排期剧本",
+      description:
+        "调用 get_planning_brief 获取确定性拓扑排期素材，输出分波次执行顺序与止损点，并将剧本写入 .thoughtchain/plans/<graphId>.md（首次通过 propose_graph_patch 挂到根节点 attachments）。",
+      argsSchema: {
+        graphId: z
+          .string()
+          .optional()
+          .describe("可选：目标图谱 ID；省略时先调用 list_graphs 确认"),
+        constraint: z
+          .string()
+          .optional()
+          .describe("可选：额外现实约束（如单人推进、预算敏感、截止时间等）")
+      }
+    },
+    ({ graphId, constraint }) => {
+      const targetStep = graphId
+        ? `1. 调用 MCP 工具 \`get_planning_brief\`（\`graphId: "${graphId}"\`）读取确定性拓扑素材与内置《排期与落盘规约》。`
+        : "1. 先调用 `list_graphs` 定位目标图谱，再调用 `get_planning_brief` 读取确定性拓扑素材与内置《排期与落盘规约》。";
+      const constraintLine = constraint
+        ? `\n2. 额外约束条件：${constraint}`
+        : "";
+      return {
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: `${targetStep}${constraintLine}\n\n请严格遵循 \`get_planning_brief\` 返回的《排期与落盘规约》：输出清晰的波次执行建议与节奏速览表，将完整剧本写入 \`.thoughtchain/plans/<graphId>.md\`（不加入 .gitignore，随 Git 同步），若尚未挂载则通过 \`propose_graph_patch\` 挂载到根节点 \`attachments\`，且不要给未开工的 \`todo\` 节点批量贴静态优先级标签。`
+            }
+          }
+        ]
+      };
     }
   );
 

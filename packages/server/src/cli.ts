@@ -7,11 +7,13 @@ import {
   ApplyError,
   compileActivity,
   compileContext,
+  compilePlanningBrief,
   compileWorkspaceActivity,
   computeFocus,
   evaluatePatchAgainstGraph,
   hashGraph,
   parseActivityWindow,
+  PlanningBriefError,
   serializeGraph,
   validateGraph,
   type Diagnostic,
@@ -20,6 +22,7 @@ import {
 } from "@tchain/core";
 import {
   initWorkspace,
+  inspectPlanDoc,
   makeFileExistsChecker,
   makeLinkedGraphResolver,
   resolveGraphFiles,
@@ -458,6 +461,113 @@ export function createProgram(): Command {
             code: err instanceof ActivityTimeRangeError ? err.code : "ACTIVITY_ERROR",
             error: err instanceof Error ? err.message : String(err),
             ...(err instanceof ActivityTimeRangeError ? { hint: err.hint } : {})
+          });
+          process.exitCode = 1;
+        }
+      }
+    );
+
+  program
+    .command("plan-brief <graph>")
+    .description("Compile deterministic topology & execution planning brief (Markdown or JSON)")
+    .option("-n, --node <id>", "Optional scope container node id")
+    .option("-f, --format <format>", "Output format: md or json", "md")
+    .option("--max-tokens <n>", "Maximum estimated tokens")
+    .option("--no-guide", "Omit section ⑥ execution planning & playbook guide")
+    .action(
+      (
+        graphArg: string,
+        opts: {
+          node?: string;
+          format?: string;
+          maxTokens?: string;
+          guide: boolean;
+        }
+      ) => {
+        const globalOpts = program.opts<{ dir?: string }>();
+        const workspace = resolveWorkspaceRoot(globalOpts.dir);
+
+        if (opts.format !== undefined && opts.format !== "md" && opts.format !== "json") {
+          printJson({
+            ok: false,
+            code: "INVALID_FORMAT",
+            error: `Invalid --format value: ${opts.format}`
+          });
+          process.exitCode = 1;
+          return;
+        }
+        const format = opts.format === "json" ? "json" : "md";
+
+        let maxTokens: number | undefined;
+        if (opts.maxTokens !== undefined) {
+          const parsedMax = Number.parseInt(opts.maxTokens, 10);
+          if (
+            !Number.isFinite(parsedMax) ||
+            parsedMax <= 0 ||
+            String(parsedMax) !== opts.maxTokens.trim()
+          ) {
+            printJson({
+              ok: false,
+              code: "INVALID_MAX_TOKENS",
+              error: `Invalid --max-tokens value: ${opts.maxTokens}`
+            });
+            process.exitCode = 1;
+            return;
+          }
+          maxTokens = parsedMax;
+        }
+
+        const files = resolveGraphFiles(workspace, graphArg);
+        if (files.length === 0) {
+          printJson({
+            ok: false,
+            code: "GRAPH_NOT_FOUND",
+            error: `Graph not found: ${graphArg}`
+          });
+          process.exitCode = 1;
+          return;
+        }
+
+        const parsed = readJsonFile(files[0]!);
+        if (!parsed.ok) {
+          printJson({ ok: false, code: "JSON_PARSE_ERROR", error: parsed.error });
+          process.exitCode = 1;
+          return;
+        }
+
+        const fileExists = makeFileExistsChecker(workspace);
+        const validation = validateGraph(parsed.data, {
+          fileExists,
+          resolveLinkedGraph: makeLinkedGraphResolver(workspace)
+        });
+        if (!validation.ok) {
+          printJson({
+            ok: false,
+            code: "VALIDATION_ERROR",
+            error: "Graph failed validation; fix errors before compiling planning brief",
+            errors: validation.errors
+          });
+          process.exitCode = 1;
+          return;
+        }
+
+        try {
+          const graph = parsed.data as Graph;
+          const planDoc = inspectPlanDoc(workspace, graph.id);
+          const result = compilePlanningBrief(graph, {
+            scopeNodeId: opts.node,
+            format,
+            maxTokens,
+            includeGuide: opts.guide,
+            planDoc
+          });
+          process.stdout.write(result.text);
+        } catch (err) {
+          printJson({
+            ok: false,
+            code: err instanceof PlanningBriefError ? err.code : "PLAN_BRIEF_ERROR",
+            error: err instanceof Error ? err.message : String(err),
+            ...(err instanceof PlanningBriefError ? { hint: err.hint } : {})
           });
           process.exitCode = 1;
         }

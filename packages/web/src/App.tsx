@@ -23,6 +23,7 @@ export function App() {
   const bootstrap = useWorkbenchStore((s) => s.bootstrap);
   const refreshActiveGraph = useWorkbenchStore((s) => s.refreshActiveGraph);
   const refreshPatches = useWorkbenchStore((s) => s.refreshPatches);
+  const handlePlanUpdated = useWorkbenchStore((s) => s.handlePlanUpdated);
   const setSseStatus = useWorkbenchStore((s) => s.setSseStatus);
   const setLastError = useWorkbenchStore((s) => s.setLastError);
   const clearToast = useWorkbenchStore((s) => s.clearToast);
@@ -74,6 +75,20 @@ export function App() {
       void refreshActiveGraph();
     });
 
+    es.addEventListener("plan:updated", (ev: MessageEvent) => {
+      try {
+        const data = JSON.parse(String(ev.data)) as {
+          graphId: string;
+          exists: boolean;
+          path: string;
+          updatedAt?: string;
+        };
+        handlePlanUpdated(data);
+      } catch {
+        // ignore malformed event
+      }
+    });
+
     es.addEventListener("graph:error", (ev: MessageEvent) => {
       void refreshActiveGraph();
       try {
@@ -107,7 +122,7 @@ export function App() {
     return () => {
       es.close();
     };
-  }, [refreshActiveGraph, refreshPatches, setSseStatus, setLastError]);
+  }, [refreshActiveGraph, refreshPatches, handlePlanUpdated, setSseStatus, setLastError]);
 
   // Global desktop keyboard shortcuts (PRD §6.6: Ctrl+K, Esc, F, Ctrl+Z/Shift+Z, 1-6, Delete)
   useEffect(() => {

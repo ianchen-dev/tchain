@@ -33,7 +33,8 @@ import {
   type GraphErrorRecord,
   type GraphSummaryItem,
   type PendingExternalChange,
-  type PendingPatchItem
+  type PendingPatchItem,
+  type PlanDocStatus
 } from "./api.js";
 
 export type SseStatus = "connecting" | "connected" | "reconnecting";
@@ -114,6 +115,8 @@ interface WorkbenchState {
   hoveredNodeId: string | null;
   previewHistory: PreviewDocState[];
   previewIndex: number;
+  previewReloadNonce: number;
+  planDoc: PlanDocStatus | null;
   commandPaletteOpen: boolean;
 
   // Live SSE & layout status
@@ -132,6 +135,12 @@ interface WorkbenchState {
   refreshActiveGraph: () => Promise<void>;
   refreshPatches: () => Promise<void>;
   refreshHistory: () => Promise<void>;
+  handlePlanUpdated: (payload: {
+    graphId: string;
+    exists: boolean;
+    path: string;
+    updatedAt?: string;
+  }) => void;
   setLastError: (err: GraphErrorRecord | null) => void;
   setSseStatus: (status: SseStatus) => void;
 
@@ -238,6 +247,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   hoveredNodeId: null,
   previewHistory: [],
   previewIndex: -1,
+  previewReloadNonce: 0,
+  planDoc: null,
   commandPaletteOpen: false,
 
   sseStatus: "connecting",
@@ -310,6 +321,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         confirmDeleteNodeId: null,
         previewHistory: [],
         previewIndex: -1,
+        planDoc: detail.planDoc ?? null,
         collapsedByView: {
           workspace: detail.graph ? getDefaultCollapsed(detail.graph, "workspace") : [],
           focus: detail.graph ? getDefaultCollapsed(detail.graph, "focus") : [],
@@ -408,7 +420,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           graphHash: null,
           lastError: null,
           pendingExternalChange: null,
-          pendingPatches: []
+          pendingPatches: [],
+          planDoc: null
         });
         return;
       }
@@ -459,7 +472,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           pendingPatches: patchesRes.patches,
           reviewTarget: nextReview,
           reviewSelectedIndices: nextSelectedIndices,
-          drillRoot: nextDrill
+          drillRoot: nextDrill,
+          planDoc: detail.planDoc ?? state.planDoc
         };
       });
 
@@ -512,6 +526,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     } catch {
       set({ historyLoading: false });
     }
+  },
+
+  handlePlanUpdated: (payload) => {
+    set((state) => {
+      if (state.activeGraphId !== payload.graphId) return state;
+      const currentPreview =
+        state.previewIndex >= 0 ? state.previewHistory[state.previewIndex] : undefined;
+      const isViewingPlan = Boolean(
+        currentPreview && currentPreview.path.toLowerCase() === payload.path.toLowerCase()
+      );
+
+      return {
+        planDoc: {
+          exists: payload.exists,
+          path: payload.path,
+          ...(payload.updatedAt ? { updatedAt: payload.updatedAt } : {}),
+          attachedNodeIds: state.planDoc?.attachedNodeIds ?? []
+        },
+        ...(isViewingPlan ? { previewReloadNonce: state.previewReloadNonce + 1 } : {})
+      };
+    });
   },
 
   setLastError: (err) => set({ lastError: err }),

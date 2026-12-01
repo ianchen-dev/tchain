@@ -11,15 +11,19 @@ import {
   ApplyError,
   compileActivity,
   compileContext,
+  compilePlanningBrief,
   compileWorkspaceActivity,
   computeFocus,
   diffGraphs,
+  findPlanAttachmentNodeIds,
   HistorySourceSchema,
   OpSchema,
+  PlanningBriefError,
   summarizeOps
 } from "@tchain/core";
 import { resolveSafeWorkspaceFile } from "./files.js";
 import { handleMcpHttpRequest } from "./mcp.js";
+import { inspectPlanDoc } from "./workspace.js";
 import {
   applyPatchById,
   createManualCheckpoint,
@@ -221,6 +225,11 @@ export function createWorkbenchApp(params: {
       );
     }
 
+    const planDocMeta = inspectPlanDoc(store.workspaceRoot, entry.id);
+    const attachedNodeIds = entry.lastValidGraph
+      ? findPlanAttachmentNodeIds(entry.lastValidGraph)
+      : [];
+
     return c.json({
       ok: entry.lastValidGraph !== null,
       graphId: entry.id,
@@ -230,7 +239,11 @@ export function createWorkbenchApp(params: {
       hash: entry.lastValidHash,
       warnings: entry.lastValidWarnings,
       lastError: entry.lastError,
-      pendingExternalChange: store.getPendingExternalChange(entry.id)
+      pendingExternalChange: store.getPendingExternalChange(entry.id),
+      planDoc: {
+        ...planDocMeta,
+        attachedNodeIds
+      }
     });
   });
 
@@ -395,6 +408,97 @@ export function createWorkbenchApp(params: {
         {
           ok: false,
           code: "ACTIVITY_ERROR",
+          message: err instanceof Error ? err.message : String(err)
+        },
+        400
+      );
+    }
+  });
+
+  app.get("/api/graphs/:id/plan-brief", (c) => {
+    const graphId = c.req.param("id");
+    const entry = store.getEntry(graphId);
+    if (!entry || !entry.lastValidGraph) {
+      return c.json(
+        { ok: false, code: "GRAPH_NOT_FOUND", message: `Graph not available: ${graphId}` },
+        404
+      );
+    }
+
+    const formatRaw = c.req.query("format");
+    if (formatRaw !== undefined && formatRaw !== "md" && formatRaw !== "json") {
+      return c.json(
+        { ok: false, code: "INVALID_REQUEST", message: `Invalid format parameter: ${formatRaw}` },
+        400
+      );
+    }
+    const format: "md" | "json" = formatRaw === "json" ? "json" : "md";
+
+    const maxTokensRaw = c.req.query("maxTokens");
+    let maxTokens: number | undefined;
+    if (maxTokensRaw !== undefined && maxTokensRaw.trim() !== "") {
+      const parsed = Number.parseInt(maxTokensRaw, 10);
+      if (!Number.isFinite(parsed) || parsed <= 0 || String(parsed) !== maxTokensRaw.trim()) {
+        return c.json(
+          {
+            ok: false,
+            code: "INVALID_REQUEST",
+            message: `Invalid maxTokens parameter: ${maxTokensRaw}`
+          },
+          400
+        );
+      }
+      maxTokens = parsed;
+    }
+
+    const includeGuideRaw = c.req.query("includeGuide");
+    let includeGuide = true;
+    if (includeGuideRaw !== undefined && includeGuideRaw !== "") {
+      if (includeGuideRaw === "false") includeGuide = false;
+      else if (includeGuideRaw === "true") includeGuide = true;
+      else {
+        return c.json(
+          {
+            ok: false,
+            code: "INVALID_REQUEST",
+            message: `Invalid includeGuide parameter: ${includeGuideRaw}`
+          },
+          400
+        );
+      }
+    }
+
+    const nodeIdRaw = c.req.query("nodeId") ?? c.req.query("node");
+    const scopeNodeId = nodeIdRaw && nodeIdRaw.trim() !== "" ? nodeIdRaw.trim() : undefined;
+
+    try {
+      const planDocMeta = inspectPlanDoc(store.workspaceRoot, entry.lastValidGraph.id);
+      const result = compilePlanningBrief(entry.lastValidGraph, {
+        scopeNodeId,
+        format,
+        maxTokens,
+        includeGuide,
+        planDoc: planDocMeta
+      });
+      return c.json({
+        ok: true,
+        ...result,
+        planDoc: {
+          ...planDocMeta,
+          attachedNodeIds: findPlanAttachmentNodeIds(entry.lastValidGraph)
+        }
+      });
+    } catch (err) {
+      if (err instanceof PlanningBriefError) {
+        return c.json(
+          { ok: false, code: err.code, message: err.message, hint: err.hint },
+          400
+        );
+      }
+      return c.json(
+        {
+          ok: false,
+          code: "PLAN_BRIEF_ERROR",
           message: err instanceof Error ? err.message : String(err)
         },
         400

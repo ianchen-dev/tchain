@@ -63,7 +63,7 @@ describe("shared workspace Web + HTTP MCP service", () => {
     const graphFile = path.join(dir, ".thoughtchain/graphs/announcement-pipeline.tgraph.json");
     const before = fs.readFileSync(graphFile, "utf8");
     const tools = await Promise.all([codex.listTools(), cursor.listTools()]);
-    expect(tools.map((t) => t.tools.length)).toEqual([6, 6]);
+    expect(tools.map((t) => t.tools.length)).toEqual([7, 7]);
     const proposals = await Promise.all([codex, cursor].map((client, i) => client.callTool({
       name: "propose_graph_patch",
       arguments: {
@@ -80,7 +80,7 @@ describe("shared workspace Web + HTTP MCP service", () => {
       expect(list.graphs[0].pendingPatchCount).toBe(2);
     }
     await codex.close();
-    expect((await cursor.listTools()).tools).toHaveLength(6);
+    expect((await cursor.listTools()).tools).toHaveLength(7);
   });
 
   it("isolates workspaces and rejects cross-site requests", async () => {

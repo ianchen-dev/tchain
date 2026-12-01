@@ -155,6 +155,7 @@ export function MarkdownPreview() {
   const workspaceRoot = useWorkbenchStore((s) => s.workspaceRoot);
   const previewHistory = useWorkbenchStore((s) => s.previewHistory);
   const previewIndex = useWorkbenchStore((s) => s.previewIndex);
+  const previewReloadNonce = useWorkbenchStore((s) => s.previewReloadNonce);
   const openPreviewDoc = useWorkbenchStore((s) => s.openPreviewDoc);
   const navigatePreview = useWorkbenchStore((s) => s.navigatePreview);
   const closePreviewDoc = useWorkbenchStore((s) => s.closePreviewDoc);
@@ -188,7 +189,7 @@ export function MarkdownPreview() {
     return () => {
       active = false;
     };
-  }, [currentDoc]);
+  }, [currentDoc, previewReloadNonce]);
 
   if (!currentDoc) return null;
 

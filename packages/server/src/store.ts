@@ -30,9 +30,11 @@ import {
 } from "./storage.js";
 import {
   GRAPHS_SUBDIR,
+  inspectPlanDoc,
   makeFileExistsChecker,
   makeLinkedGraphResolver,
   PATCHES_SUBDIR,
+  PLANS_SUBDIR,
   resolveGraphFiles,
   THOUGHTCHAIN_DIR
 } from "./workspace.js";
@@ -149,6 +151,16 @@ export type ServerEvent =
       payload: {
         graphId: string;
         resolution: "accepted" | "reverted" | "cleared";
+        at: string;
+      };
+    }
+  | {
+      type: "plan:updated";
+      payload: {
+        graphId: string;
+        exists: boolean;
+        path: string;
+        updatedAt?: string;
         at: string;
       };
     };
@@ -301,6 +313,7 @@ export class WorkspaceStore {
   readonly workspaceRoot: string;
   readonly graphsDir: string;
   readonly patchesDir: string;
+  readonly plansDir: string;
   private readonly entries = new Map<string, StoredGraphEntry>();
   private readonly filePathToId = new Map<string, string>();
   private readonly ownWrittenHashes = new Map<string, Set<string>>();
@@ -309,6 +322,7 @@ export class WorkspaceStore {
   private readonly listeners = new Set<(event: ServerEvent) => void>();
   private graphWatcher: FSWatcher | null = null;
   private patchWatcher: FSWatcher | null = null;
+  private planWatcher: FSWatcher | null = null;
   private readonly fileExists: (posixPath: string) => boolean;
   private readonly manualSnapshotIdleMs: number;
 
@@ -316,6 +330,7 @@ export class WorkspaceStore {
     this.workspaceRoot = path.resolve(workspaceRoot);
     this.graphsDir = path.join(this.workspaceRoot, THOUGHTCHAIN_DIR, GRAPHS_SUBDIR);
     this.patchesDir = path.join(this.workspaceRoot, THOUGHTCHAIN_DIR, PATCHES_SUBDIR);
+    this.plansDir = path.join(this.workspaceRoot, THOUGHTCHAIN_DIR, PLANS_SUBDIR);
     this.fileExists = makeFileExistsChecker(this.workspaceRoot);
     this.manualSnapshotIdleMs = options?.manualSnapshotIdleMs ?? 120_000;
     this.reloadAll();
@@ -889,6 +904,41 @@ export class WorkspaceStore {
       this.patchWatcher.on("change", onPatchEvent);
       this.patchWatcher.on("unlink", onPatchEvent);
     }
+
+    if (!this.planWatcher) {
+      if (!fs.existsSync(this.plansDir)) {
+        fs.mkdirSync(this.plansDir, { recursive: true });
+      }
+
+      this.planWatcher = chokidar.watch(this.plansDir, {
+        ignoreInitial: true,
+        depth: 0,
+        awaitWriteFinish: {
+          stabilityThreshold: 80,
+          pollInterval: 20
+        }
+      });
+
+      const onPlanEvent = (filePath: string) => {
+        if (!filePath.endsWith(".md")) return;
+        const graphId = path.basename(filePath, ".md");
+        const meta = inspectPlanDoc(this.workspaceRoot, graphId);
+        this.emit({
+          type: "plan:updated",
+          payload: {
+            graphId,
+            exists: meta.exists,
+            path: meta.path,
+            ...(meta.updatedAt ? { updatedAt: meta.updatedAt } : {}),
+            at: new Date().toISOString()
+          }
+        });
+      };
+
+      this.planWatcher.on("add", onPlanEvent);
+      this.planWatcher.on("change", onPlanEvent);
+      this.planWatcher.on("unlink", onPlanEvent);
+    }
   }
 
   async close(): Promise<void> {
@@ -904,6 +954,10 @@ export class WorkspaceStore {
     if (this.patchWatcher) {
       await this.patchWatcher.close();
       this.patchWatcher = null;
+    }
+    if (this.planWatcher) {
+      await this.planWatcher.close();
+      this.planWatcher = null;
     }
     this.listeners.clear();
   }

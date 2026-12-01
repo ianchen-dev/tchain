@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { CompiledActivityData, CompiledWorkspaceActivityData } from "@tchain/core";
+import type {
+  CompiledActivityData,
+  CompiledPlanningBriefData,
+  CompiledWorkspaceActivityData
+} from "@tchain/core";
 import {
   ACTIVITY_RANGE_OPTIONS,
   formatActivityCopyToast,
+  formatPlanBriefCopyToast,
   shouldShowActivityEntry,
   shouldShowScopeSelector
 } from "../src/utils/activity.js";
@@ -94,5 +99,58 @@ describe("Web TopBar activity report helpers", () => {
       data: wsData
     });
     expect(wsMsg).toBe("已复制全部图谱本周周报素材（完成 3 / 推进 5 / 持续阻塞 3）");
+  });
+
+  it("formats toast summary for planning brief responses", () => {
+    const planData: CompiledPlanningBriefData = {
+      graphId: "g1",
+      graphTitle: "示例图谱",
+      planDocPath: ".thoughtchain/plans/g1.md",
+      attachedPlanNodeIds: [],
+      scope: { nodeId: "Q_CRAWL", title: "爬虫模块" },
+      counts: {
+        totalLeaves: 10,
+        done: 2,
+        active: 1,
+        blocked: 1,
+        todo: 6,
+        parked: 0,
+        discarded: 0,
+        ready: 2,
+        followingActive: 1
+      },
+      goals: [],
+      completedDecisions: [],
+      avoidConstraints: [],
+      parkedRoutes: [],
+      activeTasks: [],
+      blockedTasks: [],
+      readyFrontier: [],
+      followingActiveFrontier: [],
+      externalBlockers: [],
+      unfinishedTasks: [],
+      edges: [],
+      truncatedSections: []
+    };
+
+    const fullMsg = formatPlanBriefCopyToast("graph", {
+      ok: true,
+      format: "md",
+      text: "",
+      estimatedTokens: 150,
+      data: planData,
+      planDoc: { exists: false, path: ".thoughtchain/plans/g1.md", attachedNodeIds: [] }
+    });
+    expect(fullMsg).toBe("已复制排期素材（进行中 1 / 前沿 3 / 阻塞 1 / 待办 6）");
+
+    const subMsg = formatPlanBriefCopyToast("subtree", {
+      ok: true,
+      format: "md",
+      text: "",
+      estimatedTokens: 120,
+      data: planData,
+      planDoc: { exists: true, path: ".thoughtchain/plans/g1.md", attachedNodeIds: ["Q"] }
+    });
+    expect(subMsg).toBe("已复制子树 Q_CRAWL 排期素材（进行中 1 / 前沿 3 / 阻塞 1 / 待办 6）");
   });
 });

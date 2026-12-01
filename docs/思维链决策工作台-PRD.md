@@ -1,6 +1,6 @@
 # 思维链决策工作台（ThoughtChain Workbench）产品需求文档（PRD）
 
-> **文档状态**：v1.5（新增「多图谱与跨图跳转引用（Linked Graph）」独立功能规范链接）  
+> **文档状态**：v1.6（新增「执行排期辅助与外挂剧本（Execution Plan Brief & Playbook）」一体化规范链接）  
 > **更新日期**：2026-12-01  
 > **参考样板**：`新需求-思维链图.md`（业务仓库 `finance-news-flash/docs/feature/个股公告分析管道/全市场公告采集解析与多空分析/新需求-思维链图.md`）  
 > **0 号样板图**：[fixtures/announcement-pipeline.tgraph.json](../fixtures/announcement-pipeline.tgraph.json)  
@@ -15,6 +15,7 @@
 | v1.3 | 新增节点级可选时间戳 `createdAt` / `updatedAt` / `statusChangedAt`（边暂不加）；由 `applyOps` 统一自动维护并在 Undo/Redo 中精确还原；容器动态派生 `subtreeUpdatedAt`；接受外部文件变更时自动补齐/刷新变更节点时间戳并回写磁盘；Inspector 抽屉新增时间记录展示 |
 | v1.4 | 新增独立功能规范 [周报自动生成（Activity）](./features/weekly-report.md)：基于节点时间戳与当前图态的确定性活动简报编译、CLI `tchain activity`、MCP `get_graph_activity`、HTTP API 与 Web 顶栏轻入口设计 |
 | v1.5 | 新增独立功能规范 [多图谱与跨图跳转引用（Linked Graph）](./features/multi-graph.md)：明确单工作区多图谱需求背景与四大组织范式；节点新增可选一等字段 `linkedGraph`；在保留父节点显式 `status` 与单图纯函数边界的前提下，融合跨图低摩擦跳转（门户入口/叶子双击/返回栈/URL 路由/汇报态继承）与父图对子图谱的实时只读进度叠加及背离轻提醒 |
+| v1.6 | 新增独立功能规范 [执行排期辅助与外挂剧本（Execution Plan Brief）](./features/execution-plan.md)：零 `.tgraph.json` Schema 变更，补齐时间前瞻维度确定性拓扑排期编译器 `compilePlanningBrief`、CLI `tchain plan-brief`、自描述 MCP `get_planning_brief`（内嵌排期与 `.thoughtchain/plans/<graphId>.md` 落盘/挂载规约 + MCP `instructions` / `plan_execution` Prompt）、HTTP/SSE 剧本热监听与 Web 顶栏「AI 素材」统一轻入口 |
 
 ---
 

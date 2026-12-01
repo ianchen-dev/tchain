@@ -1,8 +1,14 @@
 import type { ViewMode } from "@tchain/core";
-import type { ActivityApiResponse, WorkspaceActivityApiResponse } from "../api.js";
+import type {
+  ActivityApiResponse,
+  PlanningBriefApiResponse,
+  WorkspaceActivityApiResponse
+} from "../api.js";
 
 export type ActivityRangePreset = "7d" | "this-week" | "last-week";
 export type ActivityScope = "current" | "all";
+export type AiMaterialTab = "weekly" | "plan";
+export type PlanBriefScope = "graph" | "subtree";
 
 export const ACTIVITY_RANGE_OPTIONS: Array<{
   id: ActivityRangePreset;
@@ -44,4 +50,15 @@ export function formatActivityCopyToast(
 
   const scopePrefix = scope === "all" ? "全部图谱" : "";
   return `已复制${scopePrefix}${rangeLabel}周报素材（完成 ${done} / 推进 ${progressed} / 持续阻塞 ${ongoingBlocked}）`;
+}
+
+export function formatPlanBriefCopyToast(
+  scope: PlanBriefScope,
+  res: PlanningBriefApiResponse
+): string {
+  const { active, ready, followingActive, todo, blocked } = res.data.counts;
+  const scopeLabel =
+    scope === "subtree" && res.data.scope ? `子树 ${res.data.scope.nodeId} ` : "";
+  const nextCount = ready + followingActive;
+  return `已复制${scopeLabel}排期素材（进行中 ${active} / 前沿 ${nextCount} / 阻塞 ${blocked} / 待办 ${todo}）`;
 }
