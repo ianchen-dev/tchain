@@ -97,16 +97,21 @@ export const ContainerNode = memo(function ContainerNode(props: NodeProps) {
       <div ref={headingRef} className="tc-container-heading">
         <div className="tc-container-header">
           <div className="tc-container-title-group">
-            <span
-              className="tc-type-badge"
-              style={{ background: typeMeta.badgeBg, color: typeMeta.badgeText }}
-            >
-              {typeMeta.label}
-            </span>
-            <span className="tc-id-badge">{node.id}</span>
+            <div className="tc-container-badges">
+              <span
+                className="tc-type-badge"
+                style={{ background: typeMeta.badgeBg, color: typeMeta.badgeText }}
+              >
+                {typeMeta.label}
+              </span>
+              <span className="tc-id-badge" title={node.id}>{node.id}</span>
+            </div>
             <span className={`tc-container-title ${effectiveStatus === "discarded" ? "tc-strike" : ""}`}>
               {node.title}
             </span>
+          </div>
+
+          <div className="tc-container-actions">
             <span
               className="tc-status-pill"
               style={{
@@ -117,18 +122,6 @@ export const ContainerNode = memo(function ContainerNode(props: NodeProps) {
             >
               {statusMeta.shortLabel}
             </span>
-            {diffState === "added" && <span className="tc-diff-pill tc-diff-pill-add">+ 新增</span>}
-            {diffState === "modified" && (
-              <span className="tc-diff-pill tc-diff-pill-mod">
-                {statusTransition
-                  ? `${statusTransition.before} → ${statusTransition.after}`
-                  : "已修改"}
-              </span>
-            )}
-          </div>
-
-          <div className="tc-container-actions">
-            {node.linkedGraph && <LinkedGraphPortal node={node} effectiveStatus={effectiveStatus} compact />}
             {attachCount > 0 && (
               <button
                 type="button"
@@ -166,6 +159,19 @@ export const ContainerNode = memo(function ContainerNode(props: NodeProps) {
               <Maximize2 size={12} />
             </button>
           </div>
+          {(diffState || node.linkedGraph) && (
+            <div className="tc-container-secondary-badges">
+              {diffState === "added" && <span className="tc-diff-pill tc-diff-pill-add">+ 新增</span>}
+              {diffState === "modified" && (
+                <span className="tc-diff-pill tc-diff-pill-mod">
+                  {statusTransition
+                    ? `${statusTransition.before} → ${statusTransition.after}`
+                    : "已修改"}
+                </span>
+              )}
+              {node.linkedGraph && <LinkedGraphPortal node={node} effectiveStatus={effectiveStatus} compact />}
+            </div>
+          )}
         </div>
 
         {((node.metrics && node.metrics.length > 0) || (isReport && node.conclusion)) && (
