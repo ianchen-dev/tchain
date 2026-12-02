@@ -395,6 +395,10 @@ export function buildWorkspaceFileUrl(posixPath: string): string {
   return `/api/files?path=${encodeURIComponent(posixPath)}`;
 }
 
+export function isWorkspaceHtmlFile(posixPath: string): boolean {
+  return /\.html?$/i.test(posixPath);
+}
+
 export interface ActivityQueryParams {
   since?: string;
   until?: string;

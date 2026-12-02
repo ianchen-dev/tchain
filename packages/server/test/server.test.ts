@@ -192,6 +192,7 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
     expect(okMd.status).toBe(200);
     expect(okMd.body).toContain("# 调研结论");
     expect(okMd.headers["x-content-type-options"]).toBe("nosniff");
+    expect(okMd.headers["content-security-policy"]).toBe("sandbox");
 
     // Path traversal rejected
     const traversal = await rawHttpRequest({
@@ -227,6 +228,49 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
       path: "/api/files?path=script.js"
     });
     expect(jsFile.status).toBe(403);
+  });
+
+  it("serves self-contained HTML with scripts in an isolated sandbox and rejects sandbox API requests", async () => {
+    const dir = makeTempWorkspace();
+    const html = '<!doctype html><meta charset="utf-8"><button onclick="this.textContent=\'已点击\'">交互图</button>';
+    const srv = await startWorkbenchServer({ workspaceRoot: dir, port: 14620, watch: false });
+    runningServers.push(srv);
+
+    for (const file of ["交互图.html", "diagram.HTM"]) {
+      fs.writeFileSync(path.join(dir, "docs", file), html, "utf8");
+      const res = await rawHttpRequest({
+        port: srv.port,
+        path: `/api/files?path=${encodeURIComponent(`docs/${file}`)}`
+      });
+      expect(res.status).toBe(200);
+      expect(res.body).toBe(html);
+      expect(res.headers["content-type"]).toBe("text/html; charset=utf-8");
+      expect(res.headers["content-security-policy"]).toBe("sandbox allow-scripts allow-popups allow-downloads");
+      expect(res.headers["x-content-type-options"]).toBe("nosniff");
+      expect(res.headers["cache-control"]).toBe("no-store");
+    }
+
+    for (const apiPath of ["/api/health", "/api/files?path=docs/sample.md", "/mcp"]) {
+      const opaqueOrigin = await rawHttpRequest({
+        port: srv.port, path: apiPath,
+        headers: { Origin: "null", "Sec-Fetch-Site": "cross-site" }
+      });
+      expect(opaqueOrigin.status).toBe(403);
+      expect(JSON.parse(opaqueOrigin.body).code).toBe("INVALID_ORIGIN");
+
+      const crossSite = await rawHttpRequest({
+        port: srv.port, path: apiPath, headers: { "Sec-Fetch-Site": "cross-site" }
+      });
+      expect(crossSite.status).toBe(403);
+      expect(JSON.parse(crossSite.body).code).toBe("CROSS_SITE_FORBIDDEN");
+    }
+
+    for (const deniedPath of ["../outside.html", ".git/diagram.html", ".env.html", ".thoughtchain/.lock/diagram.html"]) {
+      const denied = await rawHttpRequest({
+        port: srv.port, path: `/api/files?path=${encodeURIComponent(deniedPath)}`
+      });
+      expect(denied.status).toBe(403);
+    }
   });
 
   it("routes valid external edits into external:changed review and preserves lastValidGraph on invalid edit", async () => {

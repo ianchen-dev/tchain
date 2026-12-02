@@ -21,12 +21,14 @@ import {
   acceptExternalChangeApi,
   ApiRequestError,
   applyPatchApi,
+  buildWorkspaceFileUrl,
   createCheckpointApi,
   fetchGraphDetail,
   fetchGraphs,
   fetchHistory,
   fetchPendingPatches,
   isFullyConflictedPatch,
+  isWorkspaceHtmlFile,
   postGraphOps,
   rejectPatchApi,
   rejectPatchesBatchApi,
@@ -1147,7 +1149,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       };
     }),
 
-  openPreviewDoc: (doc) =>
+  openPreviewDoc: (doc) => {
+    if (isWorkspaceHtmlFile(doc.path) && typeof window !== "undefined") {
+      // Keep this synchronous with the attachment click / node double-click.
+      window.open(buildWorkspaceFileUrl(doc.path), "_blank", "noopener,noreferrer");
+      return;
+    }
     set((state) => {
       const current = state.previewHistory[state.previewIndex];
       if (current && current.path === doc.path) {
@@ -1158,7 +1165,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         previewHistory: nextHist,
         previewIndex: nextHist.length - 1
       };
-    }),
+    });
+  },
 
   navigatePreview: (delta) =>
     set((state) => {

@@ -10,7 +10,7 @@ import {
   FileText,
   X
 } from "lucide-react";
-import { buildWorkspaceFileUrl, fetchWorkspaceTextFile } from "../api.js";
+import { buildWorkspaceFileUrl, fetchWorkspaceTextFile, isWorkspaceHtmlFile } from "../api.js";
 import { useWorkbenchStore } from "../store.js";
 
 /**
@@ -168,6 +168,12 @@ export function MarkdownPreview() {
 
   useEffect(() => {
     if (!currentDoc) return;
+    if (isWorkspaceHtmlFile(currentDoc.path)) {
+      setContent("");
+      setLoading(false);
+      setError(null);
+      return;
+    }
     let active = true;
     setLoading(true);
     setError(null);
@@ -233,6 +239,16 @@ export function MarkdownPreview() {
         </div>
 
         <div className="tc-md-actions">
+          <a
+            href={buildWorkspaceFileUrl(currentDoc.path)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="tc-tool-btn tc-tool-sm"
+            title="在浏览器新标签页中打开"
+          >
+            <ExternalLink size={13} />
+            <span>浏览器打开</span>
+          </a>
           {vscodeUrl && (
             <a
               href={vscodeUrl}
@@ -261,7 +277,10 @@ export function MarkdownPreview() {
             无法加载文档：{error}
           </div>
         )}
-        {!loading && !error && (
+        {isWorkspaceHtmlFile(currentDoc.path) && (
+          <div className="tc-md-state">请点击「浏览器打开」查看交互式 HTML 文档。</div>
+        )}
+        {!loading && !error && !isWorkspaceHtmlFile(currentDoc.path) && (
           <article className="tc-markdown">
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}

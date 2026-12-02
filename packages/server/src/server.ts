@@ -993,7 +993,10 @@ export function createWorkbenchApp(params: {
       "Content-Length": String(data.byteLength),
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "sandbox"
+      // HTML interactions run in an opaque origin; never grant allow-same-origin.
+      "Content-Security-Policy": resolved.ext === ".html" || resolved.ext === ".htm"
+        ? "sandbox allow-scripts allow-popups allow-downloads"
+        : "sandbox"
     };
     return new Response(data, { status: 200, headers });
   });
