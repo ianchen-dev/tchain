@@ -81,6 +81,33 @@ afterEach(async () => {
 });
 
 describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollback, External revert, CLI & MCP", () => {
+  it("returns an applied proposal to the Patch API after version rollback and allows applying it again", async () => {
+    const dir = makeTempWorkspace();
+    const srv = await startWorkbenchServer({ workspaceRoot: dir, port: 14790, watch: false });
+    runningServers.push(srv);
+    const path = "/api/graphs/announcement-pipeline";
+    const proposal = await apiRequest({ port: srv.port, method: "POST", path: `${path}/patches`,
+      body: { title: "Rollback proposal", rationale: "", ops: [
+        { op: "update_node", id: "K3", set: { conclusion: "Reviewed" } }
+      ] } });
+    expect(proposal.status).toBe(200);
+    const patchId = (proposal.json.patch as { id: string }).id;
+    const applyPath = `${path}/patches/${encodeURIComponent(patchId)}/apply`;
+    const applied = await apiRequest({ port: srv.port, method: "POST", path: applyPath });
+    expect(applied.status).toBe(200);
+    const rolledBack = await apiRequest({ port: srv.port, method: "POST", path: `${path}/rollback`,
+      body: { rev: (applied.json.savedRev as { rev: number }).rev } });
+    expect(rolledBack.status).toBe(200);
+    expect(rolledBack.json.restoredPatchIds).toEqual([patchId]);
+    const pending = await apiRequest({ port: srv.port, path: `${path}/patches` });
+    expect(pending.json.count).toBe(1);
+    expect(pending.json.patches).toMatchObject([{ patch: { id: patchId, state: "pending" } }]);
+    const reapplied = await apiRequest({ port: srv.port, method: "POST", path: applyPath });
+    expect(reapplied.status).toBe(200);
+    const processed = await apiRequest({ port: srv.port, path: `${path}/patches` });
+    expect(processed.json.count).toBe(0);
+  });
+
   it("enforces baseHash CAS (409 STALE_BASE), supports undo via inverse ops, and reversible rollback", async () => {
     const dir = makeTempWorkspace();
     const srv = await startWorkbenchServer({

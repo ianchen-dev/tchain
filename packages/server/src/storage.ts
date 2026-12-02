@@ -294,7 +294,10 @@ export async function saveHistorySnapshotUnlocked(
     source: meta.source,
     title: meta.title,
     counts: meta.counts ?? summarizeOps([]),
-    hash
+    hash,
+    appliedPatches: listStoredPatches(workspaceRoot, graphId).flatMap(({ patch }) =>
+      patch.state === "applied" || patch.state === "partially_applied"
+        ? [{ id: patch.id, state: patch.state }] : [])
   };
 
   const nextIndex = [...existing, entry];
@@ -412,6 +415,7 @@ export interface RollbackResult {
   savedRev: HistoryEntry;
   diffOps: Op[];
   warnings: Diagnostic[];
+  restoredPatchIds: string[];
 }
 
 export async function rollbackGraph(params: {
@@ -430,6 +434,25 @@ export async function rollbackGraph(params: {
       throw new NotFoundError(`History revision rev-${String(rev).padStart(4, "0")} not found`);
     }
 
+    // Read before saving: retention may evict the selected revision.
+    const history = readHistoryIndex(workspaceRoot, graphId);
+    const targetEntry = history.find((entry) => entry.rev === rev);
+    const targetApplied = targetEntry?.appliedPatches
+      ? new Map(targetEntry.appliedPatches.map((patch) => [patch.id, patch.state]))
+      : null;
+    const patchChanges = listStoredPatches(workspaceRoot, graphId).flatMap((rec) => {
+      if (rec.patch.state === "rejected") return [];
+      const application = rec.patch.application ?? inferLegacyApplication(rec.patch, history);
+      if (!application) return [];
+      const state: PatchFile["state"] = targetApplied
+        ? targetApplied.get(rec.patch.id) ?? "pending"
+        : application.beforeRev < rev ? application.state : "pending";
+      if (state === rec.patch.state) return [];
+      return [{ rec, patch: { ...rec.patch, state, application: {
+        ...application, state: state === "pending" ? application.state : state
+      } } }];
+    });
+
     const diffOps = diffGraphs(loaded.graph, targetGraph);
     const savedRev = await saveHistorySnapshotUnlocked(workspaceRoot, graphId, loaded.graph, {
       source: "rollback",
@@ -444,13 +467,28 @@ export async function rollbackGraph(params: {
     params.onBeforeWriteHash?.(nextHash);
     await atomicWriteText(loaded.filePath, nextText);
 
+    const restoredPatchIds: string[] = [];
+    for (const { rec, patch } of patchChanges) {
+      if (patch.state === "pending") {
+        const pendingPath = path.join(getPatchesDir(workspaceRoot), path.basename(rec.filePath));
+        await atomicWriteText(pendingPath, `${JSON.stringify(patch, null, 2)}\n`);
+        // The pending copy takes precedence over the retained archive backup.
+        restoredPatchIds.push(patch.id);
+      } else if (path.dirname(rec.filePath) === getPatchesArchiveDir(workspaceRoot)) {
+        await atomicWriteText(rec.filePath, `${JSON.stringify(patch, null, 2)}\n`);
+      } else {
+        await archivePatchUnlocked(workspaceRoot, rec.filePath, patch);
+      }
+    }
+
     return {
       graph: targetGraph,
       hash: nextHash,
       rolledBackToRev: rev,
       savedRev,
       diffOps,
-      warnings: validation.warnings
+      warnings: validation.warnings,
+      restoredPatchIds
     };
   });
 }
@@ -463,6 +501,41 @@ function getPatchesDir(workspaceRoot: string): string {
 
 function getPatchesArchiveDir(workspaceRoot: string): string {
   return path.join(getPatchesDir(workspaceRoot), PATCHES_ARCHIVE_SUBDIR);
+}
+
+/** Pending copies override archive backups, including failed archive cleanups. */
+function listStoredPatches(workspaceRoot: string, graphId: string): PendingPatchRecord[] {
+  const records = new Map<string, PendingPatchRecord>();
+  for (const dir of [getPatchesArchiveDir(workspaceRoot), getPatchesDir(workspaceRoot)]) {
+    if (!fs.existsSync(dir)) continue;
+    for (const name of fs.readdirSync(dir).filter((file) => file.endsWith(".patch.json"))) {
+      const filePath = path.join(dir, name);
+      let patch: PatchFile;
+      try {
+        const parsed = PatchFileSchema.safeParse(JSON.parse(fs.readFileSync(filePath, "utf8")));
+        if (!parsed.success || parsed.data.graphId !== graphId) continue;
+        patch = parsed.data;
+      } catch {
+        // Match pending-list behavior for unrelated malformed files.
+        continue;
+      }
+      records.set(patch.id, { patch, filePath,
+        relFile: path.relative(workspaceRoot, filePath).replace(/\\/g, "/") });
+    }
+  }
+  return [...records.values()];
+}
+
+function inferLegacyApplication(patch: PatchFile, history: HistoryEntry[]): PatchFile["application"] {
+  if (patch.state !== "applied" && patch.state !== "partially_applied") return undefined;
+  const candidates = history.filter((entry) => entry.source === "patch"
+    && entry.title === `应用提案前：${patch.title}`
+    && (!patch.createdAt || entry.at >= patch.createdAt));
+  // Older files have no explicit linkage. Avoid guessing among repeated titles.
+  const exactBase = candidates.filter((entry) => entry.hash === patch.baseHash);
+  const matches = exactBase.length > 0 ? exactBase : candidates;
+  if (matches.length !== 1) return undefined;
+  return { beforeRev: matches[0]!.rev, state: patch.state };
 }
 
 function slugifyAscii(input: string, fallback: string): string {
@@ -815,6 +888,7 @@ export async function applyPatchById(params: {
     const archivedPatch: PatchFile = {
       ...rec.patch,
       state: nextState,
+      application: { beforeRev: savedRev.rev, state: nextState },
       diagnostics: applied.warnings
     };
     await archivePatchUnlocked(workspaceRoot, rec.filePath, archivedPatch);

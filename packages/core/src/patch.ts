@@ -50,6 +50,12 @@ export const PatchFileSchema = z.object({
   rationale: z.string(),
   createdAt: z.string().optional(),
   state: PatchStateSchema,
+  // Retained when a rollback returns the proposal to pending, so reversing
+  // that rollback can restore its previous terminal state.
+  application: z.object({
+    beforeRev: z.number().int().positive(),
+    state: z.enum(["applied", "partially_applied"])
+  }).optional(),
   ops: z.array(PatchOpSchema),
   diagnostics: z.array(DiagnosticSchema)
 });
@@ -83,6 +89,8 @@ export interface HistoryEntry {
   title: string;
   counts: OpSummaryCounts;
   hash: string;
+  /** Applied proposals represented by this snapshot; absent in legacy history. */
+  appliedPatches?: { id: string; state: "applied" | "partially_applied" }[];
 }
 
 export interface EvaluatedPatchOp {

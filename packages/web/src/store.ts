@@ -990,7 +990,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         "success",
         `已回退至 rev-${String(rev).padStart(4, "0")}（回退前状态已留存为 rev-${String(
           res.savedRev.rev
-        ).padStart(4, "0")}，可随时反向回退）`
+        ).padStart(4, "0")}，可随时反向回退）${
+          res.restoredPatchIds.length > 0 ? `；${res.restoredPatchIds.length} 个提案已返回 Patch 区待审` : ""
+        }`
       );
     } catch (err) {
       set({ mutating: false });

@@ -947,6 +947,7 @@ export function createProgram(): Command {
           graphId: graphArg,
           rolledBackToRev: result.rolledBackToRev,
           savedRev: result.savedRev,
+          restoredPatchIds: result.restoredPatchIds,
           hash: result.hash,
           warnings: result.warnings
         });

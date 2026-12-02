@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
-import { applyPatchById, listPendingPatches, proposePatch } from "../src/storage.js";
+import { applyPatchById, listPendingPatches, proposePatch, rollbackGraph } from "../src/storage.js";
 
 it("removes the pending file after applying a proposal in a Chinese workspace path", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tchain-论文-"));
@@ -15,11 +15,16 @@ it("removes the pending file after applying a proposal in a Chinese workspace pa
       title: "研读", rationale: "", ops: [
         { op: "update_node", id: "K3", set: { conclusion: "Reviewed" } }
       ] });
-    await applyPatchById({ workspaceRoot: dir, patchId: proposal.patch.id, only: [0] });
+    const applied = await applyPatchById({ workspaceRoot: dir, patchId: proposal.patch.id, only: [0] });
     expect(fs.existsSync(proposal.filePath)).toBe(false);
     expect(listPendingPatches(dir)).toEqual([]);
     await expect(applyPatchById({ workspaceRoot: dir, patchId: proposal.patch.id, only: [0] }))
       .rejects.toThrow("already applied");
+    await rollbackGraph({ workspaceRoot: dir, graphId: proposal.patch.graphId, rev: applied.savedRev.rev });
+    expect(listPendingPatches(dir).map((p) => p.patch.id)).toEqual([proposal.patch.id]);
+    await expect(applyPatchById({ workspaceRoot: dir, patchId: proposal.patch.id })).resolves.toMatchObject({
+      patch: { state: "applied" }
+    });
   } finally {
     // Avoid the same Windows rmSync Unicode-path bug in test cleanup.
     const clean = (target: string) => {

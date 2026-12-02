@@ -921,6 +921,11 @@ export function createWorkbenchApp(params: {
 
       store.applyCommittedGraph(graphId, result.graph, result.hash, result.warnings);
 
+      store.emit({
+        type: "patches:updated",
+        payload: { graphId, at: new Date().toISOString() }
+      });
+
       return c.json({
         ok: true,
         graphId,
@@ -928,6 +933,7 @@ export function createWorkbenchApp(params: {
         hash: result.hash,
         rolledBackToRev: result.rolledBackToRev,
         savedRev: result.savedRev,
+        restoredPatchIds: result.restoredPatchIds,
         warnings: result.warnings
       });
     } catch (err) {

@@ -143,6 +143,7 @@ export interface RollbackResponse {
   hash: string;
   rolledBackToRev: number;
   savedRev: HistoryEntry;
+  restoredPatchIds: string[];
   warnings: Diagnostic[];
 }
 
