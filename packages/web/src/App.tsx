@@ -32,6 +32,18 @@ export function App() {
   const graph = useWorkbenchStore((s) => s.graph);
   const view = useWorkbenchStore((s) => s.view);
   const toast = useWorkbenchStore((s) => s.toast);
+  const pendingPatches = useWorkbenchStore((s) => s.pendingPatches);
+  const graphs = useWorkbenchStore((s) => s.graphs);
+  const activeGraphId = useWorkbenchStore((s) => s.activeGraphId);
+
+  useEffect(() => {
+    const title = `${graph?.title ?? "思维链决策工作台"} - tchain`;
+    const otherPending = graphs.filter((item) => item.id !== activeGraphId)
+      .reduce((sum, item) => sum + (item.pendingPatchCount ?? 0), 0);
+    document.title = view === "report" ? title
+      : pendingPatches.length > 0 ? `(${pendingPatches.length}待审) ${title}`
+      : otherPending > 0 ? `(其他图 ${otherPending}待审) ${title}` : title;
+  }, [graph?.title, view, pendingPatches.length, graphs, activeGraphId]);
 
   // Initial workspace load
   useEffect(() => {

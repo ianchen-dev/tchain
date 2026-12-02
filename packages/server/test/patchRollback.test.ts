@@ -55,7 +55,7 @@ it("restores only proposals undone by the selected revision and preserves unrela
   const b = await propose(dir, "B");
   await applyPatchById({ workspaceRoot: dir, patchId: b.patch.id });
   const pending = await propose(dir, "Still pending", "K4");
-  const rejected = await propose(dir, "Rejected", "K4");
+  const rejected = await propose(dir, "Rejected", "K5");
   await rejectPatchById(dir, rejected.patch.id);
   await rollbackGraph({ workspaceRoot: dir, graphId, rev: checkpoint.rev });
   expect(listPendingPatches(dir).map((p) => p.patch.id).sort()).toEqual([b.patch.id, pending.patch.id].sort());

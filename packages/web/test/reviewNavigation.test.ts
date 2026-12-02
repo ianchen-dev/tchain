@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { evaluatePatchAgainstGraph, hashGraph, projectGraph, type Graph, type PatchFile, type PatchOp } from "@tchain/core";
+import { evaluatePatchAgainstGraph, extractPatchTouchedTargets, hashGraph, projectGraph, type Graph, type PatchFile, type PatchOp } from "@tchain/core";
 import { reviewNodeIds } from "../src/reviewNavigation.js";
 import { useWorkbenchStore } from "../src/store.js";
 
@@ -22,7 +22,9 @@ function patch(id: string, ops: PatchOp[]): PatchFile {
 
 function queue(...patches: PatchFile[]) {
   useWorkbenchStore.setState({ pendingPatches: patches.map((patch) => ({
-    patch, file: `${patch.id}.json`, evaluation: evaluatePatchAgainstGraph(graph, patch)
+    patch, file: `${patch.id}.json`, evaluation: evaluatePatchAgainstGraph(graph, patch),
+    touched: extractPatchTouchedTargets(patch.ops, graph),
+    overlap: { overlappingPatchIds: [], overlappingNodeIds: [], overlappingEdgeKeys: [] }
   })) });
 }
 

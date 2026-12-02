@@ -23,7 +23,8 @@ export const PatchStateSchema = z.enum([
   "pending",
   "applied",
   "partially_applied",
-  "rejected"
+  "rejected",
+  "superseded"
 ]);
 export type PatchState = z.infer<typeof PatchStateSchema>;
 
@@ -50,6 +51,9 @@ export const PatchFileSchema = z.object({
   rationale: z.string(),
   createdAt: z.string().optional(),
   state: PatchStateSchema,
+  supersedes: z.array(z.string().min(1)).optional(),
+  supersededBy: z.string().min(1).optional(),
+  supersededAt: z.string().optional(),
   // Retained when a rollback returns the proposal to pending, so reversing
   // that rollback can restore its previous terminal state.
   application: z.object({
@@ -60,6 +64,124 @@ export const PatchFileSchema = z.object({
   diagnostics: z.array(DiagnosticSchema)
 });
 export type PatchFile = z.infer<typeof PatchFileSchema>;
+
+export interface PatchTouchedTargets {
+  nodeIds: string[];
+  edgeKeys: string[];
+  removedNodeIds: string[];
+  referencedNodeIds: string[];
+}
+
+export interface PeerPatchOverlap {
+  overlappingPatchIds: string[];
+  overlappingNodeIds: string[];
+  overlappingEdgeKeys: string[];
+}
+
+export interface PendingOverlapDetail {
+  patchId: string;
+  title: string;
+  author: string;
+  createdAt?: string;
+  overlappingNodeIds: string[];
+  overlappingEdgeKeys: string[];
+}
+
+type PendingPatchInput = Pick<PatchFile, "id" | "title" | "author" | "createdAt" | "ops">;
+const sortedUnique = (values: Iterable<string>): string[] => [...new Set(values)].sort();
+
+export function extractPatchTouchedTargets(
+  ops: ReadonlyArray<Op | PatchOp>,
+  baseGraph?: Graph
+): PatchTouchedTargets {
+  const nodes = new Set<string>();
+  const edges = new Set<string>();
+  const removed = new Set<string>();
+  const references = new Set<string>();
+  const reference = (id: string | null | undefined) => { if (id) references.add(id); };
+  for (const op of ops) {
+    if (op.op === "add_node") {
+      nodes.add(op.node.id);
+      reference(op.node.parentId);
+      reference(op.after);
+    } else if (op.op === "update_node") {
+      nodes.add(op.id);
+      reference(op.set?.parentId);
+      reference(op.set?.after);
+    } else if (op.op === "remove_node") {
+      const ids = op.cascade && baseGraph ? collectSubtreeIds(baseGraph.nodes, op.id) : new Set([op.id]);
+      for (const id of ids) { nodes.add(id); removed.add(id); }
+      for (const edge of baseGraph?.edges ?? []) {
+        if (ids.has(edge.source) || ids.has(edge.target)) edges.add(edgeKey(edge.source, edge.target));
+      }
+    } else {
+      edges.add(edgeKey(op.source, op.target));
+      reference(op.source);
+      reference(op.target);
+    }
+  }
+  return { nodeIds: sortedUnique(nodes), edgeKeys: sortedUnique(edges),
+    removedNodeIds: sortedUnique(removed), referencedNodeIds: sortedUnique(references) };
+}
+
+function intersect(a: string[], b: string[]): string[] {
+  const right = new Set(b);
+  return a.filter((id) => right.has(id));
+}
+
+function overlappingTargets(a: PatchTouchedTargets, b: PatchTouchedTargets) {
+  return {
+    overlappingNodeIds: sortedUnique([
+      ...intersect(a.nodeIds, b.nodeIds),
+      ...intersect(a.removedNodeIds, b.referencedNodeIds),
+      ...intersect(b.removedNodeIds, a.referencedNodeIds)
+    ]),
+    overlappingEdgeKeys: intersect(a.edgeKeys, b.edgeKeys)
+  };
+}
+
+export function findPendingPatchOverlaps(
+  candidateOps: ReadonlyArray<Op | PatchOp>,
+  pendingPatches: ReadonlyArray<PendingPatchInput>,
+  currentGraph?: Graph
+): PendingOverlapDetail[] {
+  const candidate = extractPatchTouchedTargets(candidateOps, currentGraph);
+  return pendingPatches.flatMap((patch) => {
+    const overlap = overlappingTargets(candidate, extractPatchTouchedTargets(patch.ops, currentGraph));
+    return overlap.overlappingNodeIds.length || overlap.overlappingEdgeKeys.length
+      ? [{ patchId: patch.id, title: patch.title, author: patch.author,
+        ...(patch.createdAt ? { createdAt: patch.createdAt } : {}), ...overlap }] : [];
+  });
+}
+
+export function computePendingPatchOverlaps(
+  pendingPatches: ReadonlyArray<PendingPatchInput>,
+  currentGraph?: Graph
+): Map<string, PeerPatchOverlap> {
+  const result = new Map<string, PeerPatchOverlap>();
+  const touched = pendingPatches.map((patch) => extractPatchTouchedTargets(patch.ops, currentGraph));
+  for (const patch of pendingPatches) result.set(patch.id, {
+    overlappingPatchIds: [], overlappingNodeIds: [], overlappingEdgeKeys: []
+  });
+  for (let i = 0; i < pendingPatches.length; i++) {
+    for (let j = i + 1; j < pendingPatches.length; j++) {
+      const overlap = overlappingTargets(touched[i]!, touched[j]!);
+      if (!overlap.overlappingNodeIds.length && !overlap.overlappingEdgeKeys.length) continue;
+      for (const [self, peer] of [[i, j], [j, i]] as const) {
+        const entry = result.get(pendingPatches[self]!.id)!;
+        entry.overlappingPatchIds.push(pendingPatches[peer]!.id);
+        entry.overlappingNodeIds.push(...overlap.overlappingNodeIds);
+        entry.overlappingEdgeKeys.push(...overlap.overlappingEdgeKeys);
+      }
+    }
+  }
+  for (const entry of result.values()) {
+    entry.overlappingPatchIds = sortedUnique(entry.overlappingPatchIds);
+    entry.overlappingNodeIds = sortedUnique(entry.overlappingNodeIds);
+    entry.overlappingEdgeKeys = sortedUnique(entry.overlappingEdgeKeys);
+  }
+  return result;
+}
 
 export const HistorySourceSchema = z.enum([
   "patch",

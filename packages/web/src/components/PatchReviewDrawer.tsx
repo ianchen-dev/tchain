@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useWorkbenchStore } from "../store.js";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
+import { formatFullLocalTime, formatRelativeTime, formatShortLocalTime } from "../utils/time.js";
 
 function formatVal(val: unknown): string {
   if (val === null || val === undefined) return "空";
@@ -288,6 +289,15 @@ export function PatchReviewDrawer() {
   if (!activePatchItem) return null;
   const { patch, evaluation } = activePatchItem;
   const selectedSet = new Set(reviewSelectedIndices);
+  const activeIndex = pendingPatches.findIndex((item) => item.patch.id === patch.id);
+  const overlap = activePatchItem.overlap;
+  const overlappingIds = overlap?.overlappingPatchIds ?? [];
+  const newerOverlapping = pendingPatches.slice(0, activeIndex)
+    .find((item) => overlappingIds.includes(item.patch.id));
+  const targets = [
+    ...(overlap?.overlappingNodeIds ?? []), ...(overlap?.overlappingEdgeKeys ?? [])
+  ];
+  const targetText = targets.slice(0, 3).join("、");
 
   return (
     <aside className="tc-right-dock tc-review-dock" aria-label="AI 变更提案审查">
@@ -318,8 +328,15 @@ export function PatchReviewDrawer() {
                   item.patch.id === patch.id ? "tc-review-tab-active" : ""
                 }`}
                 onClick={() => openPatchReview(item.patch.id)}
+                disabled={mutating}
               >
                 #{i + 1} {item.patch.title}
+                {i === 0 && <span className="tc-patch-latest">最新</span>}
+                {item.patch.createdAt && <time dateTime={item.patch.createdAt}
+                  title={formatFullLocalTime(item.patch.createdAt)}>{formatShortLocalTime(item.patch.createdAt)}</time>}
+                {item.overlap?.overlappingPatchIds.length > 0 && (
+                  <AlertTriangle size={12} className="tc-patch-overlap-label" aria-label="与其他待审提案重叠" />
+                )}
               </button>
             ))}
           </div>
@@ -331,10 +348,30 @@ export function PatchReviewDrawer() {
             <div className="tc-review-sub">
               ID：<code>{patch.id}</code>
             </div>
+            {patch.createdAt && <div className="tc-review-sub">提交于 <time dateTime={patch.createdAt}
+              title={formatFullLocalTime(patch.createdAt)}>{formatRelativeTime(patch.createdAt)}</time></div>}
+            {!!patch.supersedes?.length && <span className="tc-patch-latest">已替代 {patch.supersedes.length} 份旧提案</span>}
             {patch.rationale && (
               <div className="tc-review-rationale">{patch.rationale}</div>
             )}
           </div>
+
+          {overlappingIds.length > 0 && (
+            <div className="tc-review-warn-box tc-patch-overlap-warning" role="status">
+              <AlertTriangle size={15} />
+              <div>
+                {newerOverlapping ? (
+                  <>
+                    <p>存在更新的重叠待审提案（共同涉及 {targetText} 等 {targets.length} 个节点/连边）。建议优先审阅更新提案，避免先应用旧版引发覆盖或冲突。</p>
+                    <button type="button" className="tc-btn tc-btn-sm" disabled={mutating}
+                      onClick={() => openPatchReview(newerOverlapping.patch.id)}>
+                      {newerOverlapping === pendingPatches[0] ? "切到最新提案" : `切到最新重叠提案 #${pendingPatches.indexOf(newerOverlapping) + 1}`}
+                    </button>
+                  </>
+                ) : <p>与队列中另外 {overlappingIds.length} 份提案重叠修改了 {targetText} 等节点/连边；应用本提案后可一键驳回失效旧提案。</p>}
+              </div>
+            </div>
+          )}
 
           {evaluation?.isStale && (
             <div

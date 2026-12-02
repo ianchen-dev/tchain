@@ -2,6 +2,17 @@ function pad2(n: number): string {
   return String(n).padStart(2, "0");
 }
 
+/** Local queue timestamp, with a date when it was not submitted today. */
+export function formatShortLocalTime(iso: string, nowMs = Date.now()): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  const d = new Date(ms);
+  const now = new Date(nowMs);
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) return time;
+  return `${d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}-` : ""}${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${time}`;
+}
+
 /**
  * Formats an ISO-8601 timestamp into a concise relative string in local time.
  */

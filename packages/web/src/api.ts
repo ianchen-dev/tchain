@@ -10,6 +10,8 @@ import type {
   OpSummaryCounts,
   PatchEvaluation,
   PatchFile,
+  PatchTouchedTargets,
+  PeerPatchOverlap,
   PatchOp
 } from "@tchain/core";
 
@@ -56,6 +58,12 @@ export interface PendingPatchItem {
   patch: PatchFile;
   file: string;
   evaluation: PatchEvaluation | null;
+  touched: PatchTouchedTargets;
+  overlap: PeerPatchOverlap;
+}
+
+export function isFullyConflictedPatch(item: PendingPatchItem): boolean {
+  return item.evaluation?.hasConflicts === true && item.evaluation.defaultSelectedIndices.length === 0;
 }
 
 export interface GraphSummaryItem {
@@ -267,6 +275,16 @@ export async function applyPatchApi(
     }
   );
   return await parseJsonOrThrow<ApplyPatchResponse>(res);
+}
+
+export async function rejectPatchesBatchApi(
+  graphId: string, patchIds: string[]
+): Promise<{ ok: true; graphId: string; rejectedIds: string[]; skippedIds: string[] }> {
+  const res = await fetch(`/api/graphs/${encodeURIComponent(graphId)}/patches/reject-batch`, {
+    method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patchIds })
+  });
+  return parseJsonOrThrow(res);
 }
 
 export async function rejectPatchApi(

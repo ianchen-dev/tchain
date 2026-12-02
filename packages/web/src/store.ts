@@ -26,8 +26,10 @@ import {
   fetchGraphs,
   fetchHistory,
   fetchPendingPatches,
+  isFullyConflictedPatch,
   postGraphOps,
   rejectPatchApi,
+  rejectPatchesBatchApi,
   revertExternalChangeApi,
   rollbackGraphApi,
   type GraphErrorRecord,
@@ -158,6 +160,7 @@ interface WorkbenchState {
   selectAllReviewOps: (checked: boolean) => void;
   applyActivePatch: () => Promise<void>;
   rejectActivePatch: () => Promise<void>;
+  rejectInvalidPatches: () => Promise<void>;
   acceptExternalChange: () => Promise<void>;
   revertExternalChange: () => Promise<void>;
   openHistory: () => Promise<void>;
@@ -882,6 +885,25 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     } catch (err) {
       set({ mutating: false });
       get().showToast("error", err instanceof Error ? err.message : "驳回失败");
+    }
+  },
+
+  rejectInvalidPatches: async () => {
+    const { activeGraphId, pendingPatches, mutating, view } = get();
+    if (!activeGraphId || mutating || view === "report") return;
+    const ids = pendingPatches.filter(isFullyConflictedPatch).map((item) => item.patch.id);
+    if (!ids.length) return;
+    set({ mutating: true });
+    try {
+      const result = await rejectPatchesBatchApi(activeGraphId, ids);
+      await get().refreshPatches();
+      if (get().activeGraphId === activeGraphId) {
+        get().showToast("info", `已批量驳回并归档 ${result.rejectedIds.length} 份失效提案`);
+      }
+    } catch (err) {
+      get().showToast("error", err instanceof Error ? err.message : "批量驳回失败");
+    } finally {
+      set({ mutating: false });
     }
   },
 

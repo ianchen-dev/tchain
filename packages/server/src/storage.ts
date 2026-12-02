@@ -7,8 +7,11 @@ import {
   applyOps,
   applySelectedPatchOps,
   ApplyError,
+  computePendingPatchOverlaps,
   diffGraphs,
   evaluatePatchAgainstGraph,
+  extractPatchTouchedTargets,
+  findPendingPatchOverlaps,
   hashGraph,
   PatchFileSchema,
   preparePatchOps,
@@ -23,6 +26,9 @@ import {
   type OpSummaryCounts,
   type PatchEvaluation,
   type PatchFile,
+  type PatchTouchedTargets,
+  type PeerPatchOverlap,
+  type PendingOverlapDetail,
   type SkippedGraphNotice
 } from "@tchain/core";
 import {
@@ -37,6 +43,15 @@ import {
 
 export const MAX_HISTORY_REVS = 50;
 export const MAX_ARCHIVED_PATCHES = 100;
+
+export class PendingPatchOverlapError extends Error {
+  readonly code = "PENDING_PATCH_OVERLAP";
+  readonly hint = "请调用 list_pending_patches 融合旧提案后带 supersedes 重提；或先提醒用户审阅旧提案；确需分别审查时显式传 allowOverlap: true。";
+  constructor(readonly overlaps: PendingOverlapDetail[]) {
+    super(`新提案与 ${overlaps.length} 份待审提案重叠`);
+    this.name = "PendingPatchOverlapError";
+  }
+}
 
 export class StaleBaseError extends Error {
   readonly code = "STALE_BASE";
@@ -441,7 +456,7 @@ export async function rollbackGraph(params: {
       ? new Map(targetEntry.appliedPatches.map((patch) => [patch.id, patch.state]))
       : null;
     const patchChanges = listStoredPatches(workspaceRoot, graphId).flatMap((rec) => {
-      if (rec.patch.state === "rejected") return [];
+      if (rec.patch.state === "rejected" || rec.patch.state === "superseded") return [];
       const application = rec.patch.application ?? inferLegacyApplication(rec.patch, history);
       if (!application) return [];
       const state: PatchFile["state"] = targetApplied
@@ -504,8 +519,8 @@ function getPatchesArchiveDir(workspaceRoot: string): string {
 }
 
 /** Pending copies override archive backups, including failed archive cleanups. */
-function listStoredPatches(workspaceRoot: string, graphId: string): PendingPatchRecord[] {
-  const records = new Map<string, PendingPatchRecord>();
+function listStoredPatches(workspaceRoot: string, graphId: string): StoredPatchRecord[] {
+  const records = new Map<string, StoredPatchRecord>();
   for (const dir of [getPatchesArchiveDir(workspaceRoot), getPatchesDir(workspaceRoot)]) {
     if (!fs.existsSync(dir)) continue;
     for (const name of fs.readdirSync(dir).filter((file) => file.endsWith(".patch.json"))) {
@@ -569,6 +584,8 @@ export interface ProposePatchParams {
   rationale: string;
   author?: string;
   ops: Op[];
+  supersedes?: string[];
+  allowOverlap?: boolean;
 }
 
 export interface ProposePatchResult {
@@ -576,6 +593,8 @@ export interface ProposePatchResult {
   filePath: string;
   relFile: string;
   summary: OpSummaryCounts;
+  supersededPatchIds: string[];
+  pendingCount: number;
 }
 
 export async function proposePatch(params: ProposePatchParams): Promise<ProposePatchResult> {
@@ -583,21 +602,38 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
   const author = params.author?.trim() || "agent";
   const fileExists = makeFileExistsChecker(workspaceRoot);
 
-  if (!ops || ops.length === 0) {
-    throw new ApplyError("Patch must contain at least one op", [
-      {
-        level: "error",
-        path: "ops",
-        code: "EMPTY_OPS",
-        message: "变更提案至少需要包含 1 条原子操作",
-        hint: "请在 ops 数组中提供 add_node / update_node / remove_node / add_edge / remove_edge 操作"
-      }
-    ]);
-  }
-
   return await withWorkspaceLock(workspaceRoot, async () => {
+    if (!ops || ops.length === 0) {
+      throw new ApplyError("Patch must contain at least one op", [
+        {
+          level: "error",
+          path: "ops",
+          code: "EMPTY_OPS",
+          message: "变更提案至少需要包含 1 条原子操作",
+          hint: "请在 ops 数组中提供 add_node / update_node / remove_node / add_edge / remove_edge 操作"
+        }
+      ]);
+    }
+
     const loaded = readValidatedGraph(workspaceRoot, graphId);
+    const supersedes = [...new Set(params.supersedes ?? [])];
+    const supersededRecords = supersedes.map((id) => {
+      let rec: ReturnType<typeof findPatchRecord> = null;
+      if (id && !id.includes("/") && !id.includes("\\") && !id.includes("..")) {
+        try { rec = findPatchRecord(workspaceRoot, id); } catch { /* Invalid file is not a pending proposal. */ }
+      }
+      if (!rec || rec.archived || rec.patch.state !== "pending" || rec.patch.graphId !== loaded.graph.id
+        || rec.patch.id !== id) {
+        throw new ApplyError("Invalid supersedes", [{ level: "error", path: "supersedes",
+          code: "INVALID_SUPERSEDES", message: `只能替代同图谱中未归档的待审提案：${id}` }]);
+      }
+      return rec;
+    });
     const prepared = preparePatchOps(loaded.graph, ops, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) });
+    const remainingPending = listPendingPatches(workspaceRoot, loaded.graph.id)
+      .filter((rec) => !supersedes.includes(rec.patch.id));
+    const overlaps = findPendingPatchOverlaps(prepared.ops, remainingPending.map((rec) => rec.patch), loaded.graph);
+    if (overlaps.length && params.allowOverlap !== true) throw new PendingPatchOverlapError(overlaps);
 
     const id = generatePatchId(author, title);
     const patch: PatchFile = {
@@ -609,6 +645,7 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
       rationale: rationale.trim(),
       createdAt: new Date().toISOString(),
       state: "pending",
+      ...(supersedes.length ? { supersedes } : {}),
       ops: prepared.ops,
       diagnostics: prepared.warnings
     };
@@ -619,21 +656,32 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
     }
     const filePath = path.join(patchesDir, `${id}.patch.json`);
     await atomicWriteText(filePath, `${JSON.stringify(patch, null, 2)}\n`);
+    for (const rec of supersededRecords) {
+      await archivePatchUnlocked(workspaceRoot, rec.filePath, { ...rec.patch, state: "superseded",
+        supersededBy: id, supersededAt: patch.createdAt });
+    }
 
     return {
       patch,
       filePath,
       relFile: path.relative(workspaceRoot, filePath).replace(/\\/g, "/"),
-      summary: prepared.summary
+      summary: prepared.summary,
+      supersededPatchIds: supersedes,
+      pendingCount: listPendingPatches(workspaceRoot, loaded.graph.id).length
     };
   });
 }
 
-export interface PendingPatchRecord {
+interface StoredPatchRecord {
   patch: PatchFile;
   filePath: string;
   relFile: string;
   evaluation?: PatchEvaluation;
+}
+
+export interface PendingPatchRecord extends StoredPatchRecord {
+  touched: PatchTouchedTargets;
+  overlap: PeerPatchOverlap;
 }
 
 export function listPendingPatches(
@@ -685,6 +733,8 @@ export function listPendingPatches(
         patch,
         filePath,
         relFile: path.relative(workspaceRoot, filePath).replace(/\\/g, "/"),
+        touched: extractPatchTouchedTargets(patch.ops, curGraph ?? undefined),
+        overlap: { overlappingPatchIds: [], overlappingNodeIds: [], overlappingEdgeKeys: [] },
         ...(evaluation ? { evaluation } : {})
       });
     } catch {
@@ -692,7 +742,32 @@ export function listPendingPatches(
     }
   }
 
-  return records;
+  for (const gid of new Set(records.map((rec) => rec.patch.graphId))) {
+    const group = records.filter((rec) => rec.patch.graphId === gid);
+    const overlaps = computePendingPatchOverlaps(group.map((rec) => rec.patch), loadGraphCached(gid) ?? undefined);
+    for (const rec of group) rec.overlap = overlaps.get(rec.patch.id)!;
+  }
+  return records.sort((a, b) => (b.patch.createdAt ?? "").localeCompare(a.patch.createdAt ?? "")
+    || b.patch.id.localeCompare(a.patch.id));
+}
+
+export async function rejectPatchesBatch(
+  workspaceRoot: string, graphId: string, patchIds: string[]
+): Promise<{ rejectedIds: string[]; skippedIds: string[] }> {
+  return withWorkspaceLock(workspaceRoot, async () => {
+    const rejectedIds: string[] = [];
+    const skippedIds: string[] = [];
+    for (const id of new Set(patchIds)) {
+      const rec = findPatchRecord(workspaceRoot, id);
+      if (!rec || rec.archived || rec.patch.state !== "pending" || rec.patch.graphId !== graphId) {
+        skippedIds.push(id);
+        continue;
+      }
+      await archivePatchUnlocked(workspaceRoot, rec.filePath, { ...rec.patch, state: "rejected" });
+      rejectedIds.push(id);
+    }
+    return { rejectedIds, skippedIds };
+  });
 }
 
 export function findPatchRecord(

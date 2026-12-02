@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { isAllExpanded, useWorkbenchStore } from "../store.js";
 import { ActivityReportMenu } from "./ActivityReportMenu.js";
+import { isFullyConflictedPatch } from "../api.js";
 
 const VIEW_OPTIONS: Array<{ id: ViewMode; label: string; icon: typeof Layers }> = [
   { id: "workspace", label: "工作态", icon: Layers },
@@ -96,6 +97,7 @@ export function TopBar() {
   const revertExternalChange = useWorkbenchStore((s) => s.revertExternalChange);
   const openHistory = useWorkbenchStore((s) => s.openHistory);
   const closeHistory = useWorkbenchStore((s) => s.closeHistory);
+  const rejectInvalidPatches = useWorkbenchStore((s) => s.rejectInvalidPatches);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [errorExpanded, setErrorExpanded] = useState(false);
@@ -128,6 +130,8 @@ export function TopBar() {
 
   const isReport = view === "report";
   const latestPatch = pendingPatches[0] ?? null;
+  const invalidPatchCount = pendingPatches.filter(isFullyConflictedPatch).length;
+  const hasOverlaps = pendingPatches.some((item) => item.overlap?.overlappingPatchIds.length > 0);
 
   return (
     <header className={`tc-topbar-wrap ${isReport ? "tc-topbar-report" : ""}`}>
@@ -445,6 +449,7 @@ export function TopBar() {
             {pendingPatches.length > 1 && (
               <span className="tc-id-badge">共 {pendingPatches.length} 份待审</span>
             )}
+            {hasOverlaps && <span className="tc-patch-overlap-label">· 含重叠旧案</span>}
           </div>
           <div className="tc-review-banner-actions">
             <button
@@ -455,6 +460,14 @@ export function TopBar() {
               审查变更
             </button>
           </div>
+        </div>
+      )}
+
+      {!isReport && invalidPatchCount > 0 && (
+        <div className="tc-review-banner tc-invalid-patches" role="status">
+          <span>检测到 {invalidPatchCount} 份待审提案已与当前图谱完全冲突（0 项可安全应用）</span>
+          <button type="button" className="tc-btn tc-btn-sm tc-btn-danger" disabled={mutating}
+            onClick={() => void rejectInvalidPatches()}>一键驳回失效旧案</button>
         </div>
       )}
 

@@ -1,7 +1,7 @@
 # 思维链决策工作台（ThoughtChain Workbench）产品需求文档（PRD）
 
-> **文档状态**：v1.6（新增「执行排期辅助与外挂剧本（Execution Plan Brief & Playbook）」一体化规范链接）  
-> **更新日期**：2026-12-01  
+> **文档状态**：v1.7（新增「变更提案（Patch）审查与生命周期管理」独立功能规范链接，补全版本回退与提案队列双向同步机制）  
+> **更新日期**：2026-12-02  
 > **参考样板**：`新需求-思维链图.md`（业务仓库 `finance-news-flash/docs/feature/个股公告分析管道/全市场公告采集解析与多空分析/新需求-思维链图.md`）  
 > **0 号样板图**：[fixtures/announcement-pipeline.tgraph.json](../fixtures/announcement-pipeline.tgraph.json)  
 > **目标平台**：PC 桌面端浏览器（个人本机使用 + 现场投屏汇报）+ CLI / MCP 协议
@@ -16,6 +16,7 @@
 | v1.4 | 新增独立功能规范 [周报自动生成（Activity）](./features/weekly-report.md)：基于节点时间戳与当前图态的确定性活动简报编译、CLI `tchain activity`、MCP `get_graph_activity`、HTTP API 与 Web 顶栏轻入口设计 |
 | v1.5 | 新增独立功能规范 [多图谱与跨图跳转引用（Linked Graph）](./features/multi-graph.md)：明确单工作区多图谱需求背景与四大组织范式；节点新增可选一等字段 `linkedGraph`；在保留父节点显式 `status` 与单图纯函数边界的前提下，融合跨图低摩擦跳转（门户入口/叶子双击/返回栈/URL 路由/汇报态继承）与父图对子图谱的实时只读进度叠加及背离轻提醒 |
 | v1.6 | 新增独立功能规范 [执行排期辅助与外挂剧本（Execution Plan Brief）](./features/execution-plan.md)：零 `.tgraph.json` Schema 变更，补齐时间前瞻维度确定性拓扑排期编译器 `compilePlanningBrief`、CLI `tchain plan-brief`、自描述 MCP `get_planning_brief`（内嵌排期与 `.thoughtchain/plans/<graphId>.md` 落盘/挂载规约 + MCP `instructions` / `plan_execution` Prompt）、HTTP/SSE 剧本热监听与 Web 顶栏「AI 素材」统一轻入口 |
+| v1.7 | 新增独立功能规范 [变更提案（Patch）审查与生命周期管理](./features/patch.md)：系统收拢 Patch 数据模型、依赖联动勾选、轻量 Rebase 冲突检测、归档可靠性与 Windows 中文路径加固、审阅画布智能定位，以及**版本回退与 Patch 状态同步**机制（回退至提案应用前版本时自动恢复至 Patch 区待审，覆盖部分应用、多提案与反向回退） |
 
 ---
 
@@ -496,7 +497,7 @@ flowchart LR
 - **`before`**：propose 时由服务端写入，Agent 不需要提供。它有两个用途：Diff 预览直接显示前后对比；apply 时如果当前图的哈希已不等于 `baseHash`，逐个操作比对 `before`，冲突的操作标红并默认取消勾选，不冲突的照常应用（轻量 rebase）；
 - **`deps`**：由校验器推导的操作依赖。用户取消勾选某个 `add_node` 时，UI 自动连带取消引用它的边和子节点；勾选某个操作时，自动勾选它依赖的操作；
 - **apply 时重新完整校验**，因为 propose 时的校验结果可能已经过期；
-- **状态流转**：`pending → applied | partially_applied | rejected`。处理后的 Patch 移到 `patches/archive/`，保留最近 100 份。
+- **状态流转**：`pending → applied | partially_applied | rejected`。处理后的 Patch 移到 `patches/archive/`，保留最近 100 份。版本回退至提案应用之前的快照时，被撤销的提案会同步恢复至 Patch 区（`pending`）待审，保留原 ID 与完整内容，并支持反向回退还原其历史应用态；完整设计、依赖联动、轻量 Rebase、归档加固与接口契约详见 [变更提案（Patch）审查与生命周期管理](./features/patch.md)。
 
 ### 7.4 CLI 命令规范
 

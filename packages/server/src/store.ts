@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
 import {
@@ -6,6 +7,7 @@ import {
   deriveGraph,
   diffGraphs,
   hashGraph,
+  PatchFileSchema,
   preparePatchOps,
   reconcileExternalTimestamps,
   serializeGraph,
@@ -322,6 +324,8 @@ export class WorkspaceStore {
   private readonly listeners = new Set<(event: ServerEvent) => void>();
   private graphWatcher: FSWatcher | null = null;
   private patchWatcher: FSWatcher | null = null;
+  private patchEventTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastPatchFingerprint: string;
   private planWatcher: FSWatcher | null = null;
   private readonly fileExists: (posixPath: string) => boolean;
   private readonly manualSnapshotIdleMs: number;
@@ -333,6 +337,7 @@ export class WorkspaceStore {
     this.plansDir = path.join(this.workspaceRoot, THOUGHTCHAIN_DIR, PLANS_SUBDIR);
     this.fileExists = makeFileExistsChecker(this.workspaceRoot);
     this.manualSnapshotIdleMs = options?.manualSnapshotIdleMs ?? 120_000;
+    this.lastPatchFingerprint = this.pendingPatchFingerprint();
     this.reloadAll();
   }
 
@@ -344,6 +349,11 @@ export class WorkspaceStore {
   }
 
   emit(event: ServerEvent): void {
+    if (event.type === "patches:updated") {
+      const fingerprint = this.pendingPatchFingerprint();
+      if (fingerprint === this.lastPatchFingerprint) return;
+      this.lastPatchFingerprint = fingerprint;
+    }
     for (const listener of this.listeners) {
       try {
         listener(event);
@@ -351,6 +361,21 @@ export class WorkspaceStore {
         // Isolate subscriber failures
       }
     }
+  }
+
+  /** Deduplicate explicit API notifications and delayed file-watcher events. */
+  private pendingPatchFingerprint(): string {
+    const hash = createHash("sha256");
+    if (!fs.existsSync(this.patchesDir)) return hash.digest("hex");
+    for (const name of fs.readdirSync(this.patchesDir).filter((name) => name.endsWith(".patch.json")).sort()) {
+      try {
+        const parsed = PatchFileSchema.safeParse(JSON.parse(fs.readFileSync(path.join(this.patchesDir, name), "utf8")));
+        if (parsed.success && parsed.data.state === "pending") {
+          hash.update(JSON.stringify([name, parsed.data]));
+        }
+      } catch { /* Match the pending list's handling of malformed or removed files. */ }
+    }
+    return hash.digest("hex");
   }
 
   registerOwnWriteHash(graphId: string, hash: string): void {
@@ -891,13 +916,20 @@ export class WorkspaceStore {
 
       const onPatchEvent = (filePath: string) => {
         if (!filePath.endsWith(".patch.json")) return;
-        this.emit({
-          type: "patches:updated",
-          payload: {
-            file: path.basename(filePath),
-            at: new Date().toISOString()
+        if (this.patchEventTimer) clearTimeout(this.patchEventTimer);
+        const notify = () => {
+          // Supersession and batch rejection change several files under one
+          // lock. Publish the completed queue rather than intermediate states.
+          if (fs.existsSync(path.join(this.workspaceRoot, THOUGHTCHAIN_DIR, ".lock"))) {
+            this.patchEventTimer = setTimeout(notify, 40);
+            return;
           }
-        });
+          this.patchEventTimer = null;
+          this.emit({ type: "patches:updated", payload: {
+            file: path.basename(filePath), at: new Date().toISOString()
+          } });
+        };
+        this.patchEventTimer = setTimeout(notify, 40);
       };
 
       this.patchWatcher.on("add", onPatchEvent);
@@ -954,6 +986,10 @@ export class WorkspaceStore {
     if (this.patchWatcher) {
       await this.patchWatcher.close();
       this.patchWatcher = null;
+    }
+    if (this.patchEventTimer) {
+      clearTimeout(this.patchEventTimer);
+      this.patchEventTimer = null;
     }
     if (this.planWatcher) {
       await this.planWatcher.close();

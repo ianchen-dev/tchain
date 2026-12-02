@@ -14,6 +14,7 @@ import {
   OpSchema,
   PlanningBriefError,
   searchNodes,
+  summarizeOps,
   StatusSchema
 } from "@tchain/core";
 import { listWorkspaceGraphs } from "./store.js";
@@ -21,6 +22,7 @@ import {
   listPendingPatches,
   loadWorkspaceValidGraphs,
   NotFoundError,
+  PendingPatchOverlapError,
   proposePatch,
   readValidatedGraph
 } from "./storage.js";
@@ -43,17 +45,24 @@ const TCHAIN_MCP_INSTRUCTIONS = [
   "1. 询问任务优先级、执行顺序、先做什么或制定推进计划 → 先调用 get_planning_brief 获取确定性拓扑素材与标准落盘规约（剧本写入 .thoughtchain/plans/<graphId>.md，随 Git 同步，首次通过 propose_graph_patch 挂到根节点 attachments，后续重排直接覆写 .md）。",
   "2. 调研或推进单个具体节点 → 调用 get_node_context 获取 6 段裁剪上下文。",
   "3. 整理周报、近期进展或卡点复盘 → 调用 get_graph_activity。",
-  "4. 修改图谱结构、状态、结论或附件 → 必须调用 propose_graph_patch，不要直接编辑 .tgraph.json。"
+  "4. 修改图谱结构、状态、结论或附件 → 必须调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
+  "5. 目标图谱已有待审 Patch 时，提交前先调用 list_pending_patches 检查重叠；迭代取代未审旧案时用 supersedes 原子替代。仅确需分别审查重叠提案时传 allowOverlap: true。每次提交成功后，在回复末尾简短提醒用户前往工作台审查。"
 ].join("\n");
 
 /**
- * Creates the ThoughtChain MCP Server with 7 tools (PRD §7.5 + v1.6):
- * 6 read-only discovery/compiler tools + 1 patch-only proposal tool,
+ * Creates the ThoughtChain MCP Server with 8 tools:
+ * 7 read-only discovery/compiler tools + 1 patch-only proposal tool,
  * plus native MCP instructions and `plan_execution` prompt.
  * Deliberately exposes NO direct graph write tool.
  */
 export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
   const workspaceRoot = resolveWorkspaceRoot(workspaceDir);
+  const pendingSummary = (graphId: string) => {
+    const pending = listPendingPatches(workspaceRoot, graphId);
+    return pending.length ? { count: pending.length, items: pending.map(({ patch, touched }) => ({
+      id: patch.id, title: patch.title, createdAt: patch.createdAt, touchedNodeIds: touched.nodeIds
+    })) } : undefined;
+  };
 
   const server = new McpServer(
     {
@@ -110,7 +119,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
       try {
         const loaded = readValidatedGraph(workspaceRoot, graphId);
         const overview = getGraphOverview(loaded.graph, maxDepth ?? 2);
-        return jsonTextResult({ ok: true, overview });
+        const pendingPatches = pendingSummary(loaded.graph.id);
+        return jsonTextResult({ ok: true, overview, ...(pendingPatches ? { pendingPatches } : {}) });
       } catch (err) {
         return jsonTextResult(
           {
@@ -149,15 +159,21 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           format: format ?? "md",
           maxTokens
         });
+        const pendingPatches = pendingSummary(loaded.graph.id);
         if (compiled.format === "md") {
+          const touching = pendingPatches?.items.filter((item) => item.touchedNodeIds.includes(nodeId));
+          const notice = !pendingPatches ? "" : touching?.length
+            ? `⚠️ 注意：当前节点 ${nodeId} 已被待审提案 ${touching.map((item) => item.id).join("、")} 涉及；修改前请调用 list_pending_patches 确认。\n\n`
+            : `当前图谱共有 ${pendingPatches.count} 份待审提案，修改前可调用 list_pending_patches 确认。\n\n`;
           return {
-            content: [{ type: "text" as const, text: compiled.text }]
+            content: [{ type: "text" as const, text: notice + compiled.text }]
           };
         }
         return jsonTextResult({
           ok: true,
           estimatedTokens: compiled.estimatedTokens,
-          data: compiled.data
+          data: compiled.data,
+          ...(pendingPatches ? { pendingPatches } : {})
         });
       } catch (err) {
         return jsonTextResult(
@@ -385,7 +401,30 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     }
   );
 
-  // 7. propose_graph_patch (ONLY mutation tool — never edits .tgraph.json directly!)
+  // 7. list_pending_patches
+  server.tool(
+    "list_pending_patches",
+    "列出工作区或指定图谱所有待审提案（最新在前），包含理由、触达节点/边、当前冲突评估、跨提案重叠关系与操作清单。修改前若已有待审提案，请先检查是否应融合并通过 supersedes 替代旧案。",
+    {
+      graphId: z.string().min(1).optional().describe("可选：仅列出指定图谱"),
+      includeOps: z.boolean().optional().describe("默认 true；false 时省略 ops 以节省 token")
+    },
+    async ({ graphId, includeOps }) => {
+      const patches = listPendingPatches(workspaceRoot, graphId).map(({ patch, relFile, touched, overlap, evaluation }) => ({
+        id: patch.id, graphId: patch.graphId, title: patch.title, author: patch.author,
+        rationale: patch.rationale, createdAt: patch.createdAt, baseHash: patch.baseHash,
+        supersedes: patch.supersedes ?? [], file: relFile,
+        summary: evaluation?.summary ?? summarizeOps(patch.ops),
+        touchedNodeIds: touched.nodeIds, touchedEdgeKeys: touched.edgeKeys,
+        isStale: evaluation?.isStale ?? false, hasConflicts: evaluation?.hasConflicts ?? false,
+        conflictCount: evaluation?.conflictCount ?? 0, ...overlap,
+        ...(includeOps !== false ? { ops: patch.ops } : {})
+      }));
+      return jsonTextResult({ ok: true, workspaceRoot, count: patches.length, patches });
+    }
+  );
+
+  // 8. propose_graph_patch (ONLY mutation tool — never edits .tgraph.json directly!)
   server.tool(
     "propose_graph_patch",
     "提交思维链图谱变更提案（Patch）。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。服务端会立即执行完整语义校验，合法时写入 .thoughtchain/patches/ 待用户在工作台审查后落盘；不合法时返回带 code/path/hint 的结构化错误供自行修正。节点时间戳（createdAt / updatedAt / statusChangedAt）由系统在应用时自动维护，无需在 ops 中填写。",
@@ -394,6 +433,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
       title: z.string().min(1).describe("本次变更提案的简短标题"),
       rationale: z.string().describe("变更原因与依据说明"),
       author: z.string().optional().describe("提交者标识（如 codex / antigravity）"),
+      supersedes: z.array(z.string().min(1)).optional().describe("显式替代的同图待审提案 ID；成功后旧案归档为 superseded"),
+      allowOverlap: z.boolean().optional().describe("默认 false；仅确需并存供用户分别审查时显式放行重叠"),
       ops: z
         .array(OpSchema)
         .min(1)
@@ -401,7 +442,7 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           "按顺序执行的原子操作列表（add_node / update_node / remove_node / add_edge / remove_edge）"
         )
     },
-    async ({ graphId, title, rationale, author, ops }) => {
+    async ({ graphId, title, rationale, author, ops, supersedes, allowOverlap }) => {
       try {
         const result = await proposePatch({
           workspaceRoot,
@@ -409,6 +450,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           title,
           rationale,
           author: author ?? "mcp-agent",
+          supersedes,
+          allowOverlap,
           ops
         });
         return jsonTextResult({
@@ -418,14 +461,23 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           baseHash: result.patch.baseHash,
           file: result.relFile,
           summary: result.summary,
+          supersededPatchIds: result.supersededPatchIds,
+          pendingCount: result.pendingCount,
+          pendingNotice: result.pendingCount >= 2
+            ? `当前图谱已积压 ${result.pendingCount} 份待审提案，请提醒用户先在工作台审查后再继续叠加`
+            : "提案已提交，请提醒用户前往工作台审查。",
           warnings: result.patch.diagnostics
         });
       } catch (err) {
+        if (err instanceof PendingPatchOverlapError) {
+          return jsonTextResult({ ok: false, code: err.code, message: err.message,
+            overlaps: err.overlaps, hint: err.hint }, true);
+        }
         if (err instanceof ApplyError) {
           return jsonTextResult(
             {
               ok: false,
-              code: "VALIDATION_ERROR",
+              code: err.diagnostics.some((d) => d.code === "INVALID_SUPERSEDES") ? "INVALID_SUPERSEDES" : "VALIDATION_ERROR",
               message: err.message,
               diagnostics: err.diagnostics
             },

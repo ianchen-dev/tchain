@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Command } from "commander";
+import { z } from "zod";
 import {
   ActivityTimeRangeError,
   ApplyError,
@@ -37,6 +38,7 @@ import {
   listPendingPatches,
   loadWorkspaceValidGraphs,
   NotFoundError,
+  PendingPatchOverlapError,
   proposePatch,
   readHistoryIndex,
   readValidatedGraph,
@@ -671,10 +673,12 @@ export function createProgram(): Command {
     .option("-t, --title <title>", "Override patch title")
     .option("-r, --rationale <rationale>", "Override patch rationale")
     .option("-a, --author <author>", "Override patch author")
+    .option("--supersedes <ids>", "Comma-separated pending patch IDs to replace")
+    .option("--allow-overlap", "Explicitly allow overlapping pending proposals")
     .action(
       async (
         graphArg: string,
-        opts: { file: string; title?: string; rationale?: string; author?: string }
+        opts: { file: string; title?: string; rationale?: string; author?: string; supersedes?: string; allowOverlap?: boolean }
       ) => {
         const globalOpts = program.opts<{ dir?: string }>();
         const workspace = resolveWorkspaceRoot(globalOpts.dir);
@@ -690,6 +694,8 @@ export function createProgram(): Command {
         let title = opts.title;
         let rationale = opts.rationale;
         let author = opts.author;
+        let fileSupersedes: unknown;
+        let fileAllowOverlap: unknown;
 
         if (Array.isArray(parsed.data)) {
           ops = parsed.data as Op[];
@@ -709,12 +715,26 @@ export function createProgram(): Command {
           rationale =
             rationale ?? (typeof obj.rationale === "string" ? obj.rationale : undefined);
           author = author ?? (typeof obj.author === "string" ? obj.author : undefined);
+          fileSupersedes = obj.supersedes;
+          fileAllowOverlap = obj.allowOverlap;
         } else {
           printJson({ ok: false, code: "INVALID_PATCH_FILE", error: "Invalid JSON root" });
           process.exitCode = 1;
           return;
         }
 
+        const governance = z.object({
+          supersedes: z.array(z.string().min(1)).optional(),
+          allowOverlap: z.boolean().optional()
+        }).safeParse({
+          supersedes: opts.supersedes !== undefined ? opts.supersedes.split(",").map((id) => id.trim()) : fileSupersedes,
+          allowOverlap: opts.allowOverlap ?? fileAllowOverlap
+        });
+        if (!governance.success) {
+          printJson({ ok: false, code: "INVALID_PATCH_FILE", error: governance.error.message });
+          process.exitCode = 1;
+          return;
+        }
         try {
           const result = await proposePatch({
             workspaceRoot: workspace,
@@ -722,6 +742,7 @@ export function createProgram(): Command {
             title: title ?? path.basename(filePath, path.extname(filePath)),
             rationale: rationale ?? "",
             author: author ?? "cli",
+            ...governance.data,
             ops
           });
           printJson({
@@ -731,13 +752,17 @@ export function createProgram(): Command {
             baseHash: result.patch.baseHash,
             file: result.relFile,
             summary: result.summary,
+            supersededPatchIds: result.supersededPatchIds,
+            pendingCount: result.pendingCount,
             warnings: result.patch.diagnostics
           });
         } catch (err) {
-          if (err instanceof ApplyError) {
+          if (err instanceof PendingPatchOverlapError) {
+            printJson({ ok: false, code: err.code, error: err.message, overlaps: err.overlaps, hint: err.hint });
+          } else if (err instanceof ApplyError) {
             printJson({
               ok: false,
-              code: "VALIDATION_ERROR",
+              code: err.diagnostics.some((d) => d.code === "INVALID_SUPERSEDES") ? "INVALID_SUPERSEDES" : "VALIDATION_ERROR",
               error: err.message,
               diagnostics: err.diagnostics
             });
@@ -773,6 +798,10 @@ export function createProgram(): Command {
           createdAt: r.patch.createdAt,
           file: r.relFile,
           opCount: r.patch.ops.length,
+          touchedNodeIds: r.touched.nodeIds,
+          touchedEdgeKeys: r.touched.edgeKeys,
+          overlappingPatchIds: r.overlap.overlappingPatchIds,
+          overlappingNodeIds: r.overlap.overlappingNodeIds,
           isStale: r.evaluation?.isStale ?? false,
           conflictCount: r.evaluation?.conflictCount ?? 0,
           summary: r.evaluation?.summary

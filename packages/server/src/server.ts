@@ -30,10 +30,12 @@ import {
   listPendingPatches,
   mutateGraph,
   NotFoundError,
+  PendingPatchOverlapError,
   proposePatch,
   readHistoryIndex,
   readHistorySnapshot,
   rejectPatchById,
+  rejectPatchesBatch,
   rollbackGraph,
   StaleBaseError
 } from "./storage.js";
@@ -88,7 +90,9 @@ const ProposePatchBodySchema = z.object({
   title: z.string().min(1),
   rationale: z.string().default(""),
   author: z.string().optional(),
-  ops: z.array(OpSchema).min(1)
+  ops: z.array(OpSchema).min(1),
+  supersedes: z.array(z.string().min(1)).optional(),
+  allowOverlap: z.boolean().optional()
 });
 
 const ApplyPatchBodySchema = z.object({
@@ -606,6 +610,8 @@ export function createWorkbenchApp(params: {
     const patches = listPendingPatches(store.workspaceRoot, graphId).map((rec) => ({
       patch: rec.patch,
       file: rec.relFile,
+      touched: rec.touched,
+      overlap: rec.overlap,
       evaluation: rec.evaluation ?? null
     }));
     return c.json({
@@ -650,6 +656,8 @@ export function createWorkbenchApp(params: {
         title: parsed.data.title,
         rationale: parsed.data.rationale,
         author: parsed.data.author,
+        supersedes: parsed.data.supersedes,
+        allowOverlap: parsed.data.allowOverlap,
         ops: parsed.data.ops
       });
       store.emit({
@@ -660,9 +668,15 @@ export function createWorkbenchApp(params: {
         ok: true,
         patch: result.patch,
         file: result.relFile,
-        summary: result.summary
+        summary: result.summary,
+        supersededPatchIds: result.supersededPatchIds,
+        pendingCount: result.pendingCount
       });
     } catch (err) {
+      if (err instanceof PendingPatchOverlapError) {
+        return c.json({ ok: false, code: err.code, message: err.message,
+          overlaps: err.overlaps, hint: err.hint }, 409);
+      }
       if (err instanceof NotFoundError) {
         return c.json({ ok: false, code: "GRAPH_NOT_FOUND", message: err.message }, 404);
       }
@@ -670,7 +684,7 @@ export function createWorkbenchApp(params: {
         return c.json(
           {
             ok: false,
-            code: "VALIDATION_ERROR",
+            code: err.diagnostics.some((d) => d.code === "INVALID_SUPERSEDES") ? "INVALID_SUPERSEDES" : "VALIDATION_ERROR",
             message: err.message,
             diagnostics: err.diagnostics
           },
@@ -682,6 +696,21 @@ export function createWorkbenchApp(params: {
         500
       );
     }
+  });
+
+  app.post("/api/graphs/:id/patches/reject-batch", async (c) => {
+    const graphId = c.req.param("id");
+    let raw: unknown;
+    try { raw = await c.req.json(); } catch {
+      return c.json({ ok: false, code: "INVALID_JSON", message: "Invalid JSON body" }, 400);
+    }
+    const parsed = z.object({ patchIds: z.array(z.string().min(1)).min(1) }).safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ ok: false, code: "INVALID_REQUEST", message: "patchIds 必须为非空字符串数组" }, 400);
+    }
+    const result = await rejectPatchesBatch(store.workspaceRoot, graphId, parsed.data.patchIds);
+    store.emit({ type: "patches:updated", payload: { graphId, at: new Date().toISOString() } });
+    return c.json({ ok: true, graphId, ...result });
   });
 
   app.post("/api/graphs/:id/patches/:patchId/apply", async (c) => {
