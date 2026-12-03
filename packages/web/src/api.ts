@@ -1,7 +1,9 @@
 import type {
   CompiledActivityData,
+  CompiledDecouplingBriefData,
   CompiledPlanningBriefData,
   CompiledWorkspaceActivityData,
+  CompiledWorkspaceDecouplingBriefData,
   Diagnostic,
   Graph,
   HistoryEntry,
@@ -178,6 +180,22 @@ export interface PlanningBriefApiResponse {
   estimatedTokens: number;
   data: CompiledPlanningBriefData;
   planDoc: PlanDocStatus;
+}
+
+export interface DecouplingBriefApiResponse {
+  ok: true;
+  format: "md" | "json";
+  text: string;
+  estimatedTokens: number;
+  data: CompiledDecouplingBriefData;
+}
+
+export interface WorkspaceDecouplingBriefApiResponse {
+  ok: true;
+  format: "md" | "json";
+  text: string;
+  estimatedTokens: number;
+  data: CompiledWorkspaceDecouplingBriefData;
 }
 
 export class ApiRequestError extends Error {
@@ -461,4 +479,44 @@ export async function fetchGraphPlanBrief(
     { credentials: "same-origin" }
   );
   return await parseJsonOrThrow<PlanningBriefApiResponse>(res);
+}
+
+export interface DecouplingBriefQueryParams {
+  nodeId?: string;
+  format?: "md" | "json";
+  maxTokens?: number;
+  topEdges?: number;
+  includeGuide?: boolean;
+}
+
+export async function fetchGraphDecouplingBrief(
+  graphId: string,
+  params?: DecouplingBriefQueryParams
+): Promise<DecouplingBriefApiResponse> {
+  const sp = new URLSearchParams();
+  if (params?.nodeId) sp.set("nodeId", params.nodeId);
+  if (params?.format) sp.set("format", params.format);
+  if (params?.maxTokens !== undefined) sp.set("maxTokens", String(params.maxTokens));
+  if (params?.topEdges !== undefined) sp.set("topEdges", String(params.topEdges));
+  if (params?.includeGuide !== undefined) sp.set("includeGuide", String(params.includeGuide));
+  const qs = sp.toString();
+  const res = await fetch(
+    `/api/graphs/${encodeURIComponent(graphId)}/decoupling-brief${qs ? `?${qs}` : ""}`,
+    { credentials: "same-origin" }
+  );
+  return await parseJsonOrThrow<DecouplingBriefApiResponse>(res);
+}
+
+export async function fetchWorkspaceDecouplingBrief(
+  params?: Omit<DecouplingBriefQueryParams, "nodeId" | "topEdges">
+): Promise<WorkspaceDecouplingBriefApiResponse> {
+  const sp = new URLSearchParams();
+  if (params?.format) sp.set("format", params.format);
+  if (params?.maxTokens !== undefined) sp.set("maxTokens", String(params.maxTokens));
+  if (params?.includeGuide !== undefined) sp.set("includeGuide", String(params.includeGuide));
+  const qs = sp.toString();
+  const res = await fetch(`/api/decoupling-brief${qs ? `?${qs}` : ""}`, {
+    credentials: "same-origin"
+  });
+  return await parseJsonOrThrow<WorkspaceDecouplingBriefApiResponse>(res);
 }

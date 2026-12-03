@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type {
   CompiledActivityData,
+  CompiledDecouplingBriefData,
   CompiledPlanningBriefData,
-  CompiledWorkspaceActivityData
+  CompiledWorkspaceActivityData,
+  CompiledWorkspaceDecouplingBriefData
 } from "@tchain/core";
 import {
   ACTIVITY_RANGE_OPTIONS,
   formatActivityCopyToast,
+  formatDecouplingBriefCopyToast,
   formatPlanBriefCopyToast,
   shouldShowActivityEntry,
   shouldShowScopeSelector
@@ -152,5 +155,123 @@ describe("Web TopBar activity report helpers", () => {
       planDoc: { exists: true, path: ".thoughtchain/plans/g1.md", attachedNodeIds: ["Q"] }
     });
     expect(subMsg).toBe("已复制子树 Q_CRAWL 排期素材（进行中 1 / 前沿 3 / 阻塞 1 / 待办 6）");
+  });
+
+  it("formats toast summary for decoupling brief single-graph, subtree, and workspace responses", () => {
+    const decouplingData: CompiledDecouplingBriefData = {
+      graphId: "g1",
+      graphTitle: "示例图谱",
+      scope: { nodeId: "Q_CRAWL", title: "爬虫模块" },
+      summary: {
+        totalLeaves: 12,
+        done: 2,
+        active: 1,
+        blocked: 0,
+        todo: 9,
+        parked: 0,
+        discarded: 0,
+        unfinishedCount: 10,
+        readyCount: 1,
+        followingActiveCount: 2,
+        currentLaunchableWidth: 2,
+        maxCriticalPathLength: 8,
+        maxCriticalPathDepth: 7,
+        serialRatio: 0.8,
+        avgParallelWidth: 1.25,
+        peakLayerWidth: 2,
+        coarseContainerEdgeCount: 1,
+        congestionLevel: "high"
+      },
+      goals: [],
+      completedDecisions: [],
+      avoidConstraints: [],
+      parkedRoutes: [],
+      externalBlockers: [],
+      criticalSpines: [],
+      bottleneckEdges: [
+        {
+          source: "Q_CRAWL_4",
+          sourceTitle: "冒烟",
+          sourceType: "task",
+          sourceIsContainer: false,
+          target: "Q_CRAWL_5",
+          targetTitle: "传输层",
+          targetType: "task",
+          targetIsContainer: false,
+          kind: "flow",
+          isCoarseContainerEdge: false,
+          onCriticalSpine: true,
+          expandedLeafEdgeCount: 1,
+          criticalPathReduction: 3,
+          targetLevelDrop: 3,
+          newlyReadyNodeIds: ["Q_CRAWL_5"],
+          shiftedDownstreamCount: 5,
+          sourceRiskHint: "implementation_link"
+        }
+      ],
+      coarseContainerEdges: [],
+      chokepointNodes: [],
+      parallelLanes: [],
+      unfinishedTasks: [],
+      edges: [],
+      truncatedSections: []
+    };
+
+    expect(
+      formatDecouplingBriefCopyToast("graph", {
+        ok: true,
+        format: "md",
+        text: "",
+        estimatedTokens: 300,
+        data: decouplingData
+      })
+    ).toBe("已复制解耦素材（拥堵度 高 ｜ 关键链 8 项 ｜ 瓶颈边 1 条）");
+
+    expect(
+      formatDecouplingBriefCopyToast("subtree", {
+        ok: true,
+        format: "md",
+        text: "",
+        estimatedTokens: 200,
+        data: decouplingData
+      })
+    ).toBe("已复制子树 Q_CRAWL 解耦素材（拥堵度 高 ｜ 关键链 8 项 ｜ 瓶颈边 1 条）");
+
+    const wsData: CompiledWorkspaceDecouplingBriefData = {
+      graphCount: 2,
+      graphs: [
+        {
+          graphId: "g1",
+          graphTitle: "G1",
+          unfinishedCount: 10,
+          currentLaunchableWidth: 1,
+          maxCriticalPathLength: 8,
+          serialRatio: 0.8,
+          coarseContainerEdgeCount: 0,
+          congestionLevel: "high"
+        },
+        {
+          graphId: "g2",
+          graphTitle: "G2",
+          unfinishedCount: 5,
+          currentLaunchableWidth: 2,
+          maxCriticalPathLength: 3,
+          serialRatio: 0.6,
+          coarseContainerEdgeCount: 0,
+          congestionLevel: "medium"
+        }
+      ],
+      skippedGraphs: []
+    };
+
+    expect(
+      formatDecouplingBriefCopyToast("all", {
+        ok: true,
+        format: "md",
+        text: "",
+        estimatedTokens: 180,
+        data: wsData
+      })
+    ).toBe("已复制全工作区解耦扫描素材（2 张图 ｜ 高拥堵 1 / 中拥堵 1）");
   });
 });

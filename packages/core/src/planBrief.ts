@@ -1,7 +1,8 @@
 import { normalizeAttachmentPath, normalizeIsoTimestamp } from "./canonicalize.js";
 import { estimateTokens, type ContextNodeSummary } from "./context.js";
-import { deriveGraph, isNonTerminalStatus } from "./derive.js";
+import { type DerivedGraph } from "./derive.js";
 import type { EdgeKind, Graph, LinkedGraph, Metric, Node, Status } from "./schema.js";
+import { buildUnfinishedDag, type TaskReadiness } from "./unfinishedDag.js";
 
 const DAY_MS = 86_400_000;
 
@@ -33,12 +34,14 @@ export interface CompilePlanningBriefOptions {
   planDoc?: PlanDocMeta;
 }
 
-export type PlanningReadiness =
-  | "active"
-  | "blocked"
-  | "ready"
-  | "following_active"
-  | "waiting";
+export type PlanningReadiness = TaskReadiness;
+
+export interface PlanningDecouplingHint {
+  congestionLevel: "medium" | "high";
+  maxCriticalPathLength: number;
+  serialRatio: number;
+  message: string;
+}
 
 export interface PlanningTaskItem {
   id: string;
@@ -101,6 +104,7 @@ export interface CompiledPlanningBriefData {
   externalBlockers: ContextNodeSummary[];
   unfinishedTasks: PlanningTaskItem[];
   edges: PlanningEdgeItem[];
+  decouplingHint?: PlanningDecouplingHint;
   truncatedSections: string[];
 }
 
@@ -159,7 +163,7 @@ export function renderPlanningPlaybookGuide(params: {
 
 function summarizeNode(
   node: Node,
-  derived: ReturnType<typeof deriveGraph>
+  derived: DerivedGraph
 ): ContextNodeSummary {
   const status = derived.resolvedStatus.get(node.id) ?? node.status ?? "todo";
   const effectiveStatus = derived.effectiveStatus.get(node.id) ?? status;
@@ -275,6 +279,9 @@ function renderMarkdown(
     lines.push(
       `- 执行剧本路径：\`${data.planDocPath}\`（已挂载于节点 ${data.attachedPlanNodeIds.join("、")}）`
     );
+  }
+  if (data.decouplingHint) {
+    lines.push(`- 💡 结构提示：${data.decouplingHint.message}`);
   }
   lines.push("");
 
@@ -452,219 +459,29 @@ export function compilePlanningBrief(
   const tzOffsetMinutes =
     options?.tzOffsetMinutes ?? -new Date(nowMs).getTimezoneOffset();
 
-  const derived = deriveGraph(graph);
-
-  // 1. Validate optional scopeNodeId
-  let scope: { nodeId: string; title: string } | undefined;
-  const scopedNodeIds = new Set<string>();
-  if (options?.scopeNodeId) {
-    const scopeNode = derived.nodeMap.get(options.scopeNodeId);
-    if (!scopeNode) {
-      throw new PlanningBriefError(
-        "NODE_NOT_FOUND",
-        `目标节点不存在：${options.scopeNodeId}`,
-        "请传入当前图谱中存在的节点 ID，或省略 nodeId 以编译全图排期素材"
-      );
-    }
-    scope = { nodeId: scopeNode.id, title: scopeNode.title };
-    scopedNodeIds.add(scopeNode.id);
-    for (const desc of derived.descendantsMap.get(scopeNode.id) ?? []) {
-      scopedNodeIds.add(desc);
-    }
-  } else {
-    for (const node of graph.nodes) {
-      scopedNodeIds.add(node.id);
-    }
+  const built = buildUnfinishedDag(graph, { scopeNodeId: options?.scopeNodeId });
+  if ("error" in built) {
+    throw new PlanningBriefError(
+      "NODE_NOT_FOUND",
+      `目标节点不存在：${built.nodeId}`,
+      "请传入当前图谱中存在的节点 ID，或省略 nodeId 以编译全图排期素材"
+    );
   }
 
-  // 2. Collect scoped leaf counts and unfinished leaves U
-  const counts = {
-    totalLeaves: 0,
-    done: 0,
-    active: 0,
-    blocked: 0,
-    todo: 0,
-    parked: 0,
-    discarded: 0,
-    ready: 0,
-    followingActive: 0
-  };
-
-  const unfinishedLeaves: Node[] = [];
-  const unfinishedSet = new Set<string>();
-  const globalUnfinishedLeaves = new Set<string>();
-
-  for (const node of graph.nodes) {
-    if (derived.isContainer.has(node.id)) continue;
-    const eff = derived.effectiveStatus.get(node.id) ?? "todo";
-    if (isNonTerminalStatus(eff)) {
-      globalUnfinishedLeaves.add(node.id);
-    }
-    if (!scopedNodeIds.has(node.id)) continue;
-    counts.totalLeaves += 1;
-    counts[eff] += 1;
-    if (isNonTerminalStatus(eff)) {
-      unfinishedLeaves.push(node);
-      unfinishedSet.add(node.id);
-    }
-  }
-
-  // Helper: unfinished leaf descendants of a container (globally)
-  const containerUnfinishedLeaves = (containerId: string): string[] => {
-    const out: string[] = [];
-    for (const descId of derived.descendantsMap.get(containerId) ?? []) {
-      if (globalUnfinishedLeaves.has(descId)) {
-        out.push(descId);
-      }
-    }
-    return out;
-  };
-
-  // 3. Build induced DAG over U and determine readiness + external blockers
-  const inducedPreds = new Map<string, Set<string>>();
-  const inducedSuccs = new Map<string, Set<string>>();
-  for (const leaf of unfinishedLeaves) {
-    inducedPreds.set(leaf.id, new Set<string>());
-    inducedSuccs.set(leaf.id, new Set<string>());
-  }
-
-  const readinessMap = new Map<string, PlanningReadiness>();
-  const skippedPredsMap = new Map<string, string[]>();
-  const externalBlockerIds = new Set<string>();
-
-  for (const leaf of unfinishedLeaves) {
-    const eff = derived.effectiveStatus.get(leaf.id) ?? "todo";
-    const rawPredSet = new Set<string>();
-    const chain = [leaf.id, ...(derived.ancestorsMap.get(leaf.id) ?? [])];
-    for (const targetId of chain) {
-      for (const edge of derived.dagIncoming.get(targetId) ?? []) {
-        if (edge.source !== leaf.id && !chain.includes(edge.source)) {
-          rawPredSet.add(edge.source);
-        }
-      }
-    }
-
-    const skippedPreds: string[] = [];
-    let hasUnsatisfiedNonActivePred = false;
-    let hasActiveLeafPred = false;
-
-    for (const predId of rawPredSet) {
-      const predEff = derived.effectiveStatus.get(predId) ?? "todo";
-      if (predEff === "parked" || predEff === "discarded") {
-        skippedPreds.push(predId);
-        continue;
-      }
-
-      if (!derived.isContainer.has(predId)) {
-        if (predEff === "done") {
-          continue;
-        }
-        if (predEff === "active") {
-          hasActiveLeafPred = true;
-        } else {
-          hasUnsatisfiedNonActivePred = true;
-        }
-        if (unfinishedSet.has(predId)) {
-          inducedPreds.get(leaf.id)!.add(predId);
-          inducedSuccs.get(predId)!.add(leaf.id);
-        } else {
-          externalBlockerIds.add(predId);
-        }
-      } else {
-        const subUnfinished = containerUnfinishedLeaves(predId);
-        if (subUnfinished.length === 0) {
-          // Container has no remaining unfinished leaves -> satisfied
-          continue;
-        }
-        hasUnsatisfiedNonActivePred = true;
-        let hasExternalInContainer = false;
-        for (const subLeafId of subUnfinished) {
-          if (unfinishedSet.has(subLeafId)) {
-            inducedPreds.get(leaf.id)!.add(subLeafId);
-            inducedSuccs.get(subLeafId)!.add(leaf.id);
-          } else {
-            hasExternalInContainer = true;
-          }
-        }
-        if (hasExternalInContainer) {
-          externalBlockerIds.add(predId);
-        }
-      }
-    }
-
-    if (skippedPreds.length > 0) {
-      skippedPredsMap.set(leaf.id, skippedPreds);
-    }
-
-    if (eff === "active") {
-      readinessMap.set(leaf.id, "active");
-    } else if (eff === "blocked") {
-      readinessMap.set(leaf.id, "blocked");
-    } else if (!hasUnsatisfiedNonActivePred && !hasActiveLeafPred) {
-      readinessMap.set(leaf.id, "ready");
-      counts.ready += 1;
-    } else if (!hasUnsatisfiedNonActivePred && hasActiveLeafPred) {
-      readinessMap.set(leaf.id, "following_active");
-      counts.followingActive += 1;
-    } else {
-      readinessMap.set(leaf.id, "waiting");
-    }
-  }
-
-  // 4. Compute deterministic graph-theoretic metrics with cycle guards
-  const topoMemo = new Map<string, number>();
-  const getTopoLevel = (id: string, visiting: Set<string>): number => {
-    const cached = topoMemo.get(id);
-    if (cached !== undefined) return cached;
-    if (visiting.has(id)) return 0;
-    visiting.add(id);
-    let maxPred = -1;
-    for (const pred of inducedPreds.get(id) ?? []) {
-      const lv = getTopoLevel(pred, visiting);
-      if (lv > maxPred) maxPred = lv;
-    }
-    visiting.delete(id);
-    const level = maxPred + 1;
-    topoMemo.set(id, level);
-    return level;
-  };
-
-  const depthMemo = new Map<string, number>();
-  const getCriticalDepth = (id: string, visiting: Set<string>): number => {
-    const cached = depthMemo.get(id);
-    if (cached !== undefined) return cached;
-    if (visiting.has(id)) return 0;
-    visiting.add(id);
-    let maxSucc = -1;
-    for (const succ of inducedSuccs.get(id) ?? []) {
-      const d = getCriticalDepth(succ, visiting);
-      if (d > maxSucc) maxSucc = d;
-    }
-    visiting.delete(id);
-    const depth = maxSucc + 1;
-    depthMemo.set(id, depth);
-    return depth;
-  };
-
-  const getTransitiveUnblock = (startId: string): { count: number; keyNodes: string[] } => {
-    const visited = new Set<string>();
-    const queue = [...(inducedSuccs.get(startId) ?? [])];
-    for (const s of queue) visited.add(s);
-    let head = 0;
-    while (head < queue.length) {
-      const cur = queue[head++]!;
-      for (const nxt of inducedSuccs.get(cur) ?? []) {
-        if (!visited.has(nxt)) {
-          visited.add(nxt);
-          queue.push(nxt);
-        }
-      }
-    }
-    const keyNodes = graph.nodes
-      .filter((n) => visited.has(n.id) && (n.type === "milestone" || n.type === "decision"))
-      .map((n) => n.id);
-    return { count: visited.size, keyNodes };
-  };
+  const {
+    derived,
+    scope,
+    counts,
+    unfinishedLeaves,
+    inducedSuccs,
+    readinessMap,
+    skippedPredsMap,
+    externalBlockerIds,
+    topoLevelMap,
+    criticalDepthMap,
+    transitiveUnblockMap,
+    relevantRawEdges: edges
+  } = built;
 
   // 5. Build PlanningTaskItem list in model order
   const unfinishedTasks: PlanningTaskItem[] = unfinishedLeaves.map((node) => {
@@ -675,10 +492,10 @@ export function compilePlanningBrief(
     });
     const status = derived.resolvedStatus.get(node.id) ?? node.status ?? "todo";
     const effectiveStatus = derived.effectiveStatus.get(node.id) ?? status;
-    const topoLevel = getTopoLevel(node.id, new Set<string>());
-    const criticalPathDepth = getCriticalDepth(node.id, new Set<string>());
+    const topoLevel = topoLevelMap.get(node.id) ?? 0;
+    const criticalPathDepth = criticalDepthMap.get(node.id) ?? 0;
     const directUnblockCount = inducedSuccs.get(node.id)?.size ?? 0;
-    const transitive = getTransitiveUnblock(node.id);
+    const transitive = transitiveUnblockMap.get(node.id) ?? { count: 0, keyNodes: [] };
     const lastTouchAt = getLastTouchIso(node);
     const daysSinceLastTouch =
       lastTouchAt !== undefined
@@ -769,23 +586,36 @@ export function compilePlanningBrief(
     .filter((n) => externalBlockerIds.has(n.id))
     .map((n) => summarizeNode(n, derived));
 
-  // 8. Collect raw edges touching any unfinished node or container with unfinished descendants
-  const relevantNodeOrContainer = new Set<string>(unfinishedSet);
-  for (const leaf of unfinishedLeaves) {
-    for (const anc of derived.ancestorsMap.get(leaf.id) ?? []) {
-      relevantNodeOrContainer.add(anc);
+  // 8. Lightweight decoupling structure hint (non-intrusive cross-tool nudge)
+  let decouplingHint: PlanningDecouplingHint | undefined;
+  if (unfinishedTasks.length >= 6) {
+    let maxTopo = 0;
+    let maxNonDecisionUnblock = 0;
+    for (const task of unfinishedTasks) {
+      if (task.topoLevel > maxTopo) maxTopo = task.topoLevel;
+      if (task.type !== "decision" && task.type !== "goal") {
+        if (task.transitiveUnblockCount > maxNonDecisionUnblock) {
+          maxNonDecisionUnblock = task.transitiveUnblockCount;
+        }
+      }
+    }
+    const maxCriticalPathLength = maxTopo + 1;
+    const serialRatio =
+      Math.round((maxCriticalPathLength / unfinishedTasks.length) * 100) / 100;
+    if (
+      maxCriticalPathLength >= 5 &&
+      (serialRatio >= 0.45 || maxNonDecisionUnblock >= 4)
+    ) {
+      const congestionLevel: "medium" | "high" =
+        serialRatio >= 0.45 || maxNonDecisionUnblock >= 6 ? "high" : "medium";
+      decouplingHint = {
+        congestionLevel,
+        maxCriticalPathLength,
+        serialRatio,
+        message: `当前范围存在较长串行链路（关键链长 ${maxCriticalPathLength} 项，串行占比 ${Math.round(serialRatio * 100)}%）。如需排查伪串行依赖、拆出多人或多 Agent 并行支流，建议先调用 \`get_decoupling_brief\` 审查解耦机会后再更新排期。`
+      };
     }
   }
-  const edges: PlanningEdgeItem[] = graph.edges
-    .filter(
-      (e) =>
-        relevantNodeOrContainer.has(e.source) && relevantNodeOrContainer.has(e.target)
-    )
-    .map((e) => ({
-      source: e.source,
-      target: e.target,
-      kind: e.kind ?? "flow"
-    }));
 
   // 9. Plan path & recommended attachment anchor
   const planDocPath = options?.planDoc?.path ?? getCanonicalPlanPath(graph.id);
@@ -813,6 +643,7 @@ export function compilePlanningBrief(
     externalBlockers,
     unfinishedTasks,
     edges,
+    ...(decouplingHint ? { decouplingHint } : {}),
     truncatedSections: []
   };
 

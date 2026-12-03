@@ -2522,7 +2522,7 @@ body,
 
 .tc-activity-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 3px;
   border-radius: 8px;
@@ -2579,7 +2579,7 @@ body,
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  width: 268px;
+  width: 304px;
   padding: 12px;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);

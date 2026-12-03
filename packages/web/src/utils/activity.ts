@@ -1,14 +1,17 @@
 import type { ViewMode } from "@tchain/core";
 import type {
   ActivityApiResponse,
+  DecouplingBriefApiResponse,
   PlanningBriefApiResponse,
-  WorkspaceActivityApiResponse
+  WorkspaceActivityApiResponse,
+  WorkspaceDecouplingBriefApiResponse
 } from "../api.js";
 
 export type ActivityRangePreset = "7d" | "this-week" | "last-week";
 export type ActivityScope = "current" | "all";
-export type AiMaterialTab = "weekly" | "plan";
+export type AiMaterialTab = "weekly" | "plan" | "decouple";
 export type PlanBriefScope = "graph" | "subtree";
+export type DecouplingBriefScope = "graph" | "subtree" | "all";
 
 export const ACTIVITY_RANGE_OPTIONS: Array<{
   id: ActivityRangePreset;
@@ -61,4 +64,25 @@ export function formatPlanBriefCopyToast(
     scope === "subtree" && res.data.scope ? `子树 ${res.data.scope.nodeId} ` : "";
   const nextCount = ready + followingActive;
   return `已复制${scopeLabel}排期素材（进行中 ${active} / 前沿 ${nextCount} / 阻塞 ${blocked} / 待办 ${todo}）`;
+}
+
+function congestionText(level: "low" | "medium" | "high"): string {
+  return level === "high" ? "高" : level === "medium" ? "中" : "低";
+}
+
+export function formatDecouplingBriefCopyToast(
+  scope: DecouplingBriefScope,
+  res: DecouplingBriefApiResponse | WorkspaceDecouplingBriefApiResponse
+): string {
+  if ("graphs" in res.data) {
+    const highCount = res.data.graphs.filter((g) => g.congestionLevel === "high").length;
+    const medCount = res.data.graphs.filter((g) => g.congestionLevel === "medium").length;
+    return `已复制全工作区解耦扫描素材（${res.data.graphCount} 张图 ｜ 高拥堵 ${highCount} / 中拥堵 ${medCount}）`;
+  }
+
+  const scopeLabel =
+    scope === "subtree" && res.data.scope ? `子树 ${res.data.scope.nodeId} ` : "";
+  const { congestionLevel, maxCriticalPathLength } = res.data.summary;
+  const edgeCount = res.data.bottleneckEdges.length;
+  return `已复制${scopeLabel}解耦素材（拥堵度 ${congestionText(congestionLevel)} ｜ 关键链 ${maxCriticalPathLength} 项 ｜ 瓶颈边 ${edgeCount} 条）`;
 }

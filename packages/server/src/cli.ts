@@ -8,9 +8,12 @@ import {
   ApplyError,
   compileActivity,
   compileContext,
+  compileDecouplingBrief,
   compilePlanningBrief,
   compileWorkspaceActivity,
+  compileWorkspaceDecouplingBrief,
   computeFocus,
+  DecouplingBriefError,
   evaluatePatchAgainstGraph,
   hashGraph,
   parseActivityWindow,
@@ -570,6 +573,166 @@ export function createProgram(): Command {
             code: err instanceof PlanningBriefError ? err.code : "PLAN_BRIEF_ERROR",
             error: err instanceof Error ? err.message : String(err),
             ...(err instanceof PlanningBriefError ? { hint: err.hint } : {})
+          });
+          process.exitCode = 1;
+        }
+      }
+    );
+
+  program
+    .command("decouple-brief [graph]")
+    .description(
+      "Compile deterministic task & architecture decoupling diagnostic brief (Markdown or JSON)"
+    )
+    .option("-n, --node <id>", "Optional scope container node id (single-graph mode only)")
+    .option("-f, --format <format>", "Output format: md or json", "md")
+    .option("--max-tokens <n>", "Maximum estimated tokens")
+    .option("--top-edges <n>", "Maximum bottleneck edge candidates (1..30)", "8")
+    .option("--no-guide", "Omit section ⑦ decoupling review & two-stage proposal guide")
+    .action(
+      (
+        graphArg: string | undefined,
+        opts: {
+          node?: string;
+          format?: string;
+          maxTokens?: string;
+          topEdges?: string;
+          guide: boolean;
+        }
+      ) => {
+        const globalOpts = program.opts<{ dir?: string }>();
+        const workspace = resolveWorkspaceRoot(globalOpts.dir);
+
+        if (opts.format !== undefined && opts.format !== "md" && opts.format !== "json") {
+          printJson({
+            ok: false,
+            code: "INVALID_FORMAT",
+            error: `Invalid --format value: ${opts.format}`
+          });
+          process.exitCode = 1;
+          return;
+        }
+        const format = opts.format === "json" ? "json" : "md";
+
+        let maxTokens: number | undefined;
+        if (opts.maxTokens !== undefined) {
+          const parsedMax = Number.parseInt(opts.maxTokens, 10);
+          if (
+            !Number.isFinite(parsedMax) ||
+            parsedMax <= 0 ||
+            String(parsedMax) !== opts.maxTokens.trim()
+          ) {
+            printJson({
+              ok: false,
+              code: "INVALID_MAX_TOKENS",
+              error: `Invalid --max-tokens value: ${opts.maxTokens}`
+            });
+            process.exitCode = 1;
+            return;
+          }
+          maxTokens = parsedMax;
+        }
+
+        let topEdges: number | undefined;
+        if (opts.topEdges !== undefined) {
+          const parsedTop = Number.parseInt(opts.topEdges, 10);
+          if (
+            !Number.isFinite(parsedTop) ||
+            parsedTop < 1 ||
+            parsedTop > 30 ||
+            String(parsedTop) !== opts.topEdges.trim()
+          ) {
+            printJson({
+              ok: false,
+              code: "INVALID_TOP_EDGES",
+              error: `Invalid --top-edges value: ${opts.topEdges} (expected integer 1..30)`
+            });
+            process.exitCode = 1;
+            return;
+          }
+          topEdges = parsedTop;
+        }
+
+        if (!graphArg) {
+          try {
+            const { graphs, skipped } = loadWorkspaceValidGraphs(workspace);
+            const pendingPatches = listPendingPatches(workspace);
+            const pendingPatchCounts: Record<string, number> = {};
+            for (const rec of pendingPatches) {
+              pendingPatchCounts[rec.patch.graphId] =
+                (pendingPatchCounts[rec.patch.graphId] ?? 0) + 1;
+            }
+            const result = compileWorkspaceDecouplingBrief(graphs, {
+              format,
+              maxTokens,
+              includeGuide: opts.guide,
+              pendingPatchCounts,
+              skippedGraphs: skipped
+            });
+            process.stdout.write(result.text);
+          } catch (err) {
+            printJson({
+              ok: false,
+              code: "DECOUPLING_BRIEF_ERROR",
+              error: err instanceof Error ? err.message : String(err)
+            });
+            process.exitCode = 1;
+          }
+          return;
+        }
+
+        const files = resolveGraphFiles(workspace, graphArg);
+        if (files.length === 0) {
+          printJson({
+            ok: false,
+            code: "GRAPH_NOT_FOUND",
+            error: `Graph not found: ${graphArg}`
+          });
+          process.exitCode = 1;
+          return;
+        }
+
+        const parsed = readJsonFile(files[0]!);
+        if (!parsed.ok) {
+          printJson({ ok: false, code: "JSON_PARSE_ERROR", error: parsed.error });
+          process.exitCode = 1;
+          return;
+        }
+
+        const fileExists = makeFileExistsChecker(workspace);
+        const validation = validateGraph(parsed.data, {
+          fileExists,
+          resolveLinkedGraph: makeLinkedGraphResolver(workspace)
+        });
+        if (!validation.ok) {
+          printJson({
+            ok: false,
+            code: "VALIDATION_ERROR",
+            error: "Graph failed validation; fix errors before compiling decoupling brief",
+            errors: validation.errors
+          });
+          process.exitCode = 1;
+          return;
+        }
+
+        try {
+          const graph = parsed.data as Graph;
+          const planDoc = inspectPlanDoc(workspace, graph.id);
+          const result = compileDecouplingBrief(graph, {
+            scopeNodeId: opts.node,
+            format,
+            maxTokens,
+            topEdges,
+            includeGuide: opts.guide,
+            planDoc
+          });
+          process.stdout.write(result.text);
+        } catch (err) {
+          printJson({
+            ok: false,
+            code: err instanceof DecouplingBriefError ? err.code : "DECOUPLING_BRIEF_ERROR",
+            error: err instanceof Error ? err.message : String(err),
+            ...(err instanceof DecouplingBriefError ? { hint: err.hint } : {})
           });
           process.exitCode = 1;
         }

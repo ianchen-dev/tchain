@@ -7,8 +7,11 @@ import {
   ApplyError,
   compileActivity,
   compileContext,
+  compileDecouplingBrief,
   compilePlanningBrief,
   compileWorkspaceActivity,
+  compileWorkspaceDecouplingBrief,
+  DecouplingBriefError,
   findPlanAttachmentNodeIds,
   getGraphOverview,
   OpSchema,
@@ -42,17 +45,18 @@ function jsonTextResult(payload: unknown, isError = false) {
 
 const TCHAIN_MCP_INSTRUCTIONS = [
   "tchain 是本地优先的思维链决策工作台。常用工作流路由：",
-  "1. 询问任务优先级、执行顺序、先做什么或制定推进计划 → 先调用 get_planning_brief 获取确定性拓扑素材与标准落盘规约（剧本写入 .thoughtchain/plans/<graphId>.md，随 Git 同步，首次通过 propose_graph_patch 挂到根节点 attachments，后续重排直接覆写 .md）。",
-  "2. 调研或推进单个具体节点 → 调用 get_node_context 获取 6 段裁剪上下文。",
-  "3. 整理周报、近期进展或卡点复盘 → 调用 get_graph_activity。",
-  "4. 修改图谱结构、状态、结论或附件 → 必须调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
-  "5. 目标图谱已有待审 Patch 时，提交前先调用 list_pending_patches 检查重叠；迭代取代未审旧案时用 supersedes 原子替代。仅确需分别审查重叠提案时传 allowOverlap: true。每次提交成功后，在回复末尾简短提醒用户前往工作台审查。"
+  "1. 询问任务优先级、执行顺序、先做什么或制定推进计划 → 先调用 get_planning_brief 获取确定性拓扑素材与标准落盘规约（不改图，剧本写入 .thoughtchain/plans/<graphId>.md，随 Git 同步，首次通过 propose_graph_patch 挂到根节点 attachments，后续重排直接覆写 .md）。",
+  "2. 询问工作区或图谱还有什么任务可以解耦、如何打破串行瓶颈、拆出多人或多 Agent 并行分支 → 先调用 get_decoupling_brief（省略 graphId 时扫描全工作区拥堵度）。严格执行两阶段人机协作：第一阶段先输出结构化《任务与架构解耦提案》（含边级两问测试、三要素与保留卡点）供用户审阅，严禁未经确认直接调用 propose_graph_patch；用户同意后再提交 Patch。",
+  "3. 调研或推进单个具体节点 → 调用 get_node_context 获取 6 段裁剪上下文。",
+  "4. 整理周报、近期进展或卡点复盘 → 调用 get_graph_activity。",
+  "5. 修改图谱结构、状态、结论或附件 → 必须调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
+  "6. 目标图谱已有待审 Patch 时，提交前先调用 list_pending_patches 检查重叠；迭代取代未审旧案时用 supersedes 原子替代。仅确需分别审查重叠提案时传 allowOverlap: true。每次提交成功后，在回复末尾简短提醒用户前往工作台审查。"
 ].join("\n");
 
 /**
- * Creates the ThoughtChain MCP Server with 8 tools:
- * 7 read-only discovery/compiler tools + 1 patch-only proposal tool,
- * plus native MCP instructions and `plan_execution` prompt.
+ * Creates the ThoughtChain MCP Server with 9 tools:
+ * 8 read-only discovery/compiler tools + 1 patch-only proposal tool,
+ * plus native MCP instructions and `plan_execution` / `decouple_tasks` prompts.
  * Deliberately exposes NO direct graph write tool.
  */
 export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
@@ -401,7 +405,133 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     }
   );
 
-  // 7. list_pending_patches
+  // 7. get_decoupling_brief
+  server.tool(
+    "get_decoupling_brief",
+    "任务与架构解耦诊断编译器（只读）。当用户询问工作区或某图谱还有哪些任务可以解耦、如何打破串行瓶颈、拆出多人或多 Agent 并行分支、或审查过度耦合的依赖边时，必须优先调用本工具。省略 graphId 时扫描全工作区各图谱的串行拥堵度；指定 graphId 时确定性输出关键路径骨架、反事实瓶颈边增益、容器级大坝边、单点门神与独立支流画像，默认附带《解耦自审与两阶段提案规约》（先输出方案供人工审阅，确认后再调用 propose_graph_patch）。",
+    {
+      graphId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("可选：目标图谱 ID；省略时扫描全工作区各有效图谱的串行拥堵度"),
+      nodeId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("可选：限定某容器子树范围（仅指定 graphId 时生效）"),
+      format: z
+        .enum(["md", "json"])
+        .optional()
+        .describe("输出格式：md（默认，省 token）或 json"),
+      maxTokens: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe("最大估算 token 数；超出时按低优先级依次裁剪"),
+      topEdges: z
+        .number()
+        .int()
+        .min(1)
+        .max(30)
+        .optional()
+        .describe("高杠杆瓶颈边最多输出条数，默认 8（1..30）"),
+      includeGuide: z
+        .boolean()
+        .optional()
+        .describe("是否附带「⑦ 任务与架构解耦自审与两阶段提案规约」，默认 true")
+    },
+    async ({ graphId, nodeId, format, maxTokens, topEdges, includeGuide }) => {
+      try {
+        if (!graphId) {
+          const { graphs, skipped } = loadWorkspaceValidGraphs(workspaceRoot);
+          const pendingPatches = listPendingPatches(workspaceRoot);
+          const pendingPatchCounts: Record<string, number> = {};
+          for (const rec of pendingPatches) {
+            pendingPatchCounts[rec.patch.graphId] =
+              (pendingPatchCounts[rec.patch.graphId] ?? 0) + 1;
+          }
+          const compiled = compileWorkspaceDecouplingBrief(graphs, {
+            format: format ?? "md",
+            maxTokens,
+            includeGuide: includeGuide ?? true,
+            pendingPatchCounts,
+            skippedGraphs: skipped
+          });
+          if (compiled.format === "md") {
+            return {
+              content: [{ type: "text" as const, text: compiled.text }]
+            };
+          }
+          return jsonTextResult({
+            ok: true,
+            estimatedTokens: compiled.estimatedTokens,
+            data: compiled.data
+          });
+        }
+
+        const loaded = readValidatedGraph(workspaceRoot, graphId);
+        const planDocMeta = inspectPlanDoc(workspaceRoot, loaded.graph.id);
+        const compiled = compileDecouplingBrief(loaded.graph, {
+          scopeNodeId: nodeId,
+          format: format ?? "md",
+          maxTokens,
+          topEdges,
+          includeGuide: includeGuide ?? true,
+          planDoc: planDocMeta
+        });
+        const pendingPatches = pendingSummary(loaded.graph.id);
+        if (compiled.format === "md") {
+          const notice = pendingPatches
+            ? `⚠️ 注意：当前图谱共有 ${pendingPatches.count} 份待审提案（${pendingPatches.items.map((item) => item.id).join("、")}）；在用户确认方案、准备提交解耦 Patch 前请先调用 list_pending_patches 确认重叠。\n\n`
+            : "";
+          return {
+            content: [{ type: "text" as const, text: notice + compiled.text }]
+          };
+        }
+        return jsonTextResult({
+          ok: true,
+          estimatedTokens: compiled.estimatedTokens,
+          data: compiled.data,
+          ...(pendingPatches ? { pendingPatches } : {})
+        });
+      } catch (err) {
+        if (err instanceof DecouplingBriefError) {
+          return jsonTextResult(
+            {
+              ok: false,
+              code: err.code,
+              message: err.message,
+              hint: err.hint
+            },
+            true
+          );
+        }
+        if (err instanceof ApplyError) {
+          return jsonTextResult(
+            {
+              ok: false,
+              code: "VALIDATION_ERROR",
+              message: err.message,
+              diagnostics: err.diagnostics
+            },
+            true
+          );
+        }
+        return jsonTextResult(
+          {
+            ok: false,
+            code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "DECOUPLING_BRIEF_ERROR",
+            message: err instanceof Error ? err.message : String(err)
+          },
+          true
+        );
+      }
+    }
+  );
+
+  // 8. list_pending_patches
   server.tool(
     "list_pending_patches",
     "列出工作区或指定图谱所有待审提案（最新在前），包含理由、触达节点/边、当前冲突评估、跨提案重叠关系与操作清单。修改前若已有待审提案，请先检查是否应融合并通过 supersedes 替代旧案。",
@@ -424,7 +554,7 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     }
   );
 
-  // 8. propose_graph_patch (ONLY mutation tool — never edits .tgraph.json directly!)
+  // 9. propose_graph_patch (ONLY mutation tool — never edits .tgraph.json directly!)
   server.tool(
     "propose_graph_patch",
     "提交思维链图谱变更提案（Patch）。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。服务端会立即执行完整语义校验，合法时写入 .thoughtchain/patches/ 待用户在工作台审查后落盘；不合法时返回带 code/path/hint 的结构化错误供自行修正。节点时间戳（createdAt / updatedAt / statusChangedAt）由系统在应用时自动维护，无需在 ops 中填写。",
@@ -528,6 +658,42 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
             content: {
               type: "text",
               text: `${targetStep}${constraintLine}\n\n请严格遵循 \`get_planning_brief\` 返回的《排期与落盘规约》：输出清晰的波次执行建议与节奏速览表，将完整剧本写入 \`.thoughtchain/plans/<graphId>.md\`（不加入 .gitignore，随 Git 同步），若尚未挂载则通过 \`propose_graph_patch\` 挂载到根节点 \`attachments\`，且不要给未开工的 \`todo\` 节点批量贴静态优先级标签。`
+            }
+          }
+        ]
+      };
+    }
+  );
+
+  server.registerPrompt(
+    "decouple_tasks",
+    {
+      title: "审查思维链任务与架构解耦机会",
+      description:
+        "调用 get_decoupling_brief 诊断工作区或指定图谱的串行瓶颈、容器大坝边与单点门神，严格执行两阶段协作：先输出结构化《任务与架构解耦提案》供人工审阅，确认后再通过 propose_graph_patch 改图。",
+      argsSchema: {
+        graphId: z
+          .string()
+          .optional()
+          .describe("可选：目标图谱 ID；省略时先无参调用 get_decoupling_brief 扫描全工作区"),
+        objective: z
+          .string()
+          .optional()
+          .describe("可选：解耦侧重点（如拆出多 Agent 隔离分支、缩短外部等待关键路径等）")
+      }
+    },
+    ({ graphId, objective }) => {
+      const targetStep = graphId
+        ? `1. 调用 MCP 工具 \`get_decoupling_brief\`（\`graphId: "${graphId}"\`）获取确定性解耦诊断素材与内置《任务与架构解耦自审与两阶段提案规约》。`
+        : "1. 先无参调用 `get_decoupling_brief` 扫描全工作区串行拥堵度，再针对最拥堵的图谱调用 `get_decoupling_brief({ graphId })` 获取完整诊断素材与自审规约。";
+      const objectiveLine = objective ? `\n2. 本次解耦侧重点：${objective}` : "";
+      return {
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: `${targetStep}${objectiveLine}\n\n请严格遵循 \`get_decoupling_brief\` 返回的《任务与架构解耦自审与两阶段提案规约》：对高杠杆瓶颈边执行边级两问测试（沉没成本测试 + 接口替换测试），先输出结构化《任务与架构解耦提案》（含解耦前/后 ASCII 拓扑对比、解耦三要素、多 Agent/多人写冲突评估以及「经审查决定保留串行的关键卡点」），**严禁在用户明确同意前直接调用 \`propose_graph_patch\`**。`
             }
           }
         ]

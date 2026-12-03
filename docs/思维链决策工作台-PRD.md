@@ -1,7 +1,7 @@
 # 思维链决策工作台（ThoughtChain Workbench）产品需求文档（PRD）
 
-> **文档状态**：v1.7（新增「变更提案（Patch）审查与生命周期管理」独立功能规范链接，补全版本回退与提案队列双向同步机制）  
-> **更新日期**：2026-12-02  
+> **文档状态**：v1.8（新增「任务与架构解耦诊断（Task Decoupling Brief）」独立功能设计规范链接，补全四象限确定性切片矩阵）  
+> **更新日期**：2026-12-03  
 > **参考样板**：`新需求-思维链图.md`（业务仓库 `finance-news-flash/docs/feature/个股公告分析管道/全市场公告采集解析与多空分析/新需求-思维链图.md`）  
 > **0 号样板图**：[fixtures/announcement-pipeline.tgraph.json](../fixtures/announcement-pipeline.tgraph.json)  
 > **目标平台**：PC 桌面端浏览器（个人本机使用 + 现场投屏汇报）+ CLI / MCP 协议
@@ -17,6 +17,7 @@
 | v1.5 | 新增独立功能规范 [多图谱与跨图跳转引用（Linked Graph）](./features/multi-graph.md)：明确单工作区多图谱需求背景与四大组织范式；节点新增可选一等字段 `linkedGraph`；在保留父节点显式 `status` 与单图纯函数边界的前提下，融合跨图低摩擦跳转（门户入口/叶子双击/返回栈/URL 路由/汇报态继承）与父图对子图谱的实时只读进度叠加及背离轻提醒 |
 | v1.6 | 新增独立功能规范 [执行排期辅助与外挂剧本（Execution Plan Brief）](./features/execution-plan.md)：零 `.tgraph.json` Schema 变更，补齐时间前瞻维度确定性拓扑排期编译器 `compilePlanningBrief`、CLI `tchain plan-brief`、自描述 MCP `get_planning_brief`（内嵌排期与 `.thoughtchain/plans/<graphId>.md` 落盘/挂载规约 + MCP `instructions` / `plan_execution` Prompt）、HTTP/SSE 剧本热监听与 Web 顶栏「AI 素材」统一轻入口 |
 | v1.7 | 新增独立功能规范 [变更提案（Patch）审查与生命周期管理](./features/patch.md)：系统收拢 Patch 数据模型、依赖联动勾选、轻量 Rebase 冲突检测、归档可靠性与 Windows 中文路径加固、审阅画布智能定位，以及**版本回退与 Patch 状态同步**机制（回退至提案应用前版本时自动恢复至 Patch 区待审，覆盖部分应用、多提案与反向回退） |
+| v1.8 | 新增独立功能规范 [任务与架构解耦诊断（Task Decoupling Brief）](./features/task-decoupling.md)：零 `.tgraph.json` Schema 变更，以“卡点风险性质”为分水岭明确与排期工具的边界及联动；补全结构诊断第四象限确定性编译器 `compileDecouplingBrief` / `compileWorkspaceDecouplingBrief`（反事实瓶颈边增益、容器级大坝边、单点门神与支流画像）、自描述 MCP `get_decoupling_brief` + `decouple_tasks` Prompt（强制“先提案审阅、再提 Patch”两阶段协作）、CLI `tchain decouple-brief`、HTTP API 与 Web 顶栏「AI 素材」第三枚轻 Tab |
 
 ---
 
