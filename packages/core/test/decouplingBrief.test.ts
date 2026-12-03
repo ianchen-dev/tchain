@@ -242,6 +242,8 @@ describe("compileDecouplingBrief", () => {
     expect(res.text).toContain("## ⑦ 任务与架构解耦自审与两阶段提案规约");
     expect(res.text).toContain("沉没成本测试");
     expect(res.text).toContain("接口替换测试");
+    expect(res.text).toContain("局部 Mermaid 拓扑前后对照规范");
+    expect(res.text).toContain("两张独立的 Mermaid `flowchart LR` 代码块");
     expect(res.text).toContain("严禁在本轮直接调用 `propose_graph_patch`");
     expect(res.text).toContain("既有执行剧本（可选参考）");
 

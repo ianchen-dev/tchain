@@ -143,6 +143,7 @@ describe("Task decoupling brief integration (HTTP, MCP, CLI)", () => {
     await client.connect(new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`)));
     try {
       expect(client.getInstructions()).toContain("get_decoupling_brief");
+      expect(client.getInstructions()).toContain("flowchart LR");
 
       const tools = await client.listTools();
       expect(tools.tools.some((t) => t.name === "get_decoupling_brief")).toBe(true);
@@ -175,6 +176,7 @@ describe("Task decoupling brief integration (HTTP, MCP, CLI)", () => {
       });
       expect(JSON.stringify(promptMsg.messages)).toContain("get_decoupling_brief");
       expect(JSON.stringify(promptMsg.messages)).toContain("拆出多 Agent 并行线");
+      expect(JSON.stringify(promptMsg.messages)).toContain("flowchart LR");
       expect(JSON.stringify(promptMsg.messages)).toContain("严禁在用户明确同意前直接调用");
     } finally {
       await client.close();

@@ -46,7 +46,7 @@ function jsonTextResult(payload: unknown, isError = false) {
 const TCHAIN_MCP_INSTRUCTIONS = [
   "tchain 是本地优先的思维链决策工作台。常用工作流路由：",
   "1. 询问任务优先级、执行顺序、先做什么或制定推进计划 → 先调用 get_planning_brief 获取确定性拓扑素材与标准落盘规约（不改图，剧本写入 .thoughtchain/plans/<graphId>.md，随 Git 同步，首次通过 propose_graph_patch 挂到根节点 attachments，后续重排直接覆写 .md）。",
-  "2. 询问工作区或图谱还有什么任务可以解耦、如何打破串行瓶颈、拆出多人或多 Agent 并行分支 → 先调用 get_decoupling_brief（省略 graphId 时扫描全工作区拥堵度）。严格执行两阶段人机协作：第一阶段先输出结构化《任务与架构解耦提案》（含边级两问测试、三要素与保留卡点）供用户审阅，严禁未经确认直接调用 propose_graph_patch；用户同意后再提交 Patch。",
+  "2. 询问工作区或图谱还有什么任务可以解耦、如何打破串行瓶颈、拆出多人或多 Agent 并行分支 → 先调用 get_decoupling_brief（省略 graphId 时扫描全工作区拥堵度）。严格执行两阶段人机协作：第一阶段先输出结构化《任务与架构解耦提案》（含边级两问测试、三要素、每条改边提案紧邻附带改前/改后两张局部 Mermaid `flowchart LR` 对照图与保留卡点；提及节点须附带标题）供用户审阅，严禁未经确认直接调用 propose_graph_patch；用户同意后再提交 Patch。",
   "3. 调研或推进单个具体节点 → 调用 get_node_context 获取 6 段裁剪上下文。",
   "4. 整理周报、近期进展或卡点复盘 → 调用 get_graph_activity。",
   "5. 修改图谱结构、状态、结论或附件 → 必须调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
@@ -693,7 +693,7 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
             role: "user",
             content: {
               type: "text",
-              text: `${targetStep}${objectiveLine}\n\n请严格遵循 \`get_decoupling_brief\` 返回的《任务与架构解耦自审与两阶段提案规约》：对高杠杆瓶颈边执行边级两问测试（沉没成本测试 + 接口替换测试），先输出结构化《任务与架构解耦提案》（含解耦前/后 ASCII 拓扑对比、解耦三要素、多 Agent/多人写冲突评估以及「经审查决定保留串行的关键卡点」），**严禁在用户明确同意前直接调用 \`propose_graph_patch\`**。`
+              text: `${targetStep}${objectiveLine}\n\n请严格遵循 \`get_decoupling_brief\` 返回的《任务与架构解耦自审与两阶段提案规约》：对高杠杆瓶颈边执行边级两问测试（沉没成本测试 + 接口替换测试），先输出结构化《任务与架构解耦提案》（含每条改边提案紧邻的「改前 / 改后」两张局部 Mermaid \`flowchart LR\` 对照图、解耦三要素、多 Agent/多人写冲突评估以及「经审查决定保留串行的关键卡点」；**凡提及任意任务节点编号均须附带任务标题，正文写作 \`节点ID（任务标题）\`、Mermaid 节点写作 \`节点ID["节点ID 简短标题"]\`，禁止只写裸编号**），**严禁在用户明确同意前直接调用 \`propose_graph_patch\`**。`
             }
           }
         ]
