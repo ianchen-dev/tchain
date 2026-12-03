@@ -58,7 +58,7 @@ export function getCardWidth(view: ViewMode, isCollapsedContainer: boolean): num
   if (view === "report") {
     return isCollapsedContainer ? 344 : 316;
   }
-  return isCollapsedContainer ? 292 : 268;
+  return isCollapsedContainer ? 360 : 268;
 }
 
 export function getContainerPadding(rn: RenderNode, view: ViewMode): ContainerPadding {
