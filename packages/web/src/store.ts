@@ -200,6 +200,26 @@ interface WorkbenchState {
   triggerFitView: () => void;
 }
 
+export function getCollapseAllContainerIds(graph: Graph): string[] {
+  const derived = deriveGraph(graph);
+  const allContainers = [...derived.isContainer];
+  if (allContainers.length <= 1) return allContainers;
+
+  const topLevelContainers = (derived.childrenMap.get(null) ?? []).filter((id) =>
+    derived.isContainer.has(id)
+  );
+  if (topLevelContainers.length !== 1) return allContainers;
+
+  const soleOuterContainer = topLevelContainers[0]!;
+  const descendants = derived.descendantsMap.get(soleOuterContainer);
+  const wrapsAllOtherContainers = allContainers.every(
+    (id) => id === soleOuterContainer || Boolean(descendants?.has(id))
+  );
+  if (!wrapsAllOtherContainers) return allContainers;
+
+  return allContainers.filter((id) => id !== soleOuterContainer);
+}
+
 export function isAllExpanded(state: Pick<WorkbenchState,
   "graph" | "view" | "collapsedByView" | "drillRoot" | "showDiscarded" | "showParked" | "focusHideDimmed"
 >): boolean {
@@ -1097,7 +1117,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set((state) => ({
       collapsedByView: {
         ...state.collapsedByView,
-        [state.view]: [...deriveGraph(state.graph!).isContainer]
+        [state.view]: getCollapseAllContainerIds(state.graph!)
       },
       drillRoot: null,
       showDiscarded: false,

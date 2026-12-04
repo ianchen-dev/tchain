@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDefaultCollapsed, projectGraph, type Graph, type ViewMode } from "@tchain/core";
-import { isAllExpanded, useWorkbenchStore } from "../src/store.js";
+import { getCollapseAllContainerIds, isAllExpanded, useWorkbenchStore } from "../src/store.js";
 import { fetchGraphDetail, fetchPendingPatches } from "../src/api.js";
 
 vi.mock("../src/api.js", async (importOriginal) => ({
@@ -136,7 +136,7 @@ describe("expand all", () => {
 
 
 describe("expand/collapse all toggle", () => {
-  it.each(views)("cycles and follows manual state in %s", (view) => {
+  it.each(views)("cycles and keeps sole outer container open in %s", (view) => {
     const collapsedByView = { workspace: ["Done"], focus: ["Done"], report: ["Done"] };
     useWorkbenchStore.setState({ graph, view, collapsedByView, drillRoot: "Done" });
     const toggle = () => useWorkbenchStore.getState().toggleExpandAll();
@@ -148,7 +148,7 @@ describe("expand/collapse all toggle", () => {
     toggle();
     let state = useWorkbenchStore.getState();
     expect(expanded()).toBe(false);
-    expect(state.collapsedByView[view].sort()).toEqual(["Done", "Root"]);
+    expect(state.collapsedByView[view]).toEqual(["Done"]);
     expect(state.showDiscarded).toBe(false);
     expect(state.showParked).toBe(false);
     expect(state.drillRoot).toBeNull();
@@ -157,10 +157,13 @@ describe("expand/collapse all toggle", () => {
     for (const other of views.filter((v) => v !== view)) {
       expect(state.collapsedByView[other]).toEqual(collapsedByView[other]);
     }
-    state.toggleCollapse("Root");
-    state = useWorkbenchStore.getState();
     const rendered = projectGraph(graph, { view, collapsed: state.collapsedByView[view] });
+    expect(rendered.nodes.find((n) => n.id === "Root")?.isCollapsed).toBe(false);
     expect(rendered.nodes.find((n) => n.id === "Done")?.isCollapsed).toBe(true);
+    toggle();
+    expect(expanded()).toBe(true);
+    useWorkbenchStore.getState().toggleCollapse("Root");
+    expect(expanded()).toBe(false);
     toggle();
     expect(expanded()).toBe(true);
     useWorkbenchStore.getState().toggleCollapse("Done");
@@ -174,6 +177,68 @@ describe("expand/collapse all toggle", () => {
     expect(expanded()).toBe(false);
     toggle();
     expect(expanded()).toBe(true);
+  });
+
+  it("keeps nested containers collapsed inside sole outer container and collapses all when multiple outer containers exist", () => {
+    const nestedSingleRoot: Graph = {
+      schemaVersion: 1, id: "nested-single-root", title: "Nested single root",
+      nodes: [
+        { id: "Outer", type: "goal", title: "Outer" },
+        { id: "Group", parentId: "Outer", type: "decision", title: "Group" },
+        { id: "Inner", parentId: "Group", type: "option", title: "Inner" },
+        { id: "Leaf", parentId: "Inner", type: "task", title: "Leaf", status: "todo" },
+        { id: "TopLeaf", type: "milestone", title: "Top leaf", status: "todo" }
+      ], edges: []
+    };
+    expect(getCollapseAllContainerIds(nestedSingleRoot).sort()).toEqual(["Group", "Inner"]);
+
+    useWorkbenchStore.setState({ graph: nestedSingleRoot, view: "workspace" });
+    useWorkbenchStore.getState().toggleExpandAll();
+    let state = useWorkbenchStore.getState();
+    expect(state.collapsedByView.workspace.sort()).toEqual(["Group", "Inner"]);
+    state.toggleCollapse("Group");
+    state = useWorkbenchStore.getState();
+    const afterExpandGroup = projectGraph(nestedSingleRoot, {
+      view: "workspace",
+      collapsed: state.collapsedByView.workspace
+    });
+    expect(afterExpandGroup.nodes.find((n) => n.id === "Outer")?.isCollapsed).toBe(false);
+    expect(afterExpandGroup.nodes.find((n) => n.id === "Group")?.isCollapsed).toBe(false);
+    expect(afterExpandGroup.nodes.find((n) => n.id === "Inner")?.isCollapsed).toBe(true);
+
+    const multiRoot: Graph = {
+      schemaVersion: 1, id: "multi-root", title: "Multi root",
+      nodes: [
+        { id: "RootA", type: "decision", title: "Root A" },
+        { id: "SubA", parentId: "RootA", type: "option", title: "Sub A" },
+        { id: "LeafA", parentId: "SubA", type: "task", title: "Leaf A", status: "todo" },
+        { id: "RootB", type: "decision", title: "Root B" },
+        { id: "LeafB", parentId: "RootB", type: "task", title: "Leaf B", status: "todo" }
+      ], edges: []
+    };
+    expect(getCollapseAllContainerIds(multiRoot).sort()).toEqual(["RootA", "RootB", "SubA"]);
+
+    useWorkbenchStore.setState(useWorkbenchStore.getInitialState());
+    useWorkbenchStore.setState({ graph: multiRoot, view: "workspace" });
+    useWorkbenchStore.getState().toggleExpandAll();
+    state = useWorkbenchStore.getState();
+    expect(state.collapsedByView.workspace.sort()).toEqual(["RootA", "RootB", "SubA"]);
+    state.toggleCollapse("RootA");
+    state = useWorkbenchStore.getState();
+    const afterExpandRootA = projectGraph(multiRoot, {
+      view: "workspace",
+      collapsed: state.collapsedByView.workspace
+    });
+    expect(afterExpandRootA.nodes.find((n) => n.id === "SubA")?.isCollapsed).toBe(true);
+
+    const flatSingleContainer: Graph = {
+      schemaVersion: 1, id: "flat-single", title: "Flat single",
+      nodes: [
+        { id: "Only", type: "goal", title: "Only" },
+        { id: "Task1", parentId: "Only", type: "task", title: "Task 1", status: "todo" }
+      ], edges: []
+    };
+    expect(getCollapseAllContainerIds(flatSingleContainer)).toEqual(["Only"]);
   });
 
   it("does nothing without a graph", () => {
