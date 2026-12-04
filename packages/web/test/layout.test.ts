@@ -4,7 +4,7 @@ import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
 import { getDefaultCollapsed, projectGraph, type Graph } from "@tchain/core";
 import { buildElkGraph, flattenElkOutput, type ElkNodeOutput } from "../src/layout/elkGraph.js";
-import { estimateNodeSize } from "../src/layout/sizing.js";
+import { estimateNodeSize, getCardWidth } from "../src/layout/sizing.js";
 import { getLayoutCacheKey } from "../src/layout/layoutClient.js";
 
 const FIXTURE_PATH = path.resolve(
@@ -20,7 +20,7 @@ describe("Web ELK Layout Engine & Sizing (0 号样板 smoke tests)", () => {
   const sample = loadSampleGraph();
   const elk = new ELK();
 
-  it("estimates larger dimensions in report view and scales with metrics/conclusion", () => {
+  it("estimates taller dimensions in report view and keeps short conclusion cards at fixed base width", () => {
     const rgWs = projectGraph(sample, { view: "workspace" });
     const rgRep = projectGraph(sample, { view: "report", collapsed: [] });
 
@@ -30,12 +30,13 @@ describe("Web ELK Layout Engine & Sizing (0 号样板 smoke tests)", () => {
     const sWs = estimateNodeSize(h9Ws, "workspace");
     const sRep = estimateNodeSize(h9Rep, "report");
 
-    expect(sRep.width).toBeGreaterThan(sWs.width);
+    expect(sWs.width).toBe(320);
+    expect(sRep.width).toBe(316);
     expect(sRep.height).toBeGreaterThan(sWs.height);
     expect(sWs.height).toBeGreaterThanOrEqual(78);
   });
 
-  it("allocates the full three-line conclusion and metrics on the workspace K2 card", () => {
+  it("allocates the full conclusion and metrics on the workspace K2 card", () => {
     const graph = projectGraph(sample, { view: "workspace" });
     const k2 = graph.nodes.find((node) => node.id === "K2")!;
     const card = {
@@ -46,7 +47,77 @@ describe("Web ELK Layout Engine & Sizing (0 号样板 smoke tests)", () => {
       }
     };
 
-    expect(estimateNodeSize(card, "workspace")).toEqual({ width: 268, height: 163 });
+    expect(estimateNodeSize(card, "workspace")).toEqual({ width: 320, height: 146 });
+  });
+
+  it("widens cards dynamically with an upper cap for long conclusions without affecting short text", () => {
+    const k2 = projectGraph(sample, { view: "workspace" }).nodes.find((node) => node.id === "K2")!;
+    const shortConclusion = "短结论：已确认采用方案 A，不影响固定宽度。";
+    const mediumConclusion = "这是一段中等偏长的核心结论，用于验证换行超过阈值后会平滑增加卡片宽度，改善竖向过长观感。".repeat(6);
+    const hugeParagraphs = [
+      "调查已完成：样本重组报告书全文12份均值489.33页、并购独立财务顾问报告15份均值311.53页、募集说明书35份均值138.17页、问询回复65份均值100.97页。",
+      "1. 不依赖供应商二级分类粗过滤，采用“文档形态×体量阈值”双维度过滤与下载前/解析前/分析前三道渐进门禁，收敛为黑名单→白名单→短件默认放行→通用硬熔断四层。",
+      "2. 实证纠偏①：章程全文、纯章程变更/修订对照表及其他制度文件高多空率均为0.0%，纯章程修订/对照表随全文一并在Stage 1排除；同时禁用裸词“管理办法”。",
+      "3. 实证纠偏②：股权激励与员工持股移出大文件特批白名单，走默认40页上限；白名单收敛为WL-01~WL-04四类核心高影响事件，摘要检出效果与全文一致。",
+      "4. 伪高多空核实：持续督导与常规审计附件高多空系复读已排除定期财报的影子重复，上述均支持按既定黑名单排除，待冻结第6.3节阈值参数并转入下一阶段。"
+    ];
+    const hugeConclusion = [...hugeParagraphs, ...hugeParagraphs].join("\n");
+
+    // Short / empty conclusions stay on exact base width across views and collapse states
+    expect(getCardWidth("workspace", false)).toBe(320);
+    expect(getCardWidth("workspace", false, shortConclusion)).toBe(320);
+    expect(getCardWidth("workspace", true, shortConclusion)).toBe(360);
+    expect(getCardWidth("report", false, shortConclusion)).toBe(316);
+    expect(getCardWidth("report", true, shortConclusion)).toBe(344);
+
+    // Medium conclusions widen smoothly between base and cap
+    const mediumWs = getCardWidth("workspace", false, mediumConclusion);
+    const mediumRep = getCardWidth("report", false, mediumConclusion);
+    expect(mediumWs).toBeGreaterThan(320);
+    expect(mediumWs).toBeLessThan(560);
+    expect(mediumRep).toBeGreaterThan(316);
+    expect(mediumRep).toBeLessThan(600);
+
+    // Very long conclusions hit the view-specific upper cap and reduce height
+    const hugeWs = estimateNodeSize(
+      { ...k2, node: { ...k2.node, conclusion: hugeConclusion } },
+      "workspace"
+    );
+    const hugeRep = estimateNodeSize(
+      { ...k2, node: { ...k2.node, conclusion: hugeConclusion } },
+      "report"
+    );
+    expect(hugeWs.width).toBe(560);
+    expect(hugeRep.width).toBe(600);
+
+    // Many short lines that don't wrap must NOT widen the card
+    const manyShortLines = Array(20).fill("短行结论").join("\n");
+    expect(getCardWidth("workspace", false, manyShortLines)).toBe(320);
+
+    // Multi-line medium lines cap at the longest unwrapped line instead of adding blank whitespace
+    const mediumRepeatedLines = Array(15)
+      .fill("这是一段大约二十八个汉字的条目内容测试用于验证折行上限控制")
+      .join("\n");
+    const repeatedWidth = getCardWidth("workspace", false, mediumRepeatedLines);
+    expect(repeatedWidth).toBeGreaterThan(320);
+    expect(repeatedWidth).toBeLessThan(450);
+
+    // Report expanded container minimum width also expands for long container conclusions
+    const reportContainerGraph: Graph = {
+      schemaVersion: 1,
+      id: "long-container",
+      title: "Long container",
+      nodes: [
+        { id: "C", type: "goal", title: "Root", conclusion: hugeConclusion },
+        { id: "Leaf", parentId: "C", type: "decision", title: "Child", status: "done" }
+      ],
+      edges: []
+    };
+    const { elkGraph } = buildElkGraph(
+      projectGraph(reportContainerGraph, { view: "report", collapsed: [] })
+    );
+    const containerElk = elkGraph.children!.find((n) => n.id === "C")!;
+    expect(containerElk.layoutOptions?.["elk.nodeSize.minimum"]).toBe("(600, 120)");
   });
 
   it.each(["workspace", "focus", "report"] as const)(

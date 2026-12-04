@@ -54,11 +54,56 @@ export function estimateWrappedLines(
   return maxLines !== undefined ? Math.min(total, maxLines) : total;
 }
 
-export function getCardWidth(view: ViewMode, isCollapsedContainer: boolean): number {
-  if (view === "report") {
-    return isCollapsedContainer ? 344 : 316;
+const LONG_CONCLUSION_OVERFLOW_THRESHOLD = 5;
+const DYNAMIC_WIDTH_STEP_PX: Record<"default" | "report", number> = {
+  default: 16,
+  report: 18
+};
+const DYNAMIC_WIDTH_MAX_PX: Record<"default" | "report", number> = {
+  default: 560,
+  report: 600
+};
+
+export function getCardWidth(
+  view: ViewMode,
+  isCollapsedContainer: boolean,
+  conclusion?: string
+): number {
+  const isReport = view === "report";
+  const baseWidth = isReport
+    ? (isCollapsedContainer ? 344 : 316)
+    : (isCollapsedContainer ? 360 : 320);
+
+  if (!conclusion?.trim()) {
+    return baseWidth;
   }
-  return isCollapsedContainer ? 360 : 268;
+
+  const conclusionChromeX = (isReport ? 34 : 28) + 16;
+  const baseTextWidth = Math.max(40, baseWidth - conclusionChromeX);
+  const bodyFont = isReport ? 13.5 : 12;
+
+  let overflowLines = 0;
+  let maxLinePx = 0;
+  for (const line of conclusion.split(/\r?\n/)) {
+    const linePx = estimateTextUnits(line) * bodyFont;
+    if (linePx > maxLinePx) maxLinePx = linePx;
+    const wrapped = Math.max(1, Math.ceil(linePx / baseTextWidth));
+    overflowLines += wrapped - 1;
+  }
+
+  const excessOverflow = overflowLines - LONG_CONCLUSION_OVERFLOW_THRESHOLD;
+  if (excessOverflow <= 0) {
+    return baseWidth;
+  }
+
+  const profile = isReport ? "report" : "default";
+  const targetWidth = baseWidth + excessOverflow * DYNAMIC_WIDTH_STEP_PX[profile];
+  const contentCapWidth = Math.ceil(maxLinePx + conclusionChromeX);
+
+  return Math.min(
+    DYNAMIC_WIDTH_MAX_PX[profile],
+    Math.max(baseWidth, Math.min(contentCapWidth, targetWidth))
+  );
 }
 
 export function getContainerPadding(rn: RenderNode, view: ViewMode): ContainerPadding {
@@ -82,11 +127,12 @@ export function getContainerPadding(rn: RenderNode, view: ViewMode): ContainerPa
 
 /**
  * Deterministically estimates card dimensions for leaf nodes and collapsed containers.
- * Used as fixed width + computed height input to ELK Layered layout (PRD §8.3).
+ * Short conclusions keep the fixed base width; long wrapping conclusions widen
+ * dynamically up to a view-specific cap to keep card proportions readable.
  */
 export function estimateNodeSize(rn: RenderNode, view: ViewMode): NodeSize {
   const isReport = view === "report";
-  const width = getCardWidth(view, rn.isCollapsed);
+  const width = getCardWidth(view, rn.isCollapsed, rn.node.conclusion);
   const innerWidth = width - (isReport ? 34 : 28);
 
   const titleFont = isReport ? 16 : 13.5;

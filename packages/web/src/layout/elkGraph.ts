@@ -9,6 +9,7 @@ import {
   estimateCapsuleSize,
   estimateNodeSize,
   estimateStubSize,
+  getCardWidth,
   getContainerPadding
 } from "./sizing.js";
 
@@ -155,12 +156,16 @@ export function buildElkGraph(
     if (isExpandedContainer) {
       const pad = getContainerPadding(rn, renderGraph.view);
       pad.top = Math.max(pad.top, measuredContentHeights?.get(rn.id) ?? 0);
+      const minWidth = isReport
+        ? Math.max(320, getCardWidth("report", false, rn.node.conclusion))
+        : 280;
+      const minHeight = isReport ? 120 : 100;
       elkNode = {
         id: rn.id,
         layoutOptions: {
           "elk.padding": `[top=${pad.top},left=${pad.left},bottom=${pad.bottom},right=${pad.right}]`,
           "elk.nodeSize.constraints": "MINIMUM_SIZE",
-          "elk.nodeSize.minimum": isReport ? "(320, 120)" : "(280, 100)",
+          "elk.nodeSize.minimum": `(${minWidth}, ${minHeight})`,
           "elk.spacing.nodeNode": isReport ? "34" : "24",
           "elk.layered.spacing.nodeNodeBetweenLayers": isReport ? "46" : "34"
         },
