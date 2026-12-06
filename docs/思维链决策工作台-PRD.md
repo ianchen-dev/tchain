@@ -1,7 +1,7 @@
 # 思维链决策工作台（ThoughtChain Workbench）产品需求文档（PRD）
 
-> **文档状态**：v1.8（新增「任务与架构解耦诊断（Task Decoupling Brief）」独立功能设计规范链接，补全四象限确定性切片矩阵）  
-> **更新日期**：2026-12-03  
+> **文档状态**：v1.9（新增「多工作区统一枢纽与单 MCP 自动路由（Multi-Workspace Hub & Auto-Routed MCP）」独立功能规范并从主 PRD 抽离服务实例与 MCP 路由细则）  
+> **更新日期**：2026-12-06  
 > **参考样板**：`新需求-思维链图.md`（业务仓库 `finance-news-flash/docs/feature/个股公告分析管道/全市场公告采集解析与多空分析/新需求-思维链图.md`）  
 > **0 号样板图**：[fixtures/announcement-pipeline.tgraph.json](../fixtures/announcement-pipeline.tgraph.json)  
 > **目标平台**：PC 桌面端浏览器（个人本机使用 + 现场投屏汇报）+ CLI / MCP 协议
@@ -18,6 +18,7 @@
 | v1.6 | 新增独立功能规范 [执行排期辅助与外挂剧本（Execution Plan Brief）](./features/execution-plan.md)：零 `.tgraph.json` Schema 变更，补齐时间前瞻维度确定性拓扑排期编译器 `compilePlanningBrief`、CLI `tchain plan-brief`、自描述 MCP `get_planning_brief`（内嵌排期与 `.thoughtchain/plans/<graphId>.md` 落盘/挂载规约 + MCP `instructions` / `plan_execution` Prompt）、HTTP/SSE 剧本热监听与 Web 顶栏「AI 素材」统一轻入口 |
 | v1.7 | 新增独立功能规范 [变更提案（Patch）审查与生命周期管理](./features/patch.md)：系统收拢 Patch 数据模型、依赖联动勾选、轻量 Rebase 冲突检测、归档可靠性与 Windows 中文路径加固、审阅画布智能定位，以及**版本回退与 Patch 状态同步**机制（回退至提案应用前版本时自动恢复至 Patch 区待审，覆盖部分应用、多提案与反向回退） |
 | v1.8 | 新增独立功能规范 [任务与架构解耦诊断（Task Decoupling Brief）](./features/task-decoupling.md)：零 `.tgraph.json` Schema 变更，以“卡点风险性质”为分水岭明确与排期工具的边界及联动；补全结构诊断第四象限确定性编译器 `compileDecouplingBrief` / `compileWorkspaceDecouplingBrief`（反事实瓶颈边增益、容器级大坝边、单点门神与支流画像）、自描述 MCP `get_decoupling_brief` + `decouple_tasks` Prompt（强制“先提案审阅、再提 Patch”两阶段协作）、CLI `tchain decouple-brief`、HTTP API 与 Web 顶栏「AI 素材」第三枚轻 Tab |
+| v1.9 | 新增独立功能规范 [多工作区统一枢纽与单 MCP 自动路由（Multi-Workspace Hub & Auto-Routed MCP）](./features/multi-workspace.md)（待实施）：零 `.tgraph.json` Schema 变更，将多工作区服务管理与单 MCP 路由细则从主 PRD 抽离独立维护；收敛为单一全局本地 Hub（默认 `4377`）+ Web 顶栏「工作区 / 图谱」双级切换与跨工作区待审 Patch 实时提醒；MCP 采用双轨并行（主推全局共享 HTTP `/mcp` 按 `workspace` ID/路径精确路由 + 同端口硬绑定 `/w/:wsId/mcp` + 并行支持无参 Stdio `tchain mcp` 的 MCP `roots/list` 自动跟随），新增 `list_workspaces`、写前防歧义门禁与 `--isolated` 开发自举隔离模式 |
 
 ---
 
@@ -327,7 +328,7 @@ G   公告分析是否值得投入数万元？（decision 容器）
 
 桌面端主界面由三个区域组成：
 
-- **顶部控制栏**：图谱选择器、跨图返回胶囊与层级面包屑、视图切换器、已废弃/已搁置显隐开关、版本历史、待审 Patch 徽章、搜索（跨图导航、URL 路由同步与子图谱进度门户详见 [多图谱与跨图跳转引用](./features/multi-graph.md)）；
+- **顶部控制栏**：工作区 / 图谱双级选择器、跨图返回胶囊与层级面包屑、视图切换器、已废弃/已搁置显隐开关、版本历史、待审 Patch 徽章、搜索（跨工作区切换与待审提醒详见 [多工作区统一枢纽与单 MCP 自动路由](./features/multi-workspace.md)；跨图导航、URL 路由同步与子图谱进度门户详见 [多图谱与跨图跳转引用](./features/multi-graph.md)）；
 - **中央画布**：React Flow 渲染，节点位置锁定，只能平移和缩放；布局由 ELK.js 自动计算；
 - **右侧 Inspector 抽屉**：节点详情、指标、结论、证据预览；Phase 2 起提供编辑表单。
 
@@ -511,18 +512,17 @@ flowchart LR
 | `tchain context <graph> [--node <id>] [--format md\|json] [--max-tokens N]` | 上下文编译器 | P0 |
 | `tchain activity [graph] [--since 7d] [--until ...] [--format md\|json] [--max-tokens N] [--no-next]` | 时间窗活动简报与周报素材编译（详见 [周报自动生成](./features/weekly-report.md)） | 扩展 |
 | `tchain fmt [graph]` | 按规范化规则重写图谱文件 | P0 |
-| `tchain serve [dir] [--port 4377]` | 幂等启动/复用该工作区 Web 工作台 + 文件监听 + SSE + HTTP MCP；新服务端口被占用时自动递增 | P1/P2 |
+| `tchain serve [dir] [--port 4377] [--isolated]` | 启动/复用全局本地 Hub（默认单一端口托管多工作区，自动登记 `[dir]`）或 `--isolated` 单工作区隔离服务（详见 [多工作区统一枢纽与单 MCP 自动路由](./features/multi-workspace.md)） | P1/P2/扩展 |
+| `tchain workspace` / `tchain hub` | 管理全局已注册工作区（`list/add/remove`）与 Hub 生命周期（`status/stop`）（详见 [多工作区统一枢纽与单 MCP 自动路由](./features/multi-workspace.md)） | 扩展 |
 | `tchain list` | 列出所有图谱与状态摘要（进行中/待办/阻塞/搁置节点数） | P1 |
-| `tchain mcp [dir]` | 兼容模式：启动客户端私有的 stdio MCP 子进程；日常共享使用 `serve` 的 `/mcp` URL | P2 |
+| `tchain mcp [dir]` | Stdio MCP 入口：无参模式支持 MCP `roots/list` 自动路由多工作区，带 `[dir]` 固定绑定单工作区；共享部署主推全局 Hub `/mcp`（详见 [多工作区统一枢纽与单 MCP 自动路由](./features/multi-workspace.md)） | P2/扩展 |
 | `tchain patch propose <graph> --file <patch.json>` | 校验并提交变更提案 | P2 |
 | `tchain patch list` / `show <id>` / `apply <id> [--only 0,2]` / `reject <id>` | 查看、（部分）采纳或驳回 Patch | P2 |
 | `tchain history <graph>` / `tchain rollback <graph> <rev>` | 查看历史版本 / 回退 | P2 |
 
 ### 7.5 MCP Server 工具清单
 
-共享部署使用 `tchain serve` 同进程提供的 `/mcp`（Streamable HTTP，无状态 JSON 响应）。每个服务固定绑定一个工作区；多个 Codex/Cursor 客户端配置同一 URL，各请求隔离协议状态，共享文件存储及现有写锁/CAS/Patch 审查管线。HTTP MCP 复用 Web 服务的 Host/Origin 与跨站请求校验。无独立 SSE 流或会话，GET/DELETE 返回 405。
-
-`serve` 以真实工作区路径识别实例，启动锁串行化并发启动；复用前验证存活 PID、健康接口、工作区、随机实例 ID 与 MCP URL。PID 已不存在时恢复，PID 存活但校验失败时拒绝重复启动。实例信息保存在 `server.json`，实例文件及启动锁均忽略版本控制。stdio 保留为兼容入口，不对其应用“工作区单进程”锁，因为独立 stdio 客户端需要独立通信管道。
+> **部署形态与多工作区路由索引**：单一全局 Hub 进程管理、共享 HTTP MCP（`/mcp` 与 `/w/:wsId/mcp`）、无参 Stdio MCP `roots/list` 自动路由、新增 `list_workspaces` 工具、全工具可选 `workspace` 参数、写前防歧义门禁以及 `--isolated` 隔离模式等完整规范已抽离至独立文档 [多工作区统一枢纽与单 MCP 自动路由（Multi-Workspace Hub & Auto-Routed MCP）](./features/multi-workspace.md)。
 
 工具入参 Schema 直接复用 `core` 中的 Zod 定义；工具描述中明确写出“**修改图谱请调用 `propose_graph_patch`，不要直接编辑 `.tgraph.json`**”。
 

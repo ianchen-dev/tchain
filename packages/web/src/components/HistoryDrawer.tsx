@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { HistorySource } from "@tchain/core";
 import {
   BookmarkPlus,
@@ -39,6 +39,7 @@ function formatTime(iso: string): string {
 }
 
 export function HistoryDrawer() {
+  const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
   const activeGraphId = useWorkbenchStore((s) => s.activeGraphId);
   const graphHash = useWorkbenchStore((s) => s.graphHash);
   const historyOpen = useWorkbenchStore((s) => s.historyOpen);
@@ -55,6 +56,12 @@ export function HistoryDrawer() {
   const [diffMap, setDiffMap] = useState<Record<number, HistoryDiffResponse>>({});
   const [diffLoadingRev, setDiffLoadingRev] = useState<number | null>(null);
 
+  useEffect(() => {
+    setExpandedRev(null);
+    setDiffMap({});
+    setDiffLoadingRev(null);
+  }, [activeWorkspaceId, activeGraphId]);
+
   if (!historyOpen) return null;
 
   const handleToggleDiff = async (rev: number) => {
@@ -66,7 +73,7 @@ export function HistoryDrawer() {
     if (!activeGraphId) return;
     setDiffLoadingRev(rev);
     try {
-      const diff = await fetchHistoryDiff(activeGraphId, rev);
+      const diff = await fetchHistoryDiff(activeGraphId, rev, activeWorkspaceId);
       setDiffMap((prev) => ({ ...prev, [rev]: diff }));
     } catch {
       // ignore

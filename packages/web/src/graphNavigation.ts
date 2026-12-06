@@ -9,6 +9,7 @@ export interface GraphNavEntry {
 }
 
 export interface GraphRoute {
+  workspaceId?: string | null;
   graphId: string | null;
   nodeId: string | null;
   drillRoot: string | null;
@@ -27,7 +28,9 @@ export interface GraphNavigationOptions {
 export function parseGraphRoute(search: string): GraphRoute {
   const params = new URLSearchParams(search);
   const view = params.get("view");
+  const workspaceId = params.get("workspace");
   return {
+    ...(workspaceId ? { workspaceId } : {}),
     graphId: params.get("graph") || null,
     nodeId: params.get("node") || null,
     drillRoot: params.get("drill") || null,
@@ -37,7 +40,8 @@ export function parseGraphRoute(search: string): GraphRoute {
 
 export function graphRouteSearch(route: GraphRoute, current = ""): string {
   const params = new URLSearchParams(current);
-  for (const key of ["graph", "node", "drill", "view"]) params.delete(key);
+  for (const key of ["workspace", "graph", "node", "drill", "view"]) params.delete(key);
+  if (route.workspaceId) params.set("workspace", route.workspaceId);
   if (route.graphId) params.set("graph", route.graphId);
   if (route.nodeId) params.set("node", route.nodeId);
   if (route.drillRoot) params.set("drill", route.drillRoot);

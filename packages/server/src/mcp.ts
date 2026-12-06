@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -20,6 +22,13 @@ import {
   summarizeOps,
   StatusSchema
 } from "@tchain/core";
+import {
+  findThoughtchainWorkspaceRoot,
+  generateWorkspaceSlug,
+  hasThoughtchainDir,
+  normalizePathBestEffort,
+  sameWorkspacePath
+} from "./registry.js";
 import { listWorkspaceGraphs } from "./store.js";
 import {
   listPendingPatches,
@@ -30,6 +39,7 @@ import {
   readValidatedGraph
 } from "./storage.js";
 import { inspectPlanDoc, resolveWorkspaceRoot } from "./workspace.js";
+import type { WorkspaceManager, WorkspaceSummaryItem } from "./workspaceManager.js";
 
 function jsonTextResult(payload: unknown, isError = false) {
   return {
@@ -43,8 +53,9 @@ function jsonTextResult(payload: unknown, isError = false) {
   };
 }
 
-const TCHAIN_MCP_INSTRUCTIONS = [
+export const TCHAIN_MCP_INSTRUCTIONS = [
   "tchain 是本地优先的思维链决策工作台。常用工作流路由：",
+  "0. 多工作区路由：使用统一全局 tchain MCP 时，调用工具可直接在 workspace 参数传入当前项目根目录本地路径（如 C:/aProject/my-repo）或先调用 list_workspaces 获取工作区 id；提交 propose_graph_patch 成功后，回复末尾附带对应工作台链接（如 http://127.0.0.1:4377/?workspace=<wsId>）提醒用户审查。",
   "1. 询问任务优先级、执行顺序、先做什么或制定推进计划 → 先调用 get_planning_brief 获取确定性拓扑素材与标准落盘规约（不改图，剧本写入 .thoughtchain/plans/<graphId>.md，随 Git 同步，首次通过 propose_graph_patch 挂到根节点 attachments，后续重排直接覆写 .md）。",
   "2. 询问工作区或图谱还有什么任务可以解耦、如何打破串行瓶颈、拆出多人或多 Agent 并行分支 → 先调用 get_decoupling_brief（省略 graphId 时扫描全工作区拥堵度）。严格执行两阶段人机协作：第一阶段先输出结构化《任务与架构解耦提案》（含边级两问测试、三要素、每条改边提案紧邻附带改前/改后两张局部 Mermaid `flowchart LR` 对照图与保留卡点；提及节点须附带标题）供用户审阅，严禁未经确认直接调用 propose_graph_patch；用户同意后再提交 Patch。",
   "3. 调研或推进单个具体节点 → 调用 get_node_context 获取 6 段裁剪上下文。",
@@ -53,19 +64,315 @@ const TCHAIN_MCP_INSTRUCTIONS = [
   "6. 目标图谱已有待审 Patch 时，提交前先调用 list_pending_patches 检查重叠；迭代取代未审旧案时用 supersedes 原子替代。仅确需分别审查重叠提案时传 allowOverlap: true。每次提交成功后，在回复末尾简短提醒用户前往工作台审查。"
 ].join("\n");
 
+const WORKSPACE_ARG_SCHEMA = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    "可选：目标工作区 ID（来自 list_workspaces）或当前项目目录本地路径（如 C:/aProject/my-repo）；省略时在固定路由/单工作区/支持 roots 的客户端下自动识别"
+  );
+
+export interface PinnedWorkspaceInfo {
+  id: string;
+  root: string;
+  name: string;
+}
+
+export interface CreateMcpServerOptions {
+  mode: "hub" | "pinned" | "isolated";
+  manager?: WorkspaceManager;
+  pinnedWorkspace?: PinnedWorkspaceInfo;
+  requestWorkspace?: string;
+  hubUrl?: string;
+}
+
+interface ResolvedWorkspace {
+  id: string;
+  root: string;
+  name: string;
+}
+
+type WorkspaceResolution =
+  | { ok: true; workspace: ResolvedWorkspace }
+  | { ok: false; error: Record<string, unknown> };
+
+function workspaceMarkdownBanner(ws: ResolvedWorkspace): string {
+  return `> Workspace: ${ws.name} (${ws.id}) · \`${ws.root}\`\n\n`;
+}
+
+function summarizePinnedWorkspace(pinned: PinnedWorkspaceInfo): WorkspaceSummaryItem {
+  const exists = fs.existsSync(pinned.root) && hasThoughtchainDir(pinned.root);
+  const graphs = exists ? listWorkspaceGraphs(pinned.root) : [];
+  const pendingPatches = exists ? listPendingPatches(pinned.root) : [];
+  return {
+    id: pinned.id,
+    name: pinned.name,
+    root: pinned.root,
+    exists,
+    graphCount: graphs.length,
+    errorGraphCount: graphs.filter((g) => !g.valid).length,
+    pendingPatchCount: pendingPatches.length,
+    hasExternalChange: false,
+    watched: false,
+    pinned: true,
+    addedAt: new Date(0).toISOString()
+  };
+}
+
+function normalizeServerOptions(
+  workspaceDirOrOptions?: string | CreateMcpServerOptions
+): CreateMcpServerOptions {
+  if (workspaceDirOrOptions && typeof workspaceDirOrOptions === "object") {
+    return workspaceDirOrOptions;
+  }
+  const root = normalizePathBestEffort(resolveWorkspaceRoot(workspaceDirOrOptions));
+  const id = generateWorkspaceSlug(root, new Set());
+  return {
+    mode: "pinned",
+    pinnedWorkspace: {
+      id,
+      root,
+      name: path.basename(root) || id
+    }
+  };
+}
+
 /**
- * Creates the ThoughtChain MCP Server with 9 tools:
- * 8 read-only discovery/compiler tools + 1 patch-only proposal tool,
+ * Creates the ThoughtChain MCP Server with 10 tools:
+ * 1 workspace discovery tool (`list_workspaces`) +
+ * 8 read-only graph discovery/compiler tools +
+ * 1 patch-only proposal tool (`propose_graph_patch`),
  * plus native MCP instructions and `plan_execution` / `decouple_tasks` prompts.
  * Deliberately exposes NO direct graph write tool.
  */
-export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
-  const workspaceRoot = resolveWorkspaceRoot(workspaceDir);
-  const pendingSummary = (graphId: string) => {
+export function createThoughtChainMcpServer(
+  workspaceDirOrOptions?: string | CreateMcpServerOptions
+): McpServer {
+  const options = normalizeServerOptions(workspaceDirOrOptions);
+  const { mode, manager, pinnedWorkspace, requestWorkspace, hubUrl } = options;
+
+  const listAllWorkspaces = (): WorkspaceSummaryItem[] => {
+    if (manager) {
+      if (pinnedWorkspace && mode === "pinned") {
+        const entry = manager.getEntry(pinnedWorkspace.id);
+        return entry ? [manager.summarizeEntry(entry)] : [summarizePinnedWorkspace(pinnedWorkspace)];
+      }
+      return manager.listWorkspaces();
+    }
+    if (pinnedWorkspace) {
+      return [summarizePinnedWorkspace(pinnedWorkspace)];
+    }
+    return [];
+  };
+
+  const resolveWorkspace = async (toolArgWorkspace?: string): Promise<WorkspaceResolution> => {
+    const explicit = toolArgWorkspace?.trim() || requestWorkspace?.trim() || undefined;
+
+    // 1. Pinned / Isolated routing (e.g. /w/:wsId/mcp, --isolated, tchain mcp <dir>)
+    if (pinnedWorkspace) {
+      if (explicit) {
+        const matchesId = explicit === pinnedWorkspace.id;
+        const matchesDirectPath = sameWorkspacePath(
+          normalizePathBestEffort(explicit),
+          pinnedWorkspace.root
+        );
+        const foundAncestor = findThoughtchainWorkspaceRoot(explicit);
+        const matchesAncestor = Boolean(
+          foundAncestor && sameWorkspacePath(foundAncestor, pinnedWorkspace.root)
+        );
+        if (!matchesId && !matchesDirectPath && !matchesAncestor) {
+          return {
+            ok: false,
+            error: {
+              ok: false,
+              code: "WORKSPACE_PINNED_MISMATCH",
+              message: `当前 MCP 连接已固定绑定工作区 "${pinnedWorkspace.id}"，禁止跨区访问 "${explicit}"。`,
+              pinnedWorkspace: {
+                id: pinnedWorkspace.id,
+                name: pinnedWorkspace.name,
+                root: pinnedWorkspace.root
+              },
+              requestedWorkspace: explicit
+            }
+          };
+        }
+      }
+      return {
+        ok: true,
+        workspace: {
+          id: pinnedWorkspace.id,
+          root: pinnedWorkspace.root,
+          name: pinnedWorkspace.name
+        }
+      };
+    }
+
+    if (!manager) {
+      return {
+        ok: false,
+        error: {
+          ok: false,
+          code: "WORKSPACE_NOT_RESOLVED",
+          message: "未配置工作区管理器，无法定位目标工作区。",
+          registeredWorkspaces: [],
+          hint: "请通过 tchain serve 启动全局 Hub 或显式指定工作区目录。"
+        }
+      };
+    }
+
+    // 2. Hub dynamic routing with explicit workspace specifier (ID or local path)
+    if (explicit) {
+      const byId = manager.getEntry(explicit);
+      if (byId) {
+        if (!fs.existsSync(byId.root) || !hasThoughtchainDir(byId.root)) {
+          return {
+            ok: false,
+            error: {
+              ok: false,
+              code: "WORKSPACE_NOT_FOUND",
+              message: `已注册工作区 "${byId.id}" 对应的目录不存在或缺少 .thoughtchain/：${byId.root}`,
+              workspaceId: byId.id,
+              workspaceRoot: byId.root
+            }
+          };
+        }
+        return {
+          ok: true,
+          workspace: { id: byId.id, root: byId.root, name: byId.name }
+        };
+      }
+
+      const byRegisteredPath = manager.findEntryByPath(explicit);
+      if (byRegisteredPath) {
+        if (!fs.existsSync(byRegisteredPath.root) || !hasThoughtchainDir(byRegisteredPath.root)) {
+          return {
+            ok: false,
+            error: {
+              ok: false,
+              code: "WORKSPACE_NOT_FOUND",
+              message: `工作区 "${byRegisteredPath.id}" 对应的目录不存在或缺少 .thoughtchain/：${byRegisteredPath.root}`,
+              workspaceId: byRegisteredPath.id,
+              workspaceRoot: byRegisteredPath.root
+            }
+          };
+        }
+        return {
+          ok: true,
+          workspace: {
+            id: byRegisteredPath.id,
+            root: byRegisteredPath.root,
+            name: byRegisteredPath.name
+          }
+        };
+      }
+
+      // Auto-discover & idempotently register valid local directory path
+      const foundRoot = findThoughtchainWorkspaceRoot(explicit);
+      if (foundRoot) {
+        const registered = await manager.ensureRegisteredByPath(foundRoot);
+        if (registered) {
+          return {
+            ok: true,
+            workspace: { id: registered.id, root: registered.root, name: registered.name }
+          };
+        }
+      }
+
+      const looksLikeExistingDir = (() => {
+        try {
+          return fs.existsSync(path.resolve(explicit));
+        } catch {
+          return false;
+        }
+      })();
+
+      return {
+        ok: false,
+        error: {
+          ok: false,
+          code: "WORKSPACE_NOT_FOUND",
+          message: looksLikeExistingDir
+            ? `目录 "${explicit}" 及其父目录中未找到 .thoughtchain/（未执行 tchain init）。`
+            : `未找到工作区 "${explicit}"。`,
+          registeredWorkspaces: manager.listWorkspaces().map((w) => ({
+            id: w.id,
+            name: w.name,
+            root: w.root
+          })),
+          hint: looksLikeExistingDir
+            ? "请先在该项目根目录执行 `tchain init` 初始化 .thoughtchain/。"
+            : "请先调用 list_workspaces 查看已注册工作区 ID，或在 workspace 参数中传入已初始化项目的本地绝对路径。"
+        }
+      };
+    }
+
+    // 3. No explicit workspace specifier -> Fail-Closed when ambiguous or empty
+    const registered = manager.listWorkspaces();
+    if (registered.length === 0) {
+      return {
+        ok: false,
+        error: {
+          ok: false,
+          code: "WORKSPACE_NOT_RESOLVED",
+          message: "当前 Hub 尚未注册任何工作区，无法定位目标工作区。",
+          registeredWorkspaces: [],
+          hint: "请在 workspace 参数传入当前项目本地路径（含 .thoughtchain/），或先运行 `tchain workspace add <dir>`。"
+        }
+      };
+    }
+
+    if (registered.length === 1) {
+      const sole = registered[0]!;
+      if (!sole.exists) {
+        return {
+          ok: false,
+          error: {
+            ok: false,
+            code: "WORKSPACE_NOT_FOUND",
+            message: `唯一注册的工作区 "${sole.id}" 目录已失效：${sole.root}`,
+            workspaceId: sole.id,
+            workspaceRoot: sole.root
+          }
+        };
+      }
+      return {
+        ok: true,
+        workspace: { id: sole.id, root: sole.root, name: sole.name }
+      };
+    }
+
+    return {
+      ok: false,
+      error: {
+        ok: false,
+        code: "WORKSPACE_AMBIGUOUS",
+        message: `当前 Hub 共注册了 ${registered.length} 个工作区，未指定目标工作区，拒绝猜测执行。`,
+        candidates: registered.map((w) => ({
+          id: w.id,
+          name: w.name,
+          root: w.root,
+          exists: w.exists,
+          graphCount: w.graphCount,
+          pendingPatchCount: w.pendingPatchCount
+        })),
+        hint: "请在工具参数 workspace 中显式传入目标工作区 ID（来自 list_workspaces）或当前项目根目录绝对路径。"
+      }
+    };
+  };
+
+  const pendingSummary = (workspaceRoot: string, graphId: string) => {
     const pending = listPendingPatches(workspaceRoot, graphId);
-    return pending.length ? { count: pending.length, items: pending.map(({ patch, touched }) => ({
-      id: patch.id, title: patch.title, createdAt: patch.createdAt, touchedNodeIds: touched.nodeIds
-    })) } : undefined;
+    return pending.length
+      ? {
+          count: pending.length,
+          items: pending.map(({ patch, touched }) => ({
+            id: patch.id,
+            title: patch.title,
+            createdAt: patch.createdAt,
+            touchedNodeIds: touched.nodeIds
+          }))
+        }
+      : undefined;
   };
 
   const server = new McpServer(
@@ -78,14 +385,54 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     }
   );
 
+  // 0. list_workspaces (always available, read-only discovery)
+  server.tool(
+    "list_workspaces",
+    "列出当前 tchain Hub 注册的全部项目工作区（含 ID、展示名、本地绝对路径、图谱数与待审 Patch 数）及统一工作台地址。使用全局唯一 HTTP MCP 时，可先调用本工具确认目标工作区 ID，或直接将当前项目绝对路径传入各工具的 workspace 参数。",
+    {},
+    async () => {
+      const workspaces = listAllWorkspaces();
+      const activeWorkspace = pinnedWorkspace
+        ? pinnedWorkspace.id
+        : workspaces.length === 1
+          ? workspaces[0]!.id
+          : null;
+
+      return jsonTextResult({
+        ok: true,
+        mode,
+        activeWorkspace,
+        rootsDetected: [] as string[],
+        hubUrl: hubUrl ?? null,
+        workspaces: workspaces.map((w) => ({
+          id: w.id,
+          name: w.name,
+          root: w.root,
+          exists: w.exists,
+          graphCount: w.graphCount,
+          pendingPatchCount: w.pendingPatchCount,
+          inCurrentRoots: false,
+          pinned: w.pinned,
+          ...(w.lastOpenedAt ? { lastOpenedAt: w.lastOpenedAt } : {})
+        }))
+      });
+    }
+  );
+
   // 1. list_graphs
   server.tool(
     "list_graphs",
-    "列出当前工作区的所有思维链图谱及其元数据、当前哈希、状态计数、焦点节点列表和待审 Patch 数量。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
-    {},
-    async () => {
-      const graphs = listWorkspaceGraphs(workspaceRoot);
-      const pendingPatches = listPendingPatches(workspaceRoot);
+    "列出目标工作区的所有思维链图谱及其元数据、当前哈希、状态计数、焦点节点列表和待审 Patch 数量。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
+    {
+      workspace: WORKSPACE_ARG_SCHEMA
+    },
+    async ({ workspace }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
+      const graphs = listWorkspaceGraphs(ws.root);
+      const pendingPatches = listPendingPatches(ws.root);
       const pendingByGraph = new Map<string, number>();
       for (const rec of pendingPatches) {
         pendingByGraph.set(
@@ -96,7 +443,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
 
       return jsonTextResult({
         ok: true,
-        workspaceRoot,
+        workspaceId: ws.id,
+        workspaceRoot: ws.root,
         graphs: graphs.map((g) => ({
           ...g,
           pendingPatchCount: pendingByGraph.get(g.id) ?? 0
@@ -110,6 +458,7 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     "get_graph_overview",
     "获取指定图谱的顶层结构概览、关键决策/里程碑、当前进行中与下一步焦点分支、已搁置路线与已否决节点。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
     {
+      workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).describe("图谱 ID（如 announcement-pipeline）"),
       maxDepth: z
         .number()
@@ -119,16 +468,28 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         .optional()
         .describe("结构树展开深度，默认 2")
     },
-    async ({ graphId, maxDepth }) => {
+    async ({ workspace, graphId, maxDepth }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
       try {
-        const loaded = readValidatedGraph(workspaceRoot, graphId);
+        const loaded = readValidatedGraph(ws.root, graphId);
         const overview = getGraphOverview(loaded.graph, maxDepth ?? 2);
-        const pendingPatches = pendingSummary(loaded.graph.id);
-        return jsonTextResult({ ok: true, overview, ...(pendingPatches ? { pendingPatches } : {}) });
+        const pendingPatches = pendingSummary(ws.root, loaded.graph.id);
+        return jsonTextResult({
+          ok: true,
+          workspaceId: ws.id,
+          workspaceRoot: ws.root,
+          overview,
+          ...(pendingPatches ? { pendingPatches } : {})
+        });
       } catch (err) {
         return jsonTextResult(
           {
             ok: false,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
             code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "GRAPH_ERROR",
             message: err instanceof Error ? err.message : String(err)
           },
@@ -143,6 +504,7 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     "get_node_context",
     "上下文编译器：为指定节点生成固定 6 段裁剪上下文包（①全局目标 ②决策来路 ③避坑约束 ④可恢复路线 ⑤当前任务与邻接节点 ⑥关联证据路径），默认输出 Markdown。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
     {
+      workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).describe("图谱 ID"),
       nodeId: z.string().min(1).describe("目标节点 ID（如 K3）"),
       format: z
@@ -156,25 +518,33 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         .optional()
         .describe("最大估算 token 数；超出时按 ⑥ → ④ → ② 顺序裁剪")
     },
-    async ({ graphId, nodeId, format, maxTokens }) => {
+    async ({ workspace, graphId, nodeId, format, maxTokens }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
       try {
-        const loaded = readValidatedGraph(workspaceRoot, graphId);
+        const loaded = readValidatedGraph(ws.root, graphId);
         const compiled = compileContext(loaded.graph, nodeId, {
           format: format ?? "md",
           maxTokens
         });
-        const pendingPatches = pendingSummary(loaded.graph.id);
+        const pendingPatches = pendingSummary(ws.root, loaded.graph.id);
         if (compiled.format === "md") {
           const touching = pendingPatches?.items.filter((item) => item.touchedNodeIds.includes(nodeId));
-          const notice = !pendingPatches ? "" : touching?.length
-            ? `⚠️ 注意：当前节点 ${nodeId} 已被待审提案 ${touching.map((item) => item.id).join("、")} 涉及；修改前请调用 list_pending_patches 确认。\n\n`
-            : `当前图谱共有 ${pendingPatches.count} 份待审提案，修改前可调用 list_pending_patches 确认。\n\n`;
+          const notice = !pendingPatches
+            ? ""
+            : touching?.length
+              ? `⚠️ 注意：当前节点 ${nodeId} 已被待审提案 ${touching.map((item) => item.id).join("、")} 涉及；修改前请调用 list_pending_patches 确认。\n\n`
+              : `当前图谱共有 ${pendingPatches.count} 份待审提案，修改前可调用 list_pending_patches 确认。\n\n`;
           return {
-            content: [{ type: "text" as const, text: notice + compiled.text }]
+            content: [{ type: "text" as const, text: workspaceMarkdownBanner(ws) + notice + compiled.text }]
           };
         }
         return jsonTextResult({
           ok: true,
+          workspaceId: ws.id,
+          workspaceRoot: ws.root,
           estimatedTokens: compiled.estimatedTokens,
           data: compiled.data,
           ...(pendingPatches ? { pendingPatches } : {})
@@ -183,6 +553,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         return jsonTextResult(
           {
             ok: false,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
             code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "CONTEXT_ERROR",
             message: err instanceof Error ? err.message : String(err)
           },
@@ -197,16 +569,23 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     "search_nodes",
     "按关键词（匹配 ID/标题/说明/结论/状态备注/指标/附件）和可选状态检索图谱节点。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
     {
+      workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).describe("图谱 ID"),
       query: z.string().default("").describe("搜索关键词（多个词以空格分隔）"),
       status: StatusSchema.optional().describe("可选：按有效状态或显式状态过滤")
     },
-    async ({ graphId, query, status }) => {
+    async ({ workspace, graphId, query, status }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
       try {
-        const loaded = readValidatedGraph(workspaceRoot, graphId);
+        const loaded = readValidatedGraph(ws.root, graphId);
         const hits = searchNodes(loaded.graph, query, status);
         return jsonTextResult({
           ok: true,
+          workspaceId: ws.id,
+          workspaceRoot: ws.root,
           graphId: loaded.graph.id,
           count: hits.length,
           hits
@@ -215,6 +594,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         return jsonTextResult(
           {
             ok: false,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
             code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "SEARCH_ERROR",
             message: err instanceof Error ? err.message : String(err)
           },
@@ -229,6 +610,7 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     "get_graph_activity",
     "时间维度的活动简报 / 周报素材编译器。按节点 createdAt / updatedAt / statusChangedAt 提取指定时间窗内的完成、推进、阻塞/搁置/否决与新增节点，并附带当前持续阻塞、无更新进行中节点及下一步就绪前沿；省略 graphId 时自动汇总工作区全部图谱。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
     {
+      workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).optional().describe("可选，图谱 ID；省略时自动汇总工作区所有有效图谱"),
       since: z
         .string()
@@ -244,7 +626,11 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         .describe("最大估算 token 数；超出时按 ⑥ → ④ → ⑤(进行中) → ② 顺序裁剪"),
       includeNext: z.boolean().optional().describe("是否包含「⑥ 下一步就绪前沿」，默认 true")
     },
-    async ({ graphId, since, until, format, maxTokens, includeNext }) => {
+    async ({ workspace, graphId, since, until, format, maxTokens, includeNext }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
       try {
         const opts = {
           since,
@@ -254,32 +640,36 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           includeNext: includeNext ?? true
         };
         if (graphId) {
-          const loaded = readValidatedGraph(workspaceRoot, graphId);
+          const loaded = readValidatedGraph(ws.root, graphId);
           const compiled = compileActivity(loaded.graph, opts);
           if (compiled.format === "md") {
             return {
-              content: [{ type: "text" as const, text: compiled.text }]
+              content: [{ type: "text" as const, text: workspaceMarkdownBanner(ws) + compiled.text }]
             };
           }
           return jsonTextResult({
             ok: true,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
             estimatedTokens: compiled.estimatedTokens,
             data: compiled.data
           });
         }
 
-        const { graphs, skipped } = loadWorkspaceValidGraphs(workspaceRoot);
+        const { graphs, skipped } = loadWorkspaceValidGraphs(ws.root);
         const compiled = compileWorkspaceActivity(graphs, {
           ...opts,
           skippedGraphs: skipped
         });
         if (compiled.format === "md") {
           return {
-            content: [{ type: "text" as const, text: compiled.text }]
+            content: [{ type: "text" as const, text: workspaceMarkdownBanner(ws) + compiled.text }]
           };
         }
         return jsonTextResult({
           ok: true,
+          workspaceId: ws.id,
+          workspaceRoot: ws.root,
           estimatedTokens: compiled.estimatedTokens,
           data: compiled.data
         });
@@ -288,6 +678,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           return jsonTextResult(
             {
               ok: false,
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
               code: err.code,
               message: err.message,
               hint: err.hint
@@ -299,6 +691,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           return jsonTextResult(
             {
               ok: false,
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
               code: "VALIDATION_ERROR",
               message: err.message,
               diagnostics: err.diagnostics
@@ -309,6 +703,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         return jsonTextResult(
           {
             ok: false,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
             code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "ACTIVITY_ERROR",
             message: err instanceof Error ? err.message : String(err)
           },
@@ -323,6 +719,7 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     "get_planning_brief",
     "执行排期素材与规约编译器（只读）。当用户询问图谱的任务优先级、执行顺序、先做什么或制定推进计划时，必须优先调用本工具。确定性提取指定图谱（或子树）的未完成任务、DAG 依赖边、全图就绪前沿、阻塞项、下游解锁力与关键路径深度，默认附带标准排期与 .thoughtchain/plans/<graphId>.md 落盘/挂载规约。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
     {
+      workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).describe("图谱 ID（如 announcement-source-replacement）"),
       nodeId: z
         .string()
@@ -344,10 +741,14 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         .optional()
         .describe("是否附带「⑥ 排期与落盘规约」，默认 true")
     },
-    async ({ graphId, nodeId, format, maxTokens, includeGuide }) => {
+    async ({ workspace, graphId, nodeId, format, maxTokens, includeGuide }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
       try {
-        const loaded = readValidatedGraph(workspaceRoot, graphId);
-        const planDocMeta = inspectPlanDoc(workspaceRoot, loaded.graph.id);
+        const loaded = readValidatedGraph(ws.root, graphId);
+        const planDocMeta = inspectPlanDoc(ws.root, loaded.graph.id);
         const compiled = compilePlanningBrief(loaded.graph, {
           scopeNodeId: nodeId,
           format: format ?? "md",
@@ -361,11 +762,13 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         };
         if (compiled.format === "md") {
           return {
-            content: [{ type: "text" as const, text: compiled.text }]
+            content: [{ type: "text" as const, text: workspaceMarkdownBanner(ws) + compiled.text }]
           };
         }
         return jsonTextResult({
           ok: true,
+          workspaceId: ws.id,
+          workspaceRoot: ws.root,
           estimatedTokens: compiled.estimatedTokens,
           planDoc,
           data: compiled.data
@@ -375,6 +778,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           return jsonTextResult(
             {
               ok: false,
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
               code: err.code,
               message: err.message,
               hint: err.hint
@@ -386,6 +791,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           return jsonTextResult(
             {
               ok: false,
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
               code: "VALIDATION_ERROR",
               message: err.message,
               diagnostics: err.diagnostics
@@ -396,6 +803,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         return jsonTextResult(
           {
             ok: false,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
             code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "PLAN_BRIEF_ERROR",
             message: err instanceof Error ? err.message : String(err)
           },
@@ -410,6 +819,7 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     "get_decoupling_brief",
     "任务与架构解耦诊断编译器（只读）。当用户询问工作区或某图谱还有哪些任务可以解耦、如何打破串行瓶颈、拆出多人或多 Agent 并行分支、或审查过度耦合的依赖边时，必须优先调用本工具。省略 graphId 时扫描全工作区各图谱的串行拥堵度；指定 graphId 时确定性输出关键路径骨架、反事实瓶颈边增益、容器级大坝边、单点门神与独立支流画像，默认附带《解耦自审与两阶段提案规约》（先输出方案供人工审阅，确认后再调用 propose_graph_patch）。",
     {
+      workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z
         .string()
         .min(1)
@@ -442,11 +852,15 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         .optional()
         .describe("是否附带「⑦ 任务与架构解耦自审与两阶段提案规约」，默认 true")
     },
-    async ({ graphId, nodeId, format, maxTokens, topEdges, includeGuide }) => {
+    async ({ workspace, graphId, nodeId, format, maxTokens, topEdges, includeGuide }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
       try {
         if (!graphId) {
-          const { graphs, skipped } = loadWorkspaceValidGraphs(workspaceRoot);
-          const pendingPatches = listPendingPatches(workspaceRoot);
+          const { graphs, skipped } = loadWorkspaceValidGraphs(ws.root);
+          const pendingPatches = listPendingPatches(ws.root);
           const pendingPatchCounts: Record<string, number> = {};
           for (const rec of pendingPatches) {
             pendingPatchCounts[rec.patch.graphId] =
@@ -461,18 +875,20 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           });
           if (compiled.format === "md") {
             return {
-              content: [{ type: "text" as const, text: compiled.text }]
+              content: [{ type: "text" as const, text: workspaceMarkdownBanner(ws) + compiled.text }]
             };
           }
           return jsonTextResult({
             ok: true,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
             estimatedTokens: compiled.estimatedTokens,
             data: compiled.data
           });
         }
 
-        const loaded = readValidatedGraph(workspaceRoot, graphId);
-        const planDocMeta = inspectPlanDoc(workspaceRoot, loaded.graph.id);
+        const loaded = readValidatedGraph(ws.root, graphId);
+        const planDocMeta = inspectPlanDoc(ws.root, loaded.graph.id);
         const compiled = compileDecouplingBrief(loaded.graph, {
           scopeNodeId: nodeId,
           format: format ?? "md",
@@ -481,17 +897,19 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           includeGuide: includeGuide ?? true,
           planDoc: planDocMeta
         });
-        const pendingPatches = pendingSummary(loaded.graph.id);
+        const pendingPatches = pendingSummary(ws.root, loaded.graph.id);
         if (compiled.format === "md") {
           const notice = pendingPatches
             ? `⚠️ 注意：当前图谱共有 ${pendingPatches.count} 份待审提案（${pendingPatches.items.map((item) => item.id).join("、")}）；在用户确认方案、准备提交解耦 Patch 前请先调用 list_pending_patches 确认重叠。\n\n`
             : "";
           return {
-            content: [{ type: "text" as const, text: notice + compiled.text }]
+            content: [{ type: "text" as const, text: workspaceMarkdownBanner(ws) + notice + compiled.text }]
           };
         }
         return jsonTextResult({
           ok: true,
+          workspaceId: ws.id,
+          workspaceRoot: ws.root,
           estimatedTokens: compiled.estimatedTokens,
           data: compiled.data,
           ...(pendingPatches ? { pendingPatches } : {})
@@ -501,6 +919,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           return jsonTextResult(
             {
               ok: false,
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
               code: err.code,
               message: err.message,
               hint: err.hint
@@ -512,6 +932,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           return jsonTextResult(
             {
               ok: false,
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
               code: "VALIDATION_ERROR",
               message: err.message,
               diagnostics: err.diagnostics
@@ -522,6 +944,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         return jsonTextResult(
           {
             ok: false,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
             code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "DECOUPLING_BRIEF_ERROR",
             message: err instanceof Error ? err.message : String(err)
           },
@@ -536,21 +960,43 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     "list_pending_patches",
     "列出工作区或指定图谱所有待审提案（最新在前），包含理由、触达节点/边、当前冲突评估、跨提案重叠关系与操作清单。修改前若已有待审提案，请先检查是否应融合并通过 supersedes 替代旧案。",
     {
+      workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).optional().describe("可选：仅列出指定图谱"),
       includeOps: z.boolean().optional().describe("默认 true；false 时省略 ops 以节省 token")
     },
-    async ({ graphId, includeOps }) => {
-      const patches = listPendingPatches(workspaceRoot, graphId).map(({ patch, relFile, touched, overlap, evaluation }) => ({
-        id: patch.id, graphId: patch.graphId, title: patch.title, author: patch.author,
-        rationale: patch.rationale, createdAt: patch.createdAt, baseHash: patch.baseHash,
-        supersedes: patch.supersedes ?? [], file: relFile,
-        summary: evaluation?.summary ?? summarizeOps(patch.ops),
-        touchedNodeIds: touched.nodeIds, touchedEdgeKeys: touched.edgeKeys,
-        isStale: evaluation?.isStale ?? false, hasConflicts: evaluation?.hasConflicts ?? false,
-        conflictCount: evaluation?.conflictCount ?? 0, ...overlap,
-        ...(includeOps !== false ? { ops: patch.ops } : {})
-      }));
-      return jsonTextResult({ ok: true, workspaceRoot, count: patches.length, patches });
+    async ({ workspace, graphId, includeOps }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
+      const patches = listPendingPatches(ws.root, graphId).map(
+        ({ patch, relFile, touched, overlap, evaluation }) => ({
+          id: patch.id,
+          graphId: patch.graphId,
+          title: patch.title,
+          author: patch.author,
+          rationale: patch.rationale,
+          createdAt: patch.createdAt,
+          baseHash: patch.baseHash,
+          supersedes: patch.supersedes ?? [],
+          file: relFile,
+          summary: evaluation?.summary ?? summarizeOps(patch.ops),
+          touchedNodeIds: touched.nodeIds,
+          touchedEdgeKeys: touched.edgeKeys,
+          isStale: evaluation?.isStale ?? false,
+          hasConflicts: evaluation?.hasConflicts ?? false,
+          conflictCount: evaluation?.conflictCount ?? 0,
+          ...overlap,
+          ...(includeOps !== false ? { ops: patch.ops } : {})
+        })
+      );
+      return jsonTextResult({
+        ok: true,
+        workspaceId: ws.id,
+        workspaceRoot: ws.root,
+        count: patches.length,
+        patches
+      });
     }
   );
 
@@ -559,6 +1005,7 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
     "propose_graph_patch",
     "提交思维链图谱变更提案（Patch）。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。服务端会立即执行完整语义校验，合法时写入 .thoughtchain/patches/ 待用户在工作台审查后落盘；不合法时返回带 code/path/hint 的结构化错误供自行修正。节点时间戳（createdAt / updatedAt / statusChangedAt）由系统在应用时自动维护，无需在 ops 中填写。",
     {
+      workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).describe("目标图谱 ID"),
       title: z.string().min(1).describe("本次变更提案的简短标题"),
       rationale: z.string().describe("变更原因与依据说明"),
@@ -572,10 +1019,14 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           "按顺序执行的原子操作列表（add_node / update_node / remove_node / add_edge / remove_edge）"
         )
     },
-    async ({ graphId, title, rationale, author, ops, supersedes, allowOverlap }) => {
+    async ({ workspace, graphId, title, rationale, author, ops, supersedes, allowOverlap }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
       try {
         const result = await proposePatch({
-          workspaceRoot,
+          workspaceRoot: ws.root,
           graphId,
           title,
           rationale,
@@ -584,8 +1035,16 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           allowOverlap,
           ops
         });
+        manager?.notifyPatchesUpdated(ws.id, result.patch.graphId, path.basename(result.filePath));
+        const workbenchUrl = hubUrl
+          ? `${hubUrl.replace(/\/+$/, "")}/?workspace=${encodeURIComponent(ws.id)}&graph=${encodeURIComponent(result.patch.graphId)}`
+          : undefined;
+
         return jsonTextResult({
           ok: true,
+          workspaceId: ws.id,
+          workspaceRoot: ws.root,
+          ...(workbenchUrl ? { workbenchUrl } : {}),
           patchId: result.patch.id,
           graphId: result.patch.graphId,
           baseHash: result.patch.baseHash,
@@ -593,21 +1052,36 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
           summary: result.summary,
           supersededPatchIds: result.supersededPatchIds,
           pendingCount: result.pendingCount,
-          pendingNotice: result.pendingCount >= 2
-            ? `当前图谱已积压 ${result.pendingCount} 份待审提案，请提醒用户先在工作台审查后再继续叠加`
-            : "提案已提交，请提醒用户前往工作台审查。",
+          pendingNotice:
+            result.pendingCount >= 2
+              ? `当前图谱已积压 ${result.pendingCount} 份待审提案，请提醒用户先在工作台审查后再继续叠加${workbenchUrl ? `（${workbenchUrl}）` : ""}`
+              : `提案已提交，请提醒用户前往工作台审查${workbenchUrl ? `（${workbenchUrl}）` : ""}。`,
           warnings: result.patch.diagnostics
         });
       } catch (err) {
         if (err instanceof PendingPatchOverlapError) {
-          return jsonTextResult({ ok: false, code: err.code, message: err.message,
-            overlaps: err.overlaps, hint: err.hint }, true);
+          return jsonTextResult(
+            {
+              ok: false,
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
+              code: err.code,
+              message: err.message,
+              overlaps: err.overlaps,
+              hint: err.hint
+            },
+            true
+          );
         }
         if (err instanceof ApplyError) {
           return jsonTextResult(
             {
               ok: false,
-              code: err.diagnostics.some((d) => d.code === "INVALID_SUPERSEDES") ? "INVALID_SUPERSEDES" : "VALIDATION_ERROR",
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
+              code: err.diagnostics.some((d) => d.code === "INVALID_SUPERSEDES")
+                ? "INVALID_SUPERSEDES"
+                : "VALIDATION_ERROR",
               message: err.message,
               diagnostics: err.diagnostics
             },
@@ -617,6 +1091,8 @@ export function createThoughtChainMcpServer(workspaceDir?: string): McpServer {
         return jsonTextResult(
           {
             ok: false,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
             code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "PROPOSE_ERROR",
             message: err instanceof Error ? err.message : String(err)
           },
@@ -710,9 +1186,79 @@ export async function runMcpStdioServer(workspaceDir?: string): Promise<void> {
   await server.connect(transport);
 }
 
-/** Each request has isolated protocol state; all clients share the host process. */
+/** Handles stateless Streamable HTTP MCP requests against a Hub or isolated WorkspaceManager. */
+export async function handleHubMcpHttpRequest(
+  manager: WorkspaceManager,
+  request: Request,
+  options?: { pinnedWorkspaceId?: string; hubUrl?: string }
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+
+  let queryWorkspace: string | undefined;
+  try {
+    const url = new URL(request.url);
+    queryWorkspace = url.searchParams.get("workspace") ?? undefined;
+  } catch {
+    queryWorkspace = undefined;
+  }
+  const headerWorkspace = request.headers.get("x-tchain-workspace") ?? undefined;
+  const requestWorkspace = headerWorkspace?.trim() || queryWorkspace?.trim() || undefined;
+
+  let serverOptions: CreateMcpServerOptions;
+  if (options?.pinnedWorkspaceId) {
+    const entry = manager.getEntry(options.pinnedWorkspaceId);
+    if (!entry) {
+      return new Response(
+        JSON.stringify({
+          ok: false,
+          code: "WORKSPACE_NOT_FOUND",
+          message: `Workspace not found: ${options.pinnedWorkspaceId}`
+        }),
+        { status: 404, headers: { "Content-Type": "application/json; charset=utf-8" } }
+      );
+    }
+    serverOptions = {
+      mode: manager.mode === "isolated" ? "isolated" : "pinned",
+      manager,
+      pinnedWorkspace: { id: entry.id, root: entry.root, name: entry.name },
+      requestWorkspace,
+      hubUrl: options.hubUrl
+    };
+  } else if (manager.mode === "isolated") {
+    const sole = manager.getRegistry().workspaces[0]!;
+    serverOptions = {
+      mode: "isolated",
+      manager,
+      pinnedWorkspace: { id: sole.id, root: sole.root, name: sole.name },
+      requestWorkspace,
+      hubUrl: options?.hubUrl
+    };
+  } else {
+    serverOptions = {
+      mode: "hub",
+      manager,
+      requestWorkspace,
+      hubUrl: options?.hubUrl
+    };
+  }
+
+  const server = createThoughtChainMcpServer(serverOptions);
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true
+  });
+  try {
+    await server.connect(transport);
+    return await transport.handleRequest(request);
+  } finally {
+    await server.close();
+  }
+}
+
+/** Legacy single-workspace HTTP MCP handler (kept for compatibility). */
 export async function handleMcpHttpRequest(workspaceRoot: string, request: Request): Promise<Response> {
-  // These tools need neither server-initiated messages nor persistent sessions.
   if (request.method !== "POST") {
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }

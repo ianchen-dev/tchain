@@ -152,6 +152,7 @@ function MermaidBlock({ chart }: { chart: string }) {
 }
 
 export function MarkdownPreview() {
+  const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
   const workspaceRoot = useWorkbenchStore((s) => s.workspaceRoot);
   const previewHistory = useWorkbenchStore((s) => s.previewHistory);
   const previewIndex = useWorkbenchStore((s) => s.previewIndex);
@@ -178,7 +179,7 @@ export function MarkdownPreview() {
     setLoading(true);
     setError(null);
 
-    fetchWorkspaceTextFile(currentDoc.path)
+    fetchWorkspaceTextFile(currentDoc.path, activeWorkspaceId)
       .then((text) => {
         if (active) {
           setContent(text);
@@ -195,7 +196,7 @@ export function MarkdownPreview() {
     return () => {
       active = false;
     };
-  }, [currentDoc, previewReloadNonce]);
+  }, [currentDoc, previewReloadNonce, activeWorkspaceId]);
 
   if (!currentDoc) return null;
 
@@ -240,7 +241,7 @@ export function MarkdownPreview() {
 
         <div className="tc-md-actions">
           <a
-            href={buildWorkspaceFileUrl(currentDoc.path)}
+            href={buildWorkspaceFileUrl(currentDoc.path, activeWorkspaceId)}
             target="_blank"
             rel="noopener noreferrer"
             className="tc-tool-btn tc-tool-sm"
@@ -323,7 +324,7 @@ export function MarkdownPreview() {
                   }
                   return (
                     <a
-                      href={buildWorkspaceFileUrl(targetPath)}
+                      href={buildWorkspaceFileUrl(targetPath, activeWorkspaceId)}
                       target="_blank"
                       rel="noopener noreferrer"
                       {...rest}
@@ -336,7 +337,10 @@ export function MarkdownPreview() {
                   if (!src) return null;
                   const resolvedSrc = /^https?:\/\/|^data:/i.test(src)
                     ? src
-                    : buildWorkspaceFileUrl(resolveRelativePosixPath(currentDoc.path, src));
+                    : buildWorkspaceFileUrl(
+                        resolveRelativePosixPath(currentDoc.path, src),
+                        activeWorkspaceId
+                      );
                   return <img src={resolvedSrc} alt={alt ?? ""} loading="lazy" {...rest} />;
                 },
                 code(codeProps: ComponentPropsWithoutRef<"code">) {

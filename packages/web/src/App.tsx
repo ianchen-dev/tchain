@@ -7,8 +7,10 @@ import { InspectorDrawer } from "./components/InspectorDrawer.js";
 import { PatchReviewDrawer } from "./components/PatchReviewDrawer.js";
 import { TopBar } from "./components/TopBar.js";
 import { WorkbenchCanvas } from "./components/WorkbenchCanvas.js";
+import { WorkspaceManagerModal } from "./components/WorkspaceManagerModal.js";
 import { STATUS_META } from "./components/statusMeta.js";
 import { useWorkbenchStore } from "./store.js";
+import type { WorkspaceSummaryItem } from "./api.js";
 
 const DIGIT_STATUS_MAP: Record<string, Status> = {
   "1": "todo",
@@ -22,11 +24,16 @@ const DIGIT_STATUS_MAP: Record<string, Status> = {
 export function App() {
   const bootstrap = useWorkbenchStore((s) => s.bootstrap);
   const refreshActiveGraph = useWorkbenchStore((s) => s.refreshActiveGraph);
-  const refreshPatches = useWorkbenchStore((s) => s.refreshPatches);
   const handlePlanUpdated = useWorkbenchStore((s) => s.handlePlanUpdated);
+  const handleWorkspacesUpdated = useWorkbenchStore((s) => s.handleWorkspacesUpdated);
+  const handleWorkspaceSummary = useWorkbenchStore((s) => s.handleWorkspaceSummary);
   const setSseStatus = useWorkbenchStore((s) => s.setSseStatus);
   const setLastError = useWorkbenchStore((s) => s.setLastError);
+  const setWorkspaceModalMode = useWorkbenchStore((s) => s.setWorkspaceModalMode);
   const clearToast = useWorkbenchStore((s) => s.clearToast);
+  const hubMode = useWorkbenchStore((s) => s.hubMode);
+  const workspaces = useWorkbenchStore((s) => s.workspaces);
+  const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
   const loading = useWorkbenchStore((s) => s.loading);
   const loadError = useWorkbenchStore((s) => s.loadError);
   const graph = useWorkbenchStore((s) => s.graph);
@@ -37,13 +44,27 @@ export function App() {
   const activeGraphId = useWorkbenchStore((s) => s.activeGraphId);
 
   useEffect(() => {
-    const title = `${graph?.title ?? "思维链决策工作台"} - tchain`;
-    const otherPending = graphs.filter((item) => item.id !== activeGraphId)
+    const activeWs = workspaces.find((w) => w.id === activeWorkspaceId);
+    const title = activeWs
+      ? `${graph?.title ?? activeWs.name} · ${activeWs.name} - tchain`
+      : `${graph?.title ?? "思维链决策工作台"} - tchain`;
+    const otherGraphPending = graphs
+      .filter((item) => item.id !== activeGraphId)
       .reduce((sum, item) => sum + (item.pendingPatchCount ?? 0), 0);
-    document.title = view === "report" ? title
-      : pendingPatches.length > 0 ? `(${pendingPatches.length}待审) ${title}`
-      : otherPending > 0 ? `(其他图 ${otherPending}待审) ${title}` : title;
-  }, [graph?.title, view, pendingPatches.length, graphs, activeGraphId]);
+    const otherWsPending = workspaces
+      .filter((w) => w.id !== activeWorkspaceId)
+      .reduce((sum, w) => sum + w.pendingPatchCount, 0);
+    document.title =
+      view === "report"
+        ? title
+        : pendingPatches.length > 0
+          ? `(${pendingPatches.length}待审) ${title}`
+          : otherGraphPending > 0
+            ? `(其他图 ${otherGraphPending}待审) ${title}`
+            : otherWsPending > 0
+              ? `(其他项目 ${otherWsPending}待审) ${title}`
+              : title;
+  }, [graph?.title, view, pendingPatches.length, graphs, activeGraphId, workspaces, activeWorkspaceId]);
 
   // Initial workspace load
   useEffect(() => {
@@ -52,44 +73,85 @@ export function App() {
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
-      void useWorkbenchStore.getState().restoreGraphRoute(event.state?.graphNavStack);
+      void useWorkbenchStore.getState().restoreRouteFromHistory(event.state?.graphNavStack);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
-  // Live SSE subscription (PRD §7.6 / §8.1)
+  // Unified Hub SSE subscription (multi-workspace.md §5.2)
   useEffect(() => {
-    const es = new EventSource("/api/events");
+    const sseUrl = activeWorkspaceId
+      ? `/api/events?workspace=${encodeURIComponent(activeWorkspaceId)}`
+      : "/api/events";
+    const es = new EventSource(sseUrl);
     setSseStatus("connecting");
+
+    const matchesActiveWorkspace = (ev: MessageEvent): boolean => {
+      try {
+        const data = JSON.parse(String(ev.data)) as { workspaceId?: string };
+        const curWsId = useWorkbenchStore.getState().activeWorkspaceId;
+        if (data.workspaceId && curWsId && data.workspaceId !== curWsId) {
+          return false;
+        }
+        return true;
+      } catch {
+        return true;
+      }
+    };
 
     es.addEventListener("hello", () => {
       setSseStatus("connected");
     });
 
-    es.addEventListener("graph:updated", () => {
-      void refreshActiveGraph();
+    es.addEventListener("workspaces:updated", (ev: MessageEvent) => {
+      try {
+        const data = JSON.parse(String(ev.data)) as {
+          defaultWorkspaceId: string | null;
+          workspaces: WorkspaceSummaryItem[];
+        };
+        handleWorkspacesUpdated(data);
+      } catch {
+        // ignore malformed event
+      }
     });
 
-    es.addEventListener("graph:removed", () => {
-      void refreshActiveGraph();
+    es.addEventListener("workspace:summary", (ev: MessageEvent) => {
+      try {
+        const data = JSON.parse(String(ev.data)) as {
+          workspaceId: string;
+          summary: WorkspaceSummaryItem;
+        };
+        handleWorkspaceSummary(data);
+      } catch {
+        // ignore malformed event
+      }
     });
 
-    es.addEventListener("patches:updated", () => {
-      void refreshActiveGraph();
+    es.addEventListener("graph:updated", (ev: MessageEvent) => {
+      if (matchesActiveWorkspace(ev)) void refreshActiveGraph();
     });
 
-    es.addEventListener("external:changed", () => {
-      void refreshActiveGraph();
+    es.addEventListener("graph:removed", (ev: MessageEvent) => {
+      if (matchesActiveWorkspace(ev)) void refreshActiveGraph();
     });
 
-    es.addEventListener("external:resolved", () => {
-      void refreshActiveGraph();
+    es.addEventListener("patches:updated", (ev: MessageEvent) => {
+      if (matchesActiveWorkspace(ev)) void refreshActiveGraph();
+    });
+
+    es.addEventListener("external:changed", (ev: MessageEvent) => {
+      if (matchesActiveWorkspace(ev)) void refreshActiveGraph();
+    });
+
+    es.addEventListener("external:resolved", (ev: MessageEvent) => {
+      if (matchesActiveWorkspace(ev)) void refreshActiveGraph();
     });
 
     es.addEventListener("plan:updated", (ev: MessageEvent) => {
       try {
         const data = JSON.parse(String(ev.data)) as {
+          workspaceId?: string;
           graphId: string;
           exists: boolean;
           path: string;
@@ -102,9 +164,11 @@ export function App() {
     });
 
     es.addEventListener("graph:error", (ev: MessageEvent) => {
+      if (!matchesActiveWorkspace(ev)) return;
       void refreshActiveGraph();
       try {
         const data = JSON.parse(String(ev.data)) as {
+          workspaceId?: string;
           graphId: string;
           message: string;
           errors: Diagnostic[];
@@ -134,7 +198,15 @@ export function App() {
     return () => {
       es.close();
     };
-  }, [refreshActiveGraph, refreshPatches, handlePlanUpdated, setSseStatus, setLastError]);
+  }, [
+    activeWorkspaceId,
+    refreshActiveGraph,
+    handlePlanUpdated,
+    handleWorkspacesUpdated,
+    handleWorkspaceSummary,
+    setSseStatus,
+    setLastError
+  ]);
 
   // Global desktop keyboard shortcuts (PRD §6.6: Ctrl+K, Esc, F, Ctrl+Z/Shift+Z, 1-6, Delete)
   useEffect(() => {
@@ -262,6 +334,21 @@ export function App() {
       <main className="tc-main">
         {loading && !graph ? (
           <div className="tc-empty-state">正在加载本地思维链图谱…</div>
+        ) : workspaces.length === 0 && hubMode === "hub" ? (
+          <div className="tc-empty-state">
+            <h2>欢迎使用 tchain 多工作区决策工作台</h2>
+            <p>
+              当前尚未添加任何项目工作区。点击下方按钮登记本地目录，或在终端执行{" "}
+              <code>tchain serve &lt;项目目录&gt;</code>。
+            </p>
+            <button
+              type="button"
+              className="tc-btn tc-btn-primary"
+              onClick={() => setWorkspaceModalMode("add")}
+            >
+              + 添加工作区
+            </button>
+          </div>
         ) : loadError && !graph ? (
           <div className="tc-empty-state tc-empty-err">
             <h2>无法加载工作区</h2>
@@ -298,6 +385,7 @@ export function App() {
       )}
 
       <CommandPalette />
+      <WorkspaceManagerModal />
     </div>
   );
 }

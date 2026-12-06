@@ -554,7 +554,7 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     expect(rbOut.rolledBackToRev).toBe(1);
   });
 
-  it("exposes strictly 9 MCP tools over stdio, compiles context, activity, plan & decoupling brief, writes patches, and rejects invalid patches", async () => {
+  it("exposes strictly 10 MCP tools over stdio, compiles context, activity, plan & decoupling brief, writes patches, and rejects invalid patches", async () => {
     const dir = makeTempWorkspace();
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -565,7 +565,7 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
     try {
       await client.connect(transport);
 
-      // 1. Verify strictly 9 tools (no direct graph write tool)
+      // 1. Verify strictly 10 tools (list_workspaces + 8 read-only + 1 patch-only; no direct graph write tool)
       const listed = await client.listTools();
       const toolNames = listed.tools.map((t) => t.name).sort();
       expect(toolNames).toEqual([
@@ -576,6 +576,7 @@ describe("Phase 2: Unified ops pipeline, CAS 409, Patch conflict rebase, Rollbac
         "get_planning_brief",
         "list_graphs",
         "list_pending_patches",
+        "list_workspaces",
         "propose_graph_patch",
         "search_nodes"
       ]);

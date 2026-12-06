@@ -8,7 +8,8 @@ const [mode, ...args] = process.argv.slice(2).filter((arg) => arg !== "--");
 if (!["dev", "preview"].includes(mode)) throw new Error("Expected dev or preview");
 const cli = path.join(root, "packages/server/dist/cli.js");
 const extra = mode === "preview" ? ["--web-dist", path.join(root, "packages/web/dist")] : [];
-const child = spawn(process.execPath, [cli, "serve", ...args, ...extra], {
+const isolated = args.includes("--isolated") ? [] : ["--isolated"];
+const child = spawn(process.execPath, [cli, "serve", ...isolated, ...args, ...extra], {
   cwd: root, windowsHide: true, stdio: ["ignore", "pipe", "inherit"]
 });
 let vite;

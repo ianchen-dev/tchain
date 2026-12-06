@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import { graphRouteSearch, parseGraphRoute, type GraphNavEntry, type GraphNavigationOptions } from "./graphNavigation.js";
+import {
+  graphRouteSearch,
+  parseGraphRoute,
+  type GraphNavEntry,
+  type GraphNavigationOptions
+} from "./graphNavigation.js";
 import {
   patchPreviewGraph,
   resolveReviewNodeIds,
@@ -27,18 +32,23 @@ import {
   fetchGraphs,
   fetchHistory,
   fetchPendingPatches,
+  fetchWorkspaces,
   isFullyConflictedPatch,
   isWorkspaceHtmlFile,
   postGraphOps,
+  registerWorkspaceApi,
   rejectPatchApi,
   rejectPatchesBatchApi,
+  removeWorkspaceApi,
   revertExternalChangeApi,
   rollbackGraphApi,
+  updateWorkspaceApi,
   type GraphErrorRecord,
   type GraphSummaryItem,
   type PendingExternalChange,
   type PendingPatchItem,
-  type PlanDocStatus
+  type PlanDocStatus,
+  type WorkspaceSummaryItem
 } from "./api.js";
 
 export type SseStatus = "connecting" | "connected" | "reconnecting";
@@ -72,12 +82,57 @@ export interface ToastNotice {
   hint?: string;
 }
 
+export interface SelectWorkspaceOptions {
+  fromRoute?: boolean;
+  graphId?: string | null;
+  nodeId?: string | null;
+  drillRoot?: string | null;
+  view?: ViewMode;
+  stack?: GraphNavEntry[];
+  history?: "push" | "replace" | "none";
+}
+
+const LAST_WORKSPACE_STORAGE_KEY = "tchain:lastWorkspaceId";
+
+function readLastWorkspaceId(): string | null {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return null;
+    return window.localStorage.getItem(LAST_WORKSPACE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveLastWorkspaceId(wsId: string | null): void {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return;
+    if (wsId) window.localStorage.setItem(LAST_WORKSPACE_STORAGE_KEY, wsId);
+    else window.localStorage.removeItem(LAST_WORKSPACE_STORAGE_KEY);
+  } catch {
+    // ignore storage quota/privacy restrictions
+  }
+}
+
+function collapseMemoryKey(workspaceId: string | null, graphId: string | null): string | null {
+  if (!graphId) return null;
+  return `${workspaceId ?? ""}:${graphId}`;
+}
+
 let toastSeq = 0;
+let workspaceLoadSeq = 0;
 let graphLoadSeq = 0;
 let graphNavigationPending = false;
 let graphRefreshSeq = 0;
 
 interface WorkbenchState {
+  // Multi-workspace Hub state
+  hubMode: "hub" | "isolated";
+  workspaces: WorkspaceSummaryItem[];
+  defaultWorkspaceId: string | null;
+  activeWorkspaceId: string | null;
+  workspaceModalMode: "add" | "manage" | null;
+  collapsedMemory: Record<string, Record<ViewMode, string[]>>;
+
   workspaceRoot: string;
   graphs: GraphSummaryItem[];
   activeGraphId: string | null;
@@ -132,14 +187,39 @@ interface WorkbenchState {
 
   // Actions
   bootstrap: () => Promise<void>;
+  refreshWorkspaces: () => Promise<void>;
+  selectWorkspace: (wsId: string, options?: SelectWorkspaceOptions) => Promise<void>;
+  addWorkspace: (input: {
+    path: string;
+    name?: string;
+    pinned?: boolean;
+    initIfMissing?: boolean;
+  }) => Promise<WorkspaceSummaryItem>;
+  updateWorkspace: (
+    wsId: string,
+    patch: { name?: string; pinned?: boolean; setDefault?: boolean }
+  ) => Promise<void>;
+  removeWorkspace: (wsId: string) => Promise<void>;
+  setWorkspaceModalMode: (mode: "add" | "manage" | null) => void;
+  handleWorkspacesUpdated: (payload: {
+    defaultWorkspaceId: string | null;
+    workspaces: WorkspaceSummaryItem[];
+  }) => void;
+  handleWorkspaceSummary: (payload: {
+    workspaceId: string;
+    summary: WorkspaceSummaryItem;
+  }) => void;
+
   selectGraph: (graphId: string, options?: GraphNavigationOptions) => Promise<void>;
   openLinkedGraph: (fromNodeId: string) => Promise<void>;
   returnToGraph: () => Promise<void>;
   restoreGraphRoute: (stack?: GraphNavEntry[]) => Promise<void>;
+  restoreRouteFromHistory: (stack?: GraphNavEntry[]) => Promise<void>;
   refreshActiveGraph: () => Promise<void>;
   refreshPatches: () => Promise<void>;
   refreshHistory: () => Promise<void>;
   handlePlanUpdated: (payload: {
+    workspaceId?: string;
     graphId: string;
     exists: boolean;
     path: string;
@@ -220,16 +300,63 @@ export function getCollapseAllContainerIds(graph: Graph): string[] {
   return allContainers.filter((id) => id !== soleOuterContainer);
 }
 
-export function isAllExpanded(state: Pick<WorkbenchState,
-  "graph" | "view" | "collapsedByView" | "drillRoot" | "showDiscarded" | "showParked" | "focusHideDimmed"
->): boolean {
-  if (!state.graph || state.drillRoot || !state.showDiscarded || !state.showParked ||
-      (state.view === "focus" && state.focusHideDimmed)) return false;
+export function isAllExpanded(
+  state: Pick<
+    WorkbenchState,
+    "graph" | "view" | "collapsedByView" | "drillRoot" | "showDiscarded" | "showParked" | "focusHideDimmed"
+  >
+): boolean {
+  if (
+    !state.graph ||
+    state.drillRoot ||
+    !state.showDiscarded ||
+    !state.showParked ||
+    (state.view === "focus" && state.focusHideDimmed)
+  ) {
+    return false;
+  }
   const containers = deriveGraph(state.graph).isContainer;
   return !state.collapsedByView[state.view].some((id) => containers.has(id));
 }
 
+function emptyWorkspaceTransientState() {
+  return {
+    graphs: [] as GraphSummaryItem[],
+    activeGraphId: null as string | null,
+    graphNavStack: [] as GraphNavEntry[],
+    graph: null as Graph | null,
+    graphHash: null as string | null,
+    warnings: [] as Diagnostic[],
+    lastError: null as GraphErrorRecord | null,
+    pendingPatches: [] as PendingPatchItem[],
+    pendingExternalChange: null as PendingExternalChange | null,
+    reviewTarget: null as ReviewTarget,
+    reviewSelectedIndices: [] as number[],
+    historyOpen: false,
+    historyEntries: [] as HistoryEntry[],
+    historyLoading: false,
+    undoStack: [] as UndoStackEntry[],
+    redoStack: [] as UndoStackEntry[],
+    drillRoot: null as string | null,
+    selectedNodeId: null as string | null,
+    selectedEdge: null as SelectedEdgeState | null,
+    hoveredNodeId: null as string | null,
+    confirmDeleteNodeId: null as string | null,
+    previewHistory: [] as PreviewDocState[],
+    previewIndex: -1,
+    planDoc: null as PlanDocStatus | null,
+    fitViewTarget: null as { nonce: number; nodeIds: string[] } | null
+  };
+}
+
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
+  hubMode: "hub",
+  workspaces: [],
+  defaultWorkspaceId: null,
+  activeWorkspaceId: null,
+  workspaceModalMode: null,
+  collapsedMemory: {},
+
   workspaceRoot: "",
   graphs: [],
   activeGraphId: null,
@@ -285,15 +412,127 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   bootstrap: async () => {
     set({ loading: true, loadError: null });
     try {
-      const list = await fetchGraphs();
+      let wsRes: Awaited<ReturnType<typeof fetchWorkspaces>> | null = null;
+      try {
+        wsRes = await fetchWorkspaces();
+      } catch {
+        wsRes = null;
+      }
+
+      if (!wsRes) {
+        // Fallback for legacy single-workspace servers or unit tests mocking only fetchGraphs
+        const list = await fetchGraphs();
+        set({
+          hubMode: "isolated",
+          workspaces: [],
+          defaultWorkspaceId: null,
+          activeWorkspaceId: null,
+          workspaceRoot: list.workspaceRoot,
+          graphs: list.graphs
+        });
+        if (list.graphs.length) {
+          await get().restoreGraphRoute(
+            typeof window === "undefined" ? [] : window.history.state?.graphNavStack
+          );
+        } else {
+          set({ loading: false });
+        }
+        return;
+      }
+
+      const workspaces = wsRes.workspaces;
+      const defaultId = wsRes.defaultWorkspaceId;
       set({
-        workspaceRoot: list.workspaceRoot,
-        graphs: list.graphs
+        hubMode: wsRes.mode,
+        workspaces,
+        defaultWorkspaceId: defaultId
       });
-      if (list.graphs.length) {
-        await get().restoreGraphRoute(typeof window === "undefined" ? [] : window.history.state?.graphNavStack);
-      } else {
+
+      if (workspaces.length === 0) {
+        set({
+          ...emptyWorkspaceTransientState(),
+          activeWorkspaceId: null,
+          workspaceRoot: "",
+          loading: false
+        });
+        return;
+      }
+
+      const route = parseGraphRoute(typeof window === "undefined" ? "" : window.location.search);
+      const historyStack = typeof window === "undefined" ? [] : window.history.state?.graphNavStack;
+      let targetWs: WorkspaceSummaryItem | undefined;
+      let missingRequestedWsId: string | null = null;
+
+      if (route.workspaceId) {
+        targetWs = workspaces.find((w) => w.id === route.workspaceId);
+        if (!targetWs) {
+          missingRequestedWsId = route.workspaceId;
+        }
+      }
+
+      // Backward-compatible legacy URL `/?graph=<id>` without `?workspace=`
+      if (!targetWs && !route.workspaceId && route.graphId) {
+        const defaultEntry =
+          workspaces.find((w) => w.id === defaultId && w.exists) ??
+          workspaces.find((w) => w.exists);
+        if (defaultEntry) {
+          try {
+            const defGraphs = await fetchGraphs(defaultEntry.id);
+            if (defGraphs.graphs.some((g) => g.id === route.graphId)) {
+              targetWs = defaultEntry;
+            }
+          } catch {
+            // continue probing other workspaces
+          }
+        }
+        if (!targetWs) {
+          const candidates = workspaces.filter((w) => w.exists && w.id !== defaultEntry?.id);
+          const probed = await Promise.all(
+            candidates.map(async (w) => {
+              try {
+                const res = await fetchGraphs(w.id);
+                return res.graphs.some((g) => g.id === route.graphId) ? w : null;
+              } catch {
+                return null;
+              }
+            })
+          );
+          const matches = probed.filter((w): w is WorkspaceSummaryItem => w !== null);
+          if (matches.length === 1) {
+            targetWs = matches[0];
+          }
+        }
+      }
+
+      if (!targetWs) {
+        const lastId = readLastWorkspaceId();
+        if (lastId) {
+          const lastEntry = workspaces.find((w) => w.id === lastId && w.exists);
+          if (lastEntry) targetWs = lastEntry;
+        }
+      }
+
+      if (!targetWs) {
+        targetWs =
+          workspaces.find((w) => w.id === defaultId) ??
+          workspaces.find((w) => w.exists) ??
+          workspaces[0];
+      }
+
+      if (!targetWs) {
         set({ loading: false });
+        return;
+      }
+
+      await get().selectWorkspace(targetWs.id, {
+        fromRoute: !missingRequestedWsId,
+        view: route.view,
+        stack: missingRequestedWsId ? [] : historyStack,
+        history: "replace"
+      });
+
+      if (missingRequestedWsId) {
+        get().showToast("info", `工作区 ${missingRequestedWsId} 不存在，已切换到 ${targetWs.name}`);
       }
     } catch (err) {
       set({
@@ -303,27 +542,208 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
   },
 
+  refreshWorkspaces: async () => {
+    try {
+      const res = await fetchWorkspaces();
+      set({
+        hubMode: res.mode,
+        workspaces: res.workspaces,
+        defaultWorkspaceId: res.defaultWorkspaceId
+      });
+    } catch {
+      // ignore transient errors
+    }
+  },
+
+  selectWorkspace: async (wsId: string, options = {}) => {
+    if (get().mutating) {
+      get().showToast("info", "正在保存修改，请稍后切换工作区");
+      return;
+    }
+
+    const entry = get().workspaces.find((w) => w.id === wsId);
+    if (!entry) {
+      get().showToast("error", `工作区 ${wsId} 不存在`);
+      return;
+    }
+
+    const wsRequest = ++workspaceLoadSeq;
+    ++graphLoadSeq;
+    graphNavigationPending = true;
+
+    const nextView = options.view ?? get().view;
+    set({
+      ...emptyWorkspaceTransientState(),
+      activeWorkspaceId: wsId,
+      workspaceRoot: entry.root,
+      view: nextView,
+      loading: true,
+      loadError: null
+    });
+    saveLastWorkspaceId(wsId);
+
+    if (!entry.exists) {
+      set({
+        loading: false,
+        loadError: `工作区目录不存在或已移动：${entry.root}`
+      });
+      if (options.history !== "none") syncGraphHistory(options.history ?? "push");
+      graphNavigationPending = false;
+      return;
+    }
+
+    try {
+      const list = await fetchGraphs(wsId);
+      if (wsRequest !== workspaceLoadSeq) return;
+
+      set({
+        workspaceRoot: list.workspaceRoot,
+        graphs: list.graphs
+      });
+
+      if (list.graphs.length === 0) {
+        set({ loading: false });
+        if (options.history !== "none") syncGraphHistory(options.history ?? "push");
+        graphNavigationPending = false;
+        return;
+      }
+
+      if (options.fromRoute) {
+        await get().restoreGraphRoute(options.stack ?? []);
+        graphNavigationPending = false;
+        return;
+      }
+
+      const requestedGraph = options.graphId
+        ? list.graphs.find((g) => g.id === options.graphId)
+        : undefined;
+      const targetGraph = requestedGraph ?? list.graphs.find((g) => g.valid) ?? list.graphs[0]!;
+      await get().selectGraph(targetGraph.id, {
+        nodeId: options.nodeId ?? null,
+        drillRoot: options.drillRoot ?? null,
+        view: nextView,
+        stack: options.stack ?? [],
+        history: options.history ?? "push"
+      });
+      graphNavigationPending = false;
+    } catch (err) {
+      if (wsRequest !== workspaceLoadSeq) return;
+      set({
+        loading: false,
+        loadError: err instanceof Error ? err.message : String(err)
+      });
+      get().showToast("error", err instanceof Error ? err.message : String(err));
+      graphNavigationPending = false;
+    }
+  },
+
+  addWorkspace: async (input) => {
+    const res = await registerWorkspaceApi(input);
+    set({
+      workspaces: res.workspaces,
+      defaultWorkspaceId: res.defaultWorkspaceId
+    });
+    get().showToast(
+      "success",
+      res.created ? `已添加工作区「${res.workspace.name}」` : `已定位工作区「${res.workspace.name}」`
+    );
+    await get().selectWorkspace(res.workspace.id, { history: "push" });
+    return res.workspace;
+  },
+
+  updateWorkspace: async (wsId, patch) => {
+    const res = await updateWorkspaceApi(wsId, patch);
+    set({
+      workspaces: res.workspaces,
+      defaultWorkspaceId: res.defaultWorkspaceId
+    });
+    get().showToast("success", `已更新工作区「${res.workspace.name}」`);
+  },
+
+  removeWorkspace: async (wsId) => {
+    const target = get().workspaces.find((w) => w.id === wsId);
+    const wasActive = get().activeWorkspaceId === wsId;
+    const res = await removeWorkspaceApi(wsId);
+    set({
+      workspaces: res.workspaces,
+      defaultWorkspaceId: res.defaultWorkspaceId
+    });
+    get().showToast("info", `已从列表移除工作区「${target?.name ?? wsId}」（磁盘文件未受影响）`);
+
+    if (wasActive) {
+      const nextWs =
+        res.workspaces.find((w) => w.id === res.defaultWorkspaceId) ??
+        res.workspaces.find((w) => w.exists) ??
+        res.workspaces[0];
+      if (nextWs) {
+        await get().selectWorkspace(nextWs.id, { history: "replace" });
+      } else {
+        saveLastWorkspaceId(null);
+        set({
+          ...emptyWorkspaceTransientState(),
+          activeWorkspaceId: null,
+          workspaceRoot: "",
+          loading: false
+        });
+        syncGraphHistory("replace");
+      }
+    }
+  },
+
+  setWorkspaceModalMode: (mode) => set({ workspaceModalMode: mode }),
+
+  handleWorkspacesUpdated: (payload) => {
+    set({
+      workspaces: payload.workspaces,
+      defaultWorkspaceId: payload.defaultWorkspaceId
+    });
+  },
+
+  handleWorkspaceSummary: (payload) => {
+    set((state) => {
+      const idx = state.workspaces.findIndex((w) => w.id === payload.workspaceId);
+      if (idx === -1) return state;
+      const next = [...state.workspaces];
+      next[idx] = payload.summary;
+      return { workspaces: next };
+    });
+  },
+
   selectGraph: async (graphId: string, options = {}) => {
     if (get().mutating) {
       get().showToast("info", "正在保存修改，请稍后切换图谱");
       return;
     }
+    const wsId = get().activeWorkspaceId;
+    const wsRequest = workspaceLoadSeq;
     const request = ++graphLoadSeq;
     graphNavigationPending = true;
     const previousId = get().graph?.id ?? null;
     set({ loading: true, loadError: null, activeGraphId: graphId });
     try {
       const [detail, patchesRes] = await Promise.all([
-        fetchGraphDetail(graphId),
-        fetchPendingPatches(graphId).catch(() => ({ patches: [] as PendingPatchItem[] }))
+        fetchGraphDetail(graphId, wsId),
+        fetchPendingPatches(graphId, wsId).catch(() => ({ patches: [] as PendingPatchItem[] }))
       ]);
-      if (request !== graphLoadSeq) return;
+      if (request !== graphLoadSeq || wsRequest !== workspaceLoadSeq) return;
       if (options.requireValid && (!detail.graph || detail.lastError)) {
         set({ loading: false, activeGraphId: previousId });
         graphNavigationPending = false;
         get().showToast("error", detail.lastError?.message ?? "目标图谱不可用");
         return;
       }
+
+      const memKey = collapseMemoryKey(wsId, graphId);
+      const savedCollapsed = memKey ? get().collapsedMemory[memKey] : undefined;
+      const validContainers = detail.graph ? deriveGraph(detail.graph).isContainer : new Set<string>();
+      const resolveViewCollapsed = (mode: ViewMode): string[] => {
+        if (!detail.graph) return [];
+        if (savedCollapsed?.[mode]) {
+          return savedCollapsed[mode].filter((id) => validContainers.has(id));
+        }
+        return getDefaultCollapsed(detail.graph, mode);
+      };
+
       set({
         graphNavStack: (options.stack ?? []).slice(-20),
         view: options.view ?? get().view,
@@ -340,7 +760,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         historyEntries: [],
         undoStack: [],
         redoStack: [],
-        drillRoot: detail.graph && options.drillRoot && deriveGraph(detail.graph).isContainer.has(options.drillRoot) ? options.drillRoot : null,
+        drillRoot:
+          detail.graph && options.drillRoot && validContainers.has(options.drillRoot)
+            ? options.drillRoot
+            : null,
         selectedNodeId: null,
         selectedEdge: null,
         confirmDeleteNodeId: null,
@@ -348,9 +771,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         previewIndex: -1,
         planDoc: detail.planDoc ?? null,
         collapsedByView: {
-          workspace: detail.graph ? getDefaultCollapsed(detail.graph, "workspace") : [],
-          focus: detail.graph ? getDefaultCollapsed(detail.graph, "focus") : [],
-          report: detail.graph ? getDefaultCollapsed(detail.graph, "report") : []
+          workspace: resolveViewCollapsed("workspace"),
+          focus: resolveViewCollapsed("focus"),
+          report: resolveViewCollapsed("report")
         },
         loading: false,
         fitViewNonce: get().fitViewNonce + 1,
@@ -359,7 +782,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (options.nodeId && detail.graph) {
         if (detail.graph.nodes.some((n) => n.id === options.nodeId)) {
           const state = get();
-          set({ ...revealReviewNodes(detail.graph, [options.nodeId], state, true), selectedNodeId: options.nodeId });
+          set({
+            ...revealReviewNodes(detail.graph, [options.nodeId], state, true),
+            selectedNodeId: options.nodeId
+          });
         } else {
           set({ drillRoot: null });
           get().showToast("info", `目标节点 ${options.nodeId} 不存在，已定位至图谱根视图`);
@@ -368,7 +794,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (options.history !== "none") syncGraphHistory(options.history ?? "push");
       graphNavigationPending = false;
     } catch (err) {
-      if (request !== graphLoadSeq) return;
+      if (request !== graphLoadSeq || wsRequest !== workspaceLoadSeq) return;
       set({
         loading: false,
         activeGraphId: previousId,
@@ -386,16 +812,26 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (!node?.linkedGraph || !state.graph) return;
     const target = state.graphs.find((g) => g.id === node.linkedGraph!.graphId);
     if (!target?.valid) {
-      get().showToast("error", target ? "目标图谱存在错误" : "目标图谱缺失", target?.lastError?.message ?? node.linkedGraph.graphId);
+      get().showToast(
+        "error",
+        target ? "目标图谱存在错误" : "目标图谱缺失",
+        target?.lastError?.message ?? node.linkedGraph.graphId
+      );
       return;
     }
     await get().selectGraph(node.linkedGraph.graphId, {
       requireValid: true,
       nodeId: node.linkedGraph.nodeId,
-      stack: [...state.graphNavStack, {
-        graphId: state.graph.id, graphTitle: state.graph.title,
-        fromNodeId, fromNodeTitle: node.title, drillRoot: state.drillRoot
-      }].slice(-20)
+      stack: [
+        ...state.graphNavStack,
+        {
+          graphId: state.graph.id,
+          graphTitle: state.graph.title,
+          fromNodeId,
+          fromNodeTitle: node.title,
+          drillRoot: state.drillRoot
+        }
+      ].slice(-20)
     });
   },
 
@@ -405,7 +841,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (!source || state.loading) return;
     await get().selectGraph(source.graphId, {
       requireValid: true,
-      nodeId: source.fromNodeId, drillRoot: source.drillRoot, stack: state.graphNavStack.slice(0, -1)
+      nodeId: source.fromNodeId,
+      drillRoot: source.drillRoot,
+      stack: state.graphNavStack.slice(0, -1)
     });
   },
 
@@ -418,19 +856,72 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     await get().selectGraph(target.id, {
       nodeId: requested ? route.nodeId : null,
       drillRoot: requested ? route.drillRoot : null,
-      view: route.view, stack: stack ?? [], history: "replace"
+      view: route.view,
+      stack: stack ?? [],
+      history: "replace"
     });
-    if (route.graphId && !requested) get().showToast("info", `图谱 ${route.graphId} 不存在，已打开 ${target.title}`);
+    if (route.graphId && !requested) {
+      get().showToast("info", `图谱 ${route.graphId} 不存在，已打开 ${target.title}`);
+    }
+  },
+
+  restoreRouteFromHistory: async (stack) => {
+    const route = parseGraphRoute(typeof window === "undefined" ? "" : window.location.search);
+    const state = get();
+    if (
+      route.workspaceId &&
+      route.workspaceId !== state.activeWorkspaceId &&
+      state.workspaces.some((w) => w.id === route.workspaceId)
+    ) {
+      await get().selectWorkspace(route.workspaceId, {
+        fromRoute: true,
+        view: route.view,
+        stack: stack ?? [],
+        history: "none"
+      });
+      return;
+    }
+    await get().restoreGraphRoute(stack);
   },
 
   refreshActiveGraph: async () => {
-    const { activeGraphId } = get();
+    const { activeGraphId, activeWorkspaceId } = get();
+    const wsRequest = workspaceLoadSeq;
     const request = graphLoadSeq;
     const refresh = ++graphRefreshSeq;
     try {
-      const list = await fetchGraphs();
-      if (request !== graphLoadSeq || refresh !== graphRefreshSeq) return;
-      set({ workspaceRoot: list.workspaceRoot, graphs: list.graphs });
+      const list = await fetchGraphs(activeWorkspaceId);
+      if (
+        wsRequest !== workspaceLoadSeq ||
+        request !== graphLoadSeq ||
+        refresh !== graphRefreshSeq
+      ) {
+        return;
+      }
+      set((state) => {
+        // Keep active workspace's summary counters fresh in the selector
+        const nextWorkspaces = state.activeWorkspaceId
+          ? state.workspaces.map((w) =>
+              w.id === state.activeWorkspaceId
+                ? {
+                    ...w,
+                    graphCount: list.graphs.length,
+                    errorGraphCount: list.graphs.filter((g) => !g.valid).length,
+                    pendingPatchCount: list.graphs.reduce(
+                      (sum, g) => sum + (g.pendingPatchCount ?? 0),
+                      0
+                    ),
+                    hasExternalChange: list.graphs.some((g) => Boolean(g.hasExternalChange))
+                  }
+                : w
+            )
+          : state.workspaces;
+        return {
+          workspaceRoot: list.workspaceRoot,
+          graphs: list.graphs,
+          workspaces: nextWorkspaces
+        };
+      });
       if (get().loading) return;
 
       const targetId =
@@ -456,10 +947,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       }
 
       const [detail, patchesRes] = await Promise.all([
-        fetchGraphDetail(targetId),
-        fetchPendingPatches(targetId).catch(() => ({ patches: [] as PendingPatchItem[] }))
+        fetchGraphDetail(targetId, activeWorkspaceId),
+        fetchPendingPatches(targetId, activeWorkspaceId).catch(() => ({
+          patches: [] as PendingPatchItem[]
+        }))
       ]);
-      if (request !== graphLoadSeq || refresh !== graphRefreshSeq) return;
+      if (
+        wsRequest !== workspaceLoadSeq ||
+        request !== graphLoadSeq ||
+        refresh !== graphRefreshSeq
+      ) {
+        return;
+      }
 
       set((state) => {
         let nextDrill = state.drillRoot;
@@ -506,6 +1005,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         void get().refreshHistory();
       }
     } catch (err) {
+      if (wsRequest !== workspaceLoadSeq) return;
       set({
         loadError: err instanceof Error ? err.message : String(err)
       });
@@ -513,11 +1013,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   refreshPatches: async () => {
-    const { activeGraphId } = get();
+    const { activeGraphId, activeWorkspaceId } = get();
     if (!activeGraphId) return;
     try {
-      const res = await fetchPendingPatches(activeGraphId);
-      if (activeGraphId !== get().activeGraphId) return;
+      const res = await fetchPendingPatches(activeGraphId, activeWorkspaceId);
+      if (
+        activeGraphId !== get().activeGraphId ||
+        activeWorkspaceId !== get().activeWorkspaceId
+      ) {
+        return;
+      }
       set((state) => {
         let nextReview = state.reviewTarget;
         let nextSelected = state.reviewSelectedIndices;
@@ -541,12 +1046,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   refreshHistory: async () => {
-    const { activeGraphId } = get();
+    const { activeGraphId, activeWorkspaceId } = get();
     if (!activeGraphId) return;
     set({ historyLoading: true });
     try {
-      const res = await fetchHistory(activeGraphId);
-      if (activeGraphId !== get().activeGraphId) return;
+      const res = await fetchHistory(activeGraphId, activeWorkspaceId);
+      if (
+        activeGraphId !== get().activeGraphId ||
+        activeWorkspaceId !== get().activeWorkspaceId
+      ) {
+        return;
+      }
       set({ historyEntries: res.entries, historyLoading: false });
     } catch {
       set({ historyLoading: false });
@@ -555,6 +1065,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   handlePlanUpdated: (payload) => {
     set((state) => {
+      if (payload.workspaceId && state.activeWorkspaceId && payload.workspaceId !== state.activeWorkspaceId) {
+        return state;
+      }
       if (state.activeGraphId !== payload.graphId) return state;
       const currentPreview =
         state.previewIndex >= 0 ? state.previewHistory[state.previewIndex] : undefined;
@@ -593,17 +1106,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   setConfirmDeleteNodeId: (nodeId) => set({ confirmDeleteNodeId: nodeId }),
 
   submitOps: async (ops, opts) => {
-    const { activeGraphId, graphHash, mutating } = get();
+    const { activeWorkspaceId, activeGraphId, graphHash, mutating } = get();
     if (!activeGraphId || !graphHash || ops.length === 0 || mutating) return false;
     set({ mutating: true });
     try {
-      const res = await postGraphOps(activeGraphId, {
-        baseHash: graphHash,
-        ops,
-        source: "manual",
-        title: opts?.label,
-        snapshotBefore: opts?.snapshotBefore
-      });
+      const res = await postGraphOps(
+        activeGraphId,
+        {
+          baseHash: graphHash,
+          ops,
+          source: "manual",
+          title: opts?.label,
+          snapshotBefore: opts?.snapshotBefore
+        },
+        activeWorkspaceId
+      );
 
       set((state) => {
         const nextUndo =
@@ -618,7 +1135,6 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
                 }
               ];
 
-        // Clear selectedNodeId if that node was deleted
         const stillHasSelected =
           state.selectedNodeId !== null &&
           res.graph.nodes.some((n) => n.id === state.selectedNodeId);
@@ -669,18 +1185,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   undo: async () => {
-    const { activeGraphId, graphHash, undoStack, mutating } = get();
+    const { activeWorkspaceId, activeGraphId, graphHash, undoStack, mutating } = get();
     if (!activeGraphId || !graphHash || undoStack.length === 0 || mutating) return;
     const entry = undoStack[undoStack.length - 1]!;
     set({ mutating: true });
     try {
-      const res = await postGraphOps(activeGraphId, {
-        baseHash: graphHash,
-        ops: entry.inverse,
-        source: "manual",
-        title: `撤销：${entry.label}`,
-        preserveTimestamps: true
-      });
+      const res = await postGraphOps(
+        activeGraphId,
+        {
+          baseHash: graphHash,
+          ops: entry.inverse,
+          source: "manual",
+          title: `撤销：${entry.label}`,
+          preserveTimestamps: true
+        },
+        activeWorkspaceId
+      );
       set((state) => ({
         graph: res.graph,
         graphHash: res.hash,
@@ -709,18 +1229,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   redo: async () => {
-    const { activeGraphId, graphHash, redoStack, mutating } = get();
+    const { activeWorkspaceId, activeGraphId, graphHash, redoStack, mutating } = get();
     if (!activeGraphId || !graphHash || redoStack.length === 0 || mutating) return;
     const entry = redoStack[redoStack.length - 1]!;
     set({ mutating: true });
     try {
-      const res = await postGraphOps(activeGraphId, {
-        baseHash: graphHash,
-        ops: entry.forward,
-        source: "manual",
-        title: `重做：${entry.label}`,
-        preserveTimestamps: true
-      });
+      const res = await postGraphOps(
+        activeGraphId,
+        {
+          baseHash: graphHash,
+          ops: entry.forward,
+          source: "manual",
+          title: `重做：${entry.label}`,
+          preserveTimestamps: true
+        },
+        activeWorkspaceId
+      );
       set((state) => ({
         graph: res.graph,
         graphHash: res.hash,
@@ -758,10 +1282,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const defaultIndices =
       target.evaluation?.defaultSelectedIndices ?? target.patch.ops.map((_, i) => i);
     const preview = graph ? patchPreviewGraph(graph, target.patch, defaultIndices) : null;
-    const navigation = graph && preview
-      ? revealReviewNodes(preview, reviewNodeIds(graph, preview,
-          defaultIndices.map((i) => target.patch.ops[i]!)), state)
-      : {};
+    const navigation =
+      graph && preview
+        ? revealReviewNodes(
+            preview,
+            reviewNodeIds(
+              graph,
+              preview,
+              defaultIndices.map((i) => target.patch.ops[i]!)
+            ),
+            state
+          )
+        : {};
     set({
       ...navigation,
       reviewTarget: { kind: "patch", patchId: target.patch.id },
@@ -779,8 +1311,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const { pendingExternalChange, graph } = state;
     if (!pendingExternalChange) return;
     const navigation = graph
-      ? revealReviewNodes(pendingExternalChange.nextGraph,
-          reviewNodeIds(graph, pendingExternalChange.nextGraph, pendingExternalChange.ops), state)
+      ? revealReviewNodes(
+          pendingExternalChange.nextGraph,
+          reviewNodeIds(graph, pendingExternalChange.nextGraph, pendingExternalChange.ops),
+          state
+        )
       : {};
     set({
       ...navigation,
@@ -815,10 +1350,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const indices = [...nextSet].sort((a, b) => a - b);
     const state = get();
     const preview = state.graph ? patchPreviewGraph(state.graph, item.patch, indices) : null;
-    const navigation = state.graph && preview
-      ? revealReviewNodes(preview, reviewNodeIds(state.graph, preview,
-          indices.map((i) => item.patch.ops[i]!)), state)
-      : {};
+    const navigation =
+      state.graph && preview
+        ? revealReviewNodes(
+            preview,
+            reviewNodeIds(
+              state.graph,
+              preview,
+              indices.map((i) => item.patch.ops[i]!)
+            ),
+            state
+          )
+        : {};
     set({
       ...navigation,
       reviewSelectedIndices: indices
@@ -833,16 +1376,30 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (!item) return;
     const indices = checked ? item.patch.ops.map((_, i) => i) : [];
     const preview = state.graph ? patchPreviewGraph(state.graph, item.patch, indices) : null;
-    const navigation = state.graph && preview
-      ? revealReviewNodes(preview, reviewNodeIds(state.graph, preview,
-          indices.map((i) => item.patch.ops[i]!)), state)
-      : {};
+    const navigation =
+      state.graph && preview
+        ? revealReviewNodes(
+            preview,
+            reviewNodeIds(
+              state.graph,
+              preview,
+              indices.map((i) => item.patch.ops[i]!)
+            ),
+            state
+          )
+        : {};
     set({ ...navigation, reviewSelectedIndices: indices });
   },
 
   applyActivePatch: async () => {
-    const { activeGraphId, reviewTarget, reviewSelectedIndices, pendingPatches, mutating } =
-      get();
+    const {
+      activeWorkspaceId,
+      activeGraphId,
+      reviewTarget,
+      reviewSelectedIndices,
+      pendingPatches,
+      mutating
+    } = get();
     if (!activeGraphId || reviewTarget?.kind !== "patch" || mutating) return;
     const item = pendingPatches.find((p) => p.patch.id === reviewTarget.patchId);
     if (!item) return;
@@ -856,7 +1413,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const res = await applyPatchApi(
         activeGraphId,
         item.patch.id,
-        reviewSelectedIndices
+        reviewSelectedIndices,
+        activeWorkspaceId
       );
       set((state) => ({
         graph: res.graph,
@@ -894,13 +1452,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   rejectActivePatch: async () => {
-    const { activeGraphId, reviewTarget, pendingPatches, mutating } = get();
+    const { activeWorkspaceId, activeGraphId, reviewTarget, pendingPatches, mutating } = get();
     if (!activeGraphId || reviewTarget?.kind !== "patch" || mutating) return;
     const item = pendingPatches.find((p) => p.patch.id === reviewTarget.patchId);
     if (!item) return;
     set({ mutating: true });
     try {
-      await rejectPatchApi(activeGraphId, item.patch.id);
+      await rejectPatchApi(activeGraphId, item.patch.id, activeWorkspaceId);
       set({ reviewTarget: null, reviewSelectedIndices: [], mutating: false });
       await get().refreshPatches();
       get().showToast("info", `已驳回提案「${item.patch.title}」并归档`);
@@ -911,15 +1469,18 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   rejectInvalidPatches: async () => {
-    const { activeGraphId, pendingPatches, mutating, view } = get();
+    const { activeWorkspaceId, activeGraphId, pendingPatches, mutating, view } = get();
     if (!activeGraphId || mutating || view === "report") return;
     const ids = pendingPatches.filter(isFullyConflictedPatch).map((item) => item.patch.id);
     if (!ids.length) return;
     set({ mutating: true });
     try {
-      const result = await rejectPatchesBatchApi(activeGraphId, ids);
+      const result = await rejectPatchesBatchApi(activeGraphId, ids, activeWorkspaceId);
       await get().refreshPatches();
-      if (get().activeGraphId === activeGraphId) {
+      if (
+        get().activeGraphId === activeGraphId &&
+        get().activeWorkspaceId === activeWorkspaceId
+      ) {
         get().showToast("info", `已批量驳回并归档 ${result.rejectedIds.length} 份失效提案`);
       }
     } catch (err) {
@@ -930,11 +1491,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   acceptExternalChange: async () => {
-    const { activeGraphId, mutating } = get();
+    const { activeWorkspaceId, activeGraphId, mutating } = get();
     if (!activeGraphId || mutating) return;
     set({ mutating: true });
     try {
-      const res = await acceptExternalChangeApi(activeGraphId);
+      const res = await acceptExternalChangeApi(activeGraphId, activeWorkspaceId);
       set((state) => ({
         graph: res.graph,
         graphHash: res.hash,
@@ -958,11 +1519,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   revertExternalChange: async () => {
-    const { activeGraphId, mutating } = get();
+    const { activeWorkspaceId, activeGraphId, mutating } = get();
     if (!activeGraphId || mutating) return;
     set({ mutating: true });
     try {
-      const res = await revertExternalChangeApi(activeGraphId);
+      const res = await revertExternalChangeApi(activeGraphId, activeWorkspaceId);
       set({
         graph: res.graph,
         graphHash: res.hash,
@@ -994,11 +1555,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   closeHistory: () => set({ historyOpen: false }),
 
   createCheckpoint: async (title) => {
-    const { activeGraphId, mutating } = get();
+    const { activeWorkspaceId, activeGraphId, mutating } = get();
     if (!activeGraphId || mutating) return;
     set({ mutating: true });
     try {
-      const res = await createCheckpointApi(activeGraphId, title);
+      const res = await createCheckpointApi(activeGraphId, title, activeWorkspaceId);
       set({ mutating: false });
       await get().refreshHistory();
       get().showToast(
@@ -1012,11 +1573,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   rollbackToRev: async (rev) => {
-    const { activeGraphId, mutating } = get();
+    const { activeWorkspaceId, activeGraphId, mutating } = get();
     if (!activeGraphId || mutating) return;
     set({ mutating: true });
     try {
-      const res = await rollbackGraphApi(activeGraphId, rev);
+      const res = await rollbackGraphApi(activeGraphId, rev, activeWorkspaceId);
       set((state) => ({
         graph: res.graph,
         graphHash: res.hash,
@@ -1035,7 +1596,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         `已回退至 rev-${String(rev).padStart(4, "0")}（回退前状态已留存为 rev-${String(
           res.savedRev.rev
         ).padStart(4, "0")}，可随时反向回退）${
-          res.restoredPatchIds.length > 0 ? `；${res.restoredPatchIds.length} 个提案已返回 Patch 区待审` : ""
+          res.restoredPatchIds.length > 0
+            ? `；${res.restoredPatchIds.length} 个提案已返回 Patch 区待审`
+            : ""
         }`
       );
     } catch (err) {
@@ -1087,19 +1650,39 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const cur = state.collapsedByView[state.view];
       const exists = cur.includes(nodeId);
       const next = exists ? cur.filter((id) => id !== nodeId) : [...cur, nodeId];
+      const nextCollapsedByView = {
+        ...state.collapsedByView,
+        [state.view]: next
+      };
+      const memKey = collapseMemoryKey(state.activeWorkspaceId, state.activeGraphId);
       return {
-        collapsedByView: {
-          ...state.collapsedByView,
-          [state.view]: next
-        }
+        collapsedByView: nextCollapsedByView,
+        ...(memKey
+          ? {
+              collapsedMemory: {
+                ...state.collapsedMemory,
+                [memKey]: nextCollapsedByView
+              }
+            }
+          : {})
       };
     }),
 
   expandAll: () =>
     set((state) => {
       if (!state.graph) return state;
+      const nextCollapsedByView = { ...state.collapsedByView, [state.view]: [] };
+      const memKey = collapseMemoryKey(state.activeWorkspaceId, state.activeGraphId);
       return {
-        collapsedByView: { ...state.collapsedByView, [state.view]: [] },
+        collapsedByView: nextCollapsedByView,
+        ...(memKey
+          ? {
+              collapsedMemory: {
+                ...state.collapsedMemory,
+                [memKey]: nextCollapsedByView
+              }
+            }
+          : {}),
         drillRoot: null,
         showDiscarded: true,
         showParked: true,
@@ -1114,17 +1697,29 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       get().expandAll();
       return;
     }
-    set((state) => ({
-      collapsedByView: {
+    set((state) => {
+      const nextCollapsedByView = {
         ...state.collapsedByView,
         [state.view]: getCollapseAllContainerIds(state.graph!)
-      },
-      drillRoot: null,
-      showDiscarded: false,
-      showParked: false,
-      fitViewTarget: null,
-      fitViewNonce: state.fitViewNonce + 1
-    }));
+      };
+      const memKey = collapseMemoryKey(state.activeWorkspaceId, state.activeGraphId);
+      return {
+        collapsedByView: nextCollapsedByView,
+        ...(memKey
+          ? {
+              collapsedMemory: {
+                ...state.collapsedMemory,
+                [memKey]: nextCollapsedByView
+              }
+            }
+          : {}),
+        drillRoot: null,
+        showDiscarded: false,
+        showParked: false,
+        fitViewTarget: null,
+        fitViewNonce: state.fitViewNonce + 1
+      };
+    });
   },
 
   setShowDiscarded: (show) => set({ showDiscarded: show }),
@@ -1157,7 +1752,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       } else if (state.reviewTarget?.kind === "patch") {
         const patchId = state.reviewTarget.patchId;
         const item = state.pendingPatches.find((p) => p.patch.id === patchId);
-        if (item) preview = patchPreviewGraph(state.graph, item.patch, state.reviewSelectedIndices);
+        if (item) {
+          preview = patchPreviewGraph(state.graph, item.patch, state.reviewSelectedIndices);
+        }
       }
       const ids = resolveReviewNodeIds(state.graph, preview, [nodeId]);
       if (ids.length === 0) return {};
@@ -1171,8 +1768,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   openPreviewDoc: (doc) => {
     if (isWorkspaceHtmlFile(doc.path) && typeof window !== "undefined") {
-      // Keep this synchronous with the attachment click / node double-click.
-      window.open(buildWorkspaceFileUrl(doc.path), "_blank", "noopener,noreferrer");
+      window.open(
+        buildWorkspaceFileUrl(doc.path, get().activeWorkspaceId),
+        "_blank",
+        "noopener,noreferrer"
+      );
       return;
     }
     set((state) => {
@@ -1206,8 +1806,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 function syncGraphHistory(mode: "push" | "replace") {
   if (typeof window === "undefined") return;
   const state = useWorkbenchStore.getState();
-  const search = graphRouteSearch({ graphId: state.activeGraphId, nodeId: state.selectedNodeId,
-    drillRoot: state.drillRoot, view: state.view }, window.location.search);
+  const search = graphRouteSearch(
+    {
+      workspaceId: state.activeWorkspaceId,
+      graphId: state.activeGraphId,
+      nodeId: state.selectedNodeId,
+      drillRoot: state.drillRoot,
+      view: state.view
+    },
+    window.location.search
+  );
   const url = `${window.location.pathname}${search}${window.location.hash}`;
   const historyState = { ...window.history.state, graphNavStack: state.graphNavStack };
   if (mode === "push") window.history.pushState(historyState, "", url);
@@ -1216,8 +1824,12 @@ function syncGraphHistory(mode: "push" | "replace") {
 
 useWorkbenchStore.subscribe((state, previous) => {
   if (graphNavigationPending || state.loading || !state.activeGraphId) return;
-  if (state.selectedNodeId !== previous.selectedNodeId || state.drillRoot !== previous.drillRoot ||
-      state.view !== previous.view || state.collapsedByView !== previous.collapsedByView) {
+  if (
+    state.selectedNodeId !== previous.selectedNodeId ||
+    state.drillRoot !== previous.drillRoot ||
+    state.view !== previous.view ||
+    state.collapsedByView !== previous.collapsedByView
+  ) {
     syncGraphHistory("replace");
   }
 });

@@ -34,6 +34,16 @@ import {
 } from "./workspace.js";
 import { listWorkspaceGraphs } from "./store.js";
 import { ensureWorkspaceService } from "./service.js";
+import { ensureHubService, getHubStatus, stopHubService } from "./hub.js";
+import {
+  findThoughtchainWorkspaceRoot,
+  getTchainHome,
+  hasThoughtchainDir,
+  readRegistry,
+  registerWorkspace,
+  removeWorkspaceEntry,
+  WorkspaceRegistryError
+} from "./registry.js";
 import { runMcpStdioServer } from "./mcp.js";
 import {
   applyPatchById,
@@ -756,55 +766,288 @@ export function createProgram(): Command {
 
   program
     .command("serve [dir]")
-    .description("Start or reuse the workspace Web + HTTP MCP service (127.0.0.1)")
+    .description("Start or reuse the global multi-workspace Hub (127.0.0.1:4377), or run --isolated for one workspace")
     .option("-p, --port <port>", "Preferred port (auto-increments if occupied)", "4377")
     .option("--web-dist <dir>", "Explicit frontend build directory (default: bundled dist/web)")
-    .action(async (dir: string | undefined, opts: { port: string; webDist?: string }) => {
-      const globalOpts = program.opts<{ dir?: string }>();
-      const workspace = resolveWorkspaceRoot(dir ?? globalOpts.dir);
-      const parsedPort = Number.parseInt(opts.port, 10);
-      if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
-        printJson({
-          ok: false,
-          error: `Invalid --port value: ${opts.port}`
-        });
-        process.exitCode = 1;
-        return;
+    .option("--isolated", "Run an isolated single-workspace server without touching ~/.tchain/")
+    .action(
+      async (
+        dir: string | undefined,
+        opts: { port: string; webDist?: string; isolated?: boolean }
+      ) => {
+        const globalOpts = program.opts<{ dir?: string }>();
+        const parsedPort = Number.parseInt(opts.port, 10);
+        if (!Number.isFinite(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+          printJson({
+            ok: false,
+            error: `Invalid --port value: ${opts.port}`
+          });
+          process.exitCode = 1;
+          return;
+        }
+
+        try {
+          if (opts.isolated) {
+            const workspace = resolveWorkspaceRoot(dir ?? globalOpts.dir);
+            const running = await ensureWorkspaceService({
+              workspaceRoot: workspace,
+              port: parsedPort,
+              webDistDir: opts.webDist
+            });
+
+            printJson({
+              ok: true,
+              mode: "isolated",
+              workspace: running.workspaceRoot,
+              host: running.host,
+              port: running.port,
+              url: running.url,
+              mcpUrl: running.mcpUrl,
+              reused: running.reused,
+              pid: running.pid,
+              webAssets: running.webAssets ?? null,
+              graphs: listWorkspaceGraphs(running.workspaceRoot).map((g) => ({
+                id: g.id,
+                title: g.title,
+                valid: g.valid,
+                counts: g.counts
+              }))
+            });
+
+            if (!running.server) return;
+            const ownedServer = running.server;
+            const shutdown = async () => {
+              await ownedServer.close();
+              process.exit(0);
+            };
+            process.once("SIGINT", () => void shutdown());
+            process.once("SIGTERM", () => void shutdown());
+            return;
+          }
+
+          const explicitDir = dir ?? globalOpts.dir;
+          const targetDir = explicitDir ?? findThoughtchainWorkspaceRoot(process.cwd()) ?? undefined;
+          let ownedServerRef: { close: () => Promise<void> } | undefined;
+          const shutdown = async () => {
+            await ownedServerRef?.close();
+            process.exit(0);
+          };
+          const running = await ensureHubService({
+            dir: targetDir,
+            port: parsedPort,
+            webDistDir: opts.webDist,
+            onShutdownRequested: () => void shutdown()
+          });
+          ownedServerRef = running.server;
+
+          printJson({
+            ok: true,
+            mode: "hub",
+            host: running.host,
+            port: running.port,
+            url: running.url,
+            hubUrl: running.hubUrl,
+            mcpUrl: running.mcpUrl,
+            reused: running.reused,
+            pid: running.pid,
+            webAssets: running.webAssets ?? null,
+            ...(running.workspace ? { workspace: running.workspace } : {}),
+            ...(running.workspaceId ? { workspaceId: running.workspaceId } : {}),
+            ...(running.workspaceUrl ? { workspaceUrl: running.workspaceUrl } : {}),
+            ...(running.workspaceMcpUrl ? { workspaceMcpUrl: running.workspaceMcpUrl } : {}),
+            registeredWorkspaces: running.registeredWorkspaces
+          });
+
+          if (!running.server) return;
+          process.once("SIGINT", () => void shutdown());
+          process.once("SIGTERM", () => void shutdown());
+        } catch (err) {
+          printJson({
+            ok: false,
+            ...(err instanceof WorkspaceRegistryError ? { code: err.code, hint: err.hint } : {}),
+            error: err instanceof Error ? err.message : String(err)
+          });
+          process.exitCode = 1;
+        }
       }
+    );
 
+  // ── Multi-Workspace Registry & Global Hub commands ───────────────────────
+  const workspaceCmd = program
+    .command("workspace")
+    .description("Manage workspaces registered in the global tchain Hub (~/.tchain/workspaces.json)");
+
+  workspaceCmd
+    .command("list")
+    .description("List all registered workspaces with path validity, graph count, and pending patch count")
+    .action(() => {
       try {
-        const running = await ensureWorkspaceService({
-          workspaceRoot: workspace,
-          port: parsedPort,
-          webDistDir: opts.webDist
+        const tchainHome = getTchainHome();
+        const registry = readRegistry(tchainHome);
+        const workspaces = registry.workspaces.map((entry) => {
+          const exists = fs.existsSync(entry.root) && hasThoughtchainDir(entry.root);
+          const graphs = exists ? listWorkspaceGraphs(entry.root) : [];
+          const pending = exists ? listPendingPatches(entry.root) : [];
+          return {
+            id: entry.id,
+            name: entry.name,
+            root: entry.root,
+            exists,
+            pinned: Boolean(entry.pinned),
+            graphCount: graphs.length,
+            errorGraphCount: graphs.filter((g) => !g.valid).length,
+            pendingPatchCount: pending.length,
+            addedAt: entry.addedAt,
+            ...(entry.lastOpenedAt ? { lastOpenedAt: entry.lastOpenedAt } : {})
+          };
         });
-
         printJson({
           ok: true,
-          workspace: running.workspaceRoot,
-          host: running.host,
-          port: running.port,
-          url: running.url,
-          mcpUrl: running.mcpUrl,
-          reused: running.reused,
-          pid: running.pid,
-          webAssets: running.webAssets ?? null,
-          graphs: listWorkspaceGraphs(running.workspaceRoot).map((g) => ({
-            id: g.id,
-            title: g.title,
-            valid: g.valid,
-            counts: g.counts
-          }))
+          tchainHome,
+          defaultWorkspaceId: registry.defaultWorkspaceId ?? workspaces[0]?.id ?? null,
+          count: workspaces.length,
+          workspaces
         });
+      } catch (err) {
+        printJson({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        });
+        process.exitCode = 1;
+      }
+    });
 
-        if (!running.server) return;
-        const ownedServer = running.server;
-        const shutdown = async () => {
-          await ownedServer.close();
-          process.exit(0);
-        };
-        process.once("SIGINT", () => void shutdown());
-        process.once("SIGTERM", () => void shutdown());
+  workspaceCmd
+    .command("add [dir]")
+    .description("Register a workspace directory into the global Hub")
+    .option("--name <alias>", "Custom display name for the workspace")
+    .option("--pin", "Pin the workspace to top and keep its watcher prioritized")
+    .option("--init", "Initialize .thoughtchain/ if missing")
+    .option("--default", "Set as the default workspace")
+    .action(
+      async (
+        dir: string | undefined,
+        opts: { name?: string; pin?: boolean; init?: boolean; default?: boolean }
+      ) => {
+        const globalOpts = program.opts<{ dir?: string }>();
+        const target = dir ?? globalOpts.dir ?? process.cwd();
+        try {
+          const hubStatus = await getHubStatus();
+          if (hubStatus.running && hubStatus.healthy && hubStatus.port) {
+            const res = await fetch(`http://127.0.0.1:${hubStatus.port}/api/workspaces`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                path: path.resolve(target),
+                ...(opts.name ? { name: opts.name } : {}),
+                ...(opts.pin ? { pinned: true } : {}),
+                ...(opts.init ? { initIfMissing: true } : {}),
+                ...(opts.default ? { setDefault: true } : {})
+              }),
+              signal: AbortSignal.timeout(3000)
+            });
+            const body = (await res.json()) as Record<string, unknown>;
+            if (!res.ok || !body.ok) {
+              printJson({
+                ok: false,
+                code: body.code ?? "WORKSPACE_REGISTER_ERROR",
+                error: body.message ?? `HTTP ${res.status}`,
+                ...(body.hint ? { hint: body.hint } : {})
+              });
+              process.exitCode = 1;
+              return;
+            }
+            const ws = body.workspace as { id: string; root: string };
+            printJson({
+              ok: true,
+              created: body.created,
+              workspace: ws,
+              hubUrl: hubStatus.hubUrl,
+              workspaceUrl: `${hubStatus.hubUrl}?workspace=${encodeURIComponent(ws.id)}`
+            });
+            return;
+          }
+
+          const result = await registerWorkspace(target, {
+            name: opts.name,
+            pinned: opts.pin,
+            initIfMissing: opts.init,
+            setDefault: opts.default,
+            touchLastOpened: true
+          });
+          printJson({
+            ok: true,
+            created: result.created,
+            workspace: result.entry
+          });
+        } catch (err) {
+          printJson({
+            ok: false,
+            ...(err instanceof WorkspaceRegistryError ? { code: err.code, hint: err.hint } : {}),
+            error: err instanceof Error ? err.message : String(err)
+          });
+          process.exitCode = 1;
+        }
+      }
+    );
+
+  workspaceCmd
+    .command("remove <idOrDir>")
+    .description("Unregister a workspace from the global Hub (never deletes files on disk)")
+    .action(async (idOrDir: string) => {
+      try {
+        const result = await removeWorkspaceEntry(idOrDir);
+        const hubStatus = await getHubStatus();
+        if (hubStatus.running && hubStatus.healthy && hubStatus.port) {
+          // Best-effort immediate sync in case watcher hasn't fired yet
+          await fetch(
+            `http://127.0.0.1:${hubStatus.port}/api/workspaces/${encodeURIComponent(result.removed.id)}`,
+            { method: "DELETE", signal: AbortSignal.timeout(1500) }
+          ).catch(() => {});
+        }
+        printJson({
+          ok: true,
+          removed: result.removed,
+          defaultWorkspaceId: result.registry.defaultWorkspaceId ?? null,
+          count: result.registry.workspaces.length
+        });
+      } catch (err) {
+        printJson({
+          ok: false,
+          ...(err instanceof WorkspaceRegistryError ? { code: err.code } : {}),
+          error: err instanceof Error ? err.message : String(err)
+        });
+        process.exitCode = 1;
+      }
+    });
+
+  const hubCmd = program
+    .command("hub")
+    .description("Inspect or stop the global tchain Local Hub");
+
+  hubCmd
+    .command("status")
+    .description("Show global Hub PID, port, health, frontend buildId, and managed workspace count")
+    .action(async () => {
+      try {
+        const status = await getHubStatus();
+        printJson({ ok: true, ...status });
+      } catch (err) {
+        printJson({
+          ok: false,
+          error: err instanceof Error ? err.message : String(err)
+        });
+        process.exitCode = 1;
+      }
+    });
+
+  hubCmd
+    .command("stop")
+    .description("Gracefully stop the global Hub and clean up ~/.tchain/hub.json")
+    .action(async () => {
+      try {
+        const result = await stopHubService();
+        printJson({ ok: true, ...result });
       } catch (err) {
         printJson({
           ok: false,

@@ -34,6 +34,7 @@ import { formatRelativeTime } from "../utils/time.js";
 
 export function ActivityReportMenu() {
   const view = useWorkbenchStore((s) => s.view);
+  const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
   const graphs = useWorkbenchStore((s) => s.graphs);
   const activeGraphId = useWorkbenchStore((s) => s.activeGraphId);
   const graph = useWorkbenchStore((s) => s.graph);
@@ -137,8 +138,8 @@ export function ActivityReportMenu() {
     try {
       const res =
         effectiveScope === "all"
-          ? await fetchWorkspaceActivity({ since: range, format: "md" })
-          : await fetchGraphActivity(activeGraphId!, { since: range, format: "md" });
+          ? await fetchWorkspaceActivity({ since: range, format: "md" }, activeWorkspaceId)
+          : await fetchGraphActivity(activeGraphId!, { since: range, format: "md" }, activeWorkspaceId);
 
       const ok = await copyTextToClipboard(res.text);
       if (!ok) {
@@ -164,11 +165,15 @@ export function ActivityReportMenu() {
 
     setCopying(true);
     try {
-      const res = await fetchGraphPlanBrief(activeGraphId, {
-        nodeId: effectivePlanScope === "subtree" && drillRoot ? drillRoot : undefined,
-        format: "md",
-        includeGuide: true
-      });
+      const res = await fetchGraphPlanBrief(
+        activeGraphId,
+        {
+          nodeId: effectivePlanScope === "subtree" && drillRoot ? drillRoot : undefined,
+          format: "md",
+          includeGuide: true
+        },
+        activeWorkspaceId
+      );
 
       const ok = await copyTextToClipboard(res.text);
       if (!ok) {
@@ -196,12 +201,16 @@ export function ActivityReportMenu() {
     try {
       const res =
         effectiveDecoupleScope === "all"
-          ? await fetchWorkspaceDecouplingBrief({ format: "md", includeGuide: true })
-          : await fetchGraphDecouplingBrief(activeGraphId!, {
-              nodeId: effectiveDecoupleScope === "subtree" && drillRoot ? drillRoot : undefined,
-              format: "md",
-              includeGuide: true
-            });
+          ? await fetchWorkspaceDecouplingBrief({ format: "md", includeGuide: true }, activeWorkspaceId)
+          : await fetchGraphDecouplingBrief(
+              activeGraphId!,
+              {
+                nodeId: effectiveDecoupleScope === "subtree" && drillRoot ? drillRoot : undefined,
+                format: "md",
+                includeGuide: true
+              },
+              activeWorkspaceId
+            );
 
       const ok = await copyTextToClipboard(res.text);
       if (!ok) {

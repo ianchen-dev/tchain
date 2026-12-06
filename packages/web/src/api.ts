@@ -17,6 +17,28 @@ import type {
   PatchOp
 } from "@tchain/core";
 
+export interface WorkspaceSummaryItem {
+  id: string;
+  name: string;
+  root: string;
+  exists: boolean;
+  graphCount: number;
+  errorGraphCount?: number;
+  pendingPatchCount: number;
+  hasExternalChange: boolean;
+  watched: boolean;
+  pinned: boolean;
+  addedAt: string;
+  lastOpenedAt?: string;
+}
+
+export interface WorkspaceListResponse {
+  ok: true;
+  mode: "hub" | "isolated";
+  defaultWorkspaceId: string | null;
+  workspaces: WorkspaceSummaryItem[];
+}
+
 export interface PlanDocStatus {
   exists: boolean;
   path: string;
@@ -88,12 +110,14 @@ export interface GraphSummaryItem {
 
 export interface GraphListResponse {
   ok: boolean;
+  workspaceId?: string;
   workspaceRoot: string;
   graphs: GraphSummaryItem[];
 }
 
 export interface GraphDetailResponse {
   ok: boolean;
+  workspaceId?: string;
   graphId: string;
   file: string;
   workspaceRoot: string;
@@ -203,12 +227,13 @@ export class ApiRequestError extends Error {
   readonly code: string;
   readonly diagnostics?: Diagnostic[];
   readonly currentHash?: string;
+  readonly hint?: string;
 
   constructor(
     status: number,
     code: string,
     message: string,
-    extra?: { diagnostics?: Diagnostic[]; currentHash?: string }
+    extra?: { diagnostics?: Diagnostic[]; currentHash?: string; hint?: string }
   ) {
     super(message);
     this.name = "ApiRequestError";
@@ -216,6 +241,7 @@ export class ApiRequestError extends Error {
     this.code = code;
     this.diagnostics = extra?.diagnostics;
     this.currentHash = extra?.currentHash;
+    this.hint = extra?.hint;
   }
 }
 
@@ -230,22 +256,95 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
         diagnostics: Array.isArray(data?.diagnostics)
           ? (data.diagnostics as Diagnostic[])
           : undefined,
-        currentHash: typeof data?.currentHash === "string" ? data.currentHash : undefined
+        currentHash: typeof data?.currentHash === "string" ? data.currentHash : undefined,
+        hint: typeof data?.hint === "string" ? data.hint : undefined
       }
     );
   }
   return data as T;
 }
 
-export async function fetchGraphs(): Promise<GraphListResponse> {
-  const res = await fetch("/api/graphs", { credentials: "same-origin" });
+function workspaceApiPrefix(workspaceId?: string | null): string {
+  return workspaceId ? `/api/workspaces/${encodeURIComponent(workspaceId)}` : "/api";
+}
+
+// ── Hub & Workspace Management API ────────────────────────────────────────────
+
+export async function fetchWorkspaces(): Promise<WorkspaceListResponse> {
+  const res = await fetch("/api/workspaces", { credentials: "same-origin" });
+  return await parseJsonOrThrow<WorkspaceListResponse>(res);
+}
+
+export async function registerWorkspaceApi(body: {
+  path: string;
+  name?: string;
+  pinned?: boolean;
+  setDefault?: boolean;
+  initIfMissing?: boolean;
+}): Promise<{
+  ok: true;
+  created: boolean;
+  workspace: WorkspaceSummaryItem;
+  defaultWorkspaceId: string | null;
+  workspaces: WorkspaceSummaryItem[];
+}> {
+  const res = await fetch("/api/workspaces", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  return await parseJsonOrThrow(res);
+}
+
+export async function updateWorkspaceApi(
+  wsId: string,
+  body: { name?: string; pinned?: boolean; setDefault?: boolean }
+): Promise<{
+  ok: true;
+  workspace: WorkspaceSummaryItem;
+  defaultWorkspaceId: string | null;
+  workspaces: WorkspaceSummaryItem[];
+}> {
+  const res = await fetch(`/api/workspaces/${encodeURIComponent(wsId)}`, {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  return await parseJsonOrThrow(res);
+}
+
+export async function removeWorkspaceApi(wsId: string): Promise<{
+  ok: true;
+  removedId: string;
+  defaultWorkspaceId: string | null;
+  workspaces: WorkspaceSummaryItem[];
+}> {
+  const res = await fetch(`/api/workspaces/${encodeURIComponent(wsId)}`, {
+    method: "DELETE",
+    credentials: "same-origin"
+  });
+  return await parseJsonOrThrow(res);
+}
+
+// ── Workspace-Scoped Graph / Patch / History / File API ───────────────────────
+
+export async function fetchGraphs(workspaceId?: string | null): Promise<GraphListResponse> {
+  const res = await fetch(`${workspaceApiPrefix(workspaceId)}/graphs`, {
+    credentials: "same-origin"
+  });
   return await parseJsonOrThrow<GraphListResponse>(res);
 }
 
-export async function fetchGraphDetail(graphId: string): Promise<GraphDetailResponse> {
-  const res = await fetch(`/api/graphs/${encodeURIComponent(graphId)}`, {
-    credentials: "same-origin"
-  });
+export async function fetchGraphDetail(
+  graphId: string,
+  workspaceId?: string | null
+): Promise<GraphDetailResponse> {
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}`,
+    { credentials: "same-origin" }
+  );
   return await parseJsonOrThrow<GraphDetailResponse>(res);
 }
 
@@ -258,33 +357,40 @@ export async function postGraphOps(
     title?: string;
     snapshotBefore?: boolean;
     preserveTimestamps?: boolean;
-  }
+  },
+  workspaceId?: string | null
 ): Promise<PostOpsResponse> {
-  const res = await fetch(`/api/graphs/${encodeURIComponent(graphId)}/ops`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/ops`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
   return await parseJsonOrThrow<PostOpsResponse>(res);
 }
 
 export async function fetchPendingPatches(
-  graphId: string
+  graphId: string,
+  workspaceId?: string | null
 ): Promise<{ ok: true; graphId: string; count: number; patches: PendingPatchItem[] }> {
-  const res = await fetch(`/api/graphs/${encodeURIComponent(graphId)}/patches`, {
-    credentials: "same-origin"
-  });
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/patches`,
+    { credentials: "same-origin" }
+  );
   return await parseJsonOrThrow(res);
 }
 
 export async function applyPatchApi(
   graphId: string,
   patchId: string,
-  only?: number[]
+  only?: number[],
+  workspaceId?: string | null
 ): Promise<ApplyPatchResponse> {
   const res = await fetch(
-    `/api/graphs/${encodeURIComponent(graphId)}/patches/${encodeURIComponent(patchId)}/apply`,
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/patches/${encodeURIComponent(patchId)}/apply`,
     {
       method: "POST",
       credentials: "same-origin",
@@ -296,21 +402,29 @@ export async function applyPatchApi(
 }
 
 export async function rejectPatchesBatchApi(
-  graphId: string, patchIds: string[]
+  graphId: string,
+  patchIds: string[],
+  workspaceId?: string | null
 ): Promise<{ ok: true; graphId: string; rejectedIds: string[]; skippedIds: string[] }> {
-  const res = await fetch(`/api/graphs/${encodeURIComponent(graphId)}/patches/reject-batch`, {
-    method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ patchIds })
-  });
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/patches/reject-batch`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ patchIds })
+    }
+  );
   return parseJsonOrThrow(res);
 }
 
 export async function rejectPatchApi(
   graphId: string,
-  patchId: string
+  patchId: string,
+  workspaceId?: string | null
 ): Promise<{ ok: true; patch: PatchFile }> {
   const res = await fetch(
-    `/api/graphs/${encodeURIComponent(graphId)}/patches/${encodeURIComponent(patchId)}/reject`,
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/patches/${encodeURIComponent(patchId)}/reject`,
     {
       method: "POST",
       credentials: "same-origin"
@@ -319,7 +433,10 @@ export async function rejectPatchApi(
   return await parseJsonOrThrow(res);
 }
 
-export async function acceptExternalChangeApi(graphId: string): Promise<{
+export async function acceptExternalChangeApi(
+  graphId: string,
+  workspaceId?: string | null
+): Promise<{
   ok: true;
   graphId: string;
   graph: Graph;
@@ -327,40 +444,54 @@ export async function acceptExternalChangeApi(graphId: string): Promise<{
   warnings: Diagnostic[];
   savedRev: HistoryEntry;
 }> {
-  const res = await fetch(`/api/graphs/${encodeURIComponent(graphId)}/external/accept`, {
-    method: "POST",
-    credentials: "same-origin"
-  });
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/external/accept`,
+    {
+      method: "POST",
+      credentials: "same-origin"
+    }
+  );
   return await parseJsonOrThrow(res);
 }
 
-export async function revertExternalChangeApi(graphId: string): Promise<{
+export async function revertExternalChangeApi(
+  graphId: string,
+  workspaceId?: string | null
+): Promise<{
   ok: true;
   graphId: string;
   graph: Graph;
   hash: string;
   warnings: Diagnostic[];
 }> {
-  const res = await fetch(`/api/graphs/${encodeURIComponent(graphId)}/external/revert`, {
-    method: "POST",
-    credentials: "same-origin"
-  });
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/external/revert`,
+    {
+      method: "POST",
+      credentials: "same-origin"
+    }
+  );
   return await parseJsonOrThrow(res);
 }
 
-export async function fetchHistory(graphId: string): Promise<HistoryListResponse> {
-  const res = await fetch(`/api/graphs/${encodeURIComponent(graphId)}/history`, {
-    credentials: "same-origin"
-  });
+export async function fetchHistory(
+  graphId: string,
+  workspaceId?: string | null
+): Promise<HistoryListResponse> {
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/history`,
+    { credentials: "same-origin" }
+  );
   return await parseJsonOrThrow<HistoryListResponse>(res);
 }
 
 export async function fetchHistoryDiff(
   graphId: string,
-  rev: number
+  rev: number,
+  workspaceId?: string | null
 ): Promise<HistoryDiffResponse> {
   const res = await fetch(
-    `/api/graphs/${encodeURIComponent(graphId)}/history/${rev}/diff`,
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/history/${rev}/diff`,
     { credentials: "same-origin" }
   );
   return await parseJsonOrThrow<HistoryDiffResponse>(res);
@@ -368,32 +499,43 @@ export async function fetchHistoryDiff(
 
 export async function createCheckpointApi(
   graphId: string,
-  title?: string
+  title?: string,
+  workspaceId?: string | null
 ): Promise<{ ok: true; graphId: string; entry: HistoryEntry }> {
-  const res = await fetch(`/api/graphs/${encodeURIComponent(graphId)}/history/checkpoint`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(title ? { title } : {})
-  });
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/history/checkpoint`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(title ? { title } : {})
+    }
+  );
   return await parseJsonOrThrow(res);
 }
 
 export async function rollbackGraphApi(
   graphId: string,
-  rev: number
+  rev: number,
+  workspaceId?: string | null
 ): Promise<RollbackResponse> {
-  const res = await fetch(`/api/graphs/${encodeURIComponent(graphId)}/rollback`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ rev })
-  });
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/rollback`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rev })
+    }
+  );
   return await parseJsonOrThrow<RollbackResponse>(res);
 }
 
-export async function fetchWorkspaceTextFile(posixPath: string): Promise<string> {
-  const res = await fetch(`/api/files?path=${encodeURIComponent(posixPath)}`, {
+export async function fetchWorkspaceTextFile(
+  posixPath: string,
+  workspaceId?: string | null
+): Promise<string> {
+  const res = await fetch(buildWorkspaceFileUrl(posixPath, workspaceId), {
     credentials: "same-origin"
   });
   if (!res.ok) {
@@ -409,8 +551,11 @@ export async function fetchWorkspaceTextFile(posixPath: string): Promise<string>
   return await res.text();
 }
 
-export function buildWorkspaceFileUrl(posixPath: string): string {
-  return `/api/files?path=${encodeURIComponent(posixPath)}`;
+export function buildWorkspaceFileUrl(
+  posixPath: string,
+  workspaceId?: string | null
+): string {
+  return `${workspaceApiPrefix(workspaceId)}/files?path=${encodeURIComponent(posixPath)}`;
 }
 
 export function isWorkspaceHtmlFile(posixPath: string): boolean {
@@ -439,21 +584,24 @@ function buildActivityQueryString(params?: ActivityQueryParams): string {
 
 export async function fetchGraphActivity(
   graphId: string,
-  params?: ActivityQueryParams
+  params?: ActivityQueryParams,
+  workspaceId?: string | null
 ): Promise<ActivityApiResponse> {
   const res = await fetch(
-    `/api/graphs/${encodeURIComponent(graphId)}/activity${buildActivityQueryString(params)}`,
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/activity${buildActivityQueryString(params)}`,
     { credentials: "same-origin" }
   );
   return await parseJsonOrThrow<ActivityApiResponse>(res);
 }
 
 export async function fetchWorkspaceActivity(
-  params?: ActivityQueryParams
+  params?: ActivityQueryParams,
+  workspaceId?: string | null
 ): Promise<WorkspaceActivityApiResponse> {
-  const res = await fetch(`/api/activity${buildActivityQueryString(params)}`, {
-    credentials: "same-origin"
-  });
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/activity${buildActivityQueryString(params)}`,
+    { credentials: "same-origin" }
+  );
   return await parseJsonOrThrow<WorkspaceActivityApiResponse>(res);
 }
 
@@ -466,7 +614,8 @@ export interface PlanBriefQueryParams {
 
 export async function fetchGraphPlanBrief(
   graphId: string,
-  params?: PlanBriefQueryParams
+  params?: PlanBriefQueryParams,
+  workspaceId?: string | null
 ): Promise<PlanningBriefApiResponse> {
   const sp = new URLSearchParams();
   if (params?.nodeId) sp.set("nodeId", params.nodeId);
@@ -475,7 +624,7 @@ export async function fetchGraphPlanBrief(
   if (params?.includeGuide !== undefined) sp.set("includeGuide", String(params.includeGuide));
   const qs = sp.toString();
   const res = await fetch(
-    `/api/graphs/${encodeURIComponent(graphId)}/plan-brief${qs ? `?${qs}` : ""}`,
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/plan-brief${qs ? `?${qs}` : ""}`,
     { credentials: "same-origin" }
   );
   return await parseJsonOrThrow<PlanningBriefApiResponse>(res);
@@ -491,7 +640,8 @@ export interface DecouplingBriefQueryParams {
 
 export async function fetchGraphDecouplingBrief(
   graphId: string,
-  params?: DecouplingBriefQueryParams
+  params?: DecouplingBriefQueryParams,
+  workspaceId?: string | null
 ): Promise<DecouplingBriefApiResponse> {
   const sp = new URLSearchParams();
   if (params?.nodeId) sp.set("nodeId", params.nodeId);
@@ -501,22 +651,24 @@ export async function fetchGraphDecouplingBrief(
   if (params?.includeGuide !== undefined) sp.set("includeGuide", String(params.includeGuide));
   const qs = sp.toString();
   const res = await fetch(
-    `/api/graphs/${encodeURIComponent(graphId)}/decoupling-brief${qs ? `?${qs}` : ""}`,
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/decoupling-brief${qs ? `?${qs}` : ""}`,
     { credentials: "same-origin" }
   );
   return await parseJsonOrThrow<DecouplingBriefApiResponse>(res);
 }
 
 export async function fetchWorkspaceDecouplingBrief(
-  params?: Omit<DecouplingBriefQueryParams, "nodeId" | "topEdges">
+  params?: Omit<DecouplingBriefQueryParams, "nodeId" | "topEdges">,
+  workspaceId?: string | null
 ): Promise<WorkspaceDecouplingBriefApiResponse> {
   const sp = new URLSearchParams();
   if (params?.format) sp.set("format", params.format);
   if (params?.maxTokens !== undefined) sp.set("maxTokens", String(params.maxTokens));
   if (params?.includeGuide !== undefined) sp.set("includeGuide", String(params.includeGuide));
   const qs = sp.toString();
-  const res = await fetch(`/api/decoupling-brief${qs ? `?${qs}` : ""}`, {
-    credentials: "same-origin"
-  });
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/decoupling-brief${qs ? `?${qs}` : ""}`,
+    { credentials: "same-origin" }
+  );
   return await parseJsonOrThrow<WorkspaceDecouplingBriefApiResponse>(res);
 }

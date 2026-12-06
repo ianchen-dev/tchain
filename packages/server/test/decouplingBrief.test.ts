@@ -147,7 +147,7 @@ describe("Task decoupling brief integration (HTTP, MCP, CLI)", () => {
 
       const tools = await client.listTools();
       expect(tools.tools.some((t) => t.name === "get_decoupling_brief")).toBe(true);
-      expect(tools.tools.length).toBe(9);
+      expect(tools.tools.length).toBe(10);
 
       const mcpWs = await client.callTool({
         name: "get_decoupling_brief",

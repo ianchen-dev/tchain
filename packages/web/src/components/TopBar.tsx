@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { isAllExpanded, useWorkbenchStore } from "../store.js";
 import { ActivityReportMenu } from "./ActivityReportMenu.js";
+import { WorkspaceSelector } from "./WorkspaceSelector.js";
 import { isFullyConflictedPatch } from "../api.js";
 
 const VIEW_OPTIONS: Array<{ id: ViewMode; label: string; icon: typeof Layers }> = [
@@ -143,6 +144,12 @@ export function TopBar() {
             </span>
             <span className="tc-brand-name">tchain</span>
           </div>
+
+          <WorkspaceSelector />
+
+          {(graphs.length > 0 || graph) && (
+            <span className="tc-topbar-sep" aria-hidden="true">/</span>
+          )}
 
           {graphs.length > 1 ? (
             <select

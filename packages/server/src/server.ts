@@ -25,7 +25,8 @@ import {
   summarizeOps
 } from "@tchain/core";
 import { resolveSafeWorkspaceFile } from "./files.js";
-import { handleMcpHttpRequest } from "./mcp.js";
+import { handleHubMcpHttpRequest } from "./mcp.js";
+import { WorkspaceRegistryError } from "./registry.js";
 import { inspectPlanDoc } from "./workspace.js";
 import {
   applyPatchById,
@@ -42,8 +43,9 @@ import {
   rollbackGraph,
   StaleBaseError
 } from "./storage.js";
-import { WorkspaceStore, type ServerEvent } from "./store.js";
+import { WorkspaceStore } from "./store.js";
 import { describeWebAssets, validateWebDistDir, type WebAssetsInfo } from "./webAssets.js";
+import { WorkspaceManager, type HubEvent } from "./workspaceManager.js";
 
 export interface StartServerOptions {
   workspaceRoot: string;
@@ -61,6 +63,29 @@ export interface RunningServer {
   url: string;
   workspaceRoot: string;
   store: WorkspaceStore;
+  manager: WorkspaceManager;
+  webAssets: WebAssetsInfo;
+  close: () => Promise<void>;
+}
+
+export interface StartHubServerOptions {
+  port?: number;
+  maxPortAttempts?: number;
+  webDistDir?: string;
+  watch?: boolean;
+  manualSnapshotIdleMs?: number;
+  maxWatchedWorkspaces?: number;
+  instanceId?: string;
+  tchainHome?: string;
+  onShutdown?: () => void;
+}
+
+export interface RunningHubServer {
+  host: "127.0.0.1";
+  port: number;
+  url: string;
+  mcpUrl: string;
+  manager: WorkspaceManager;
   webAssets: WebAssetsInfo;
   close: () => Promise<void>;
 }
@@ -110,6 +135,20 @@ const CheckpointBodySchema = z.object({
   title: z.string().optional()
 });
 
+const RegisterWorkspaceBodySchema = z.object({
+  path: z.string().min(1),
+  name: z.string().min(1).optional(),
+  pinned: z.boolean().optional(),
+  setDefault: z.boolean().optional(),
+  initIfMissing: z.boolean().optional()
+});
+
+const UpdateWorkspaceBodySchema = z.object({
+  name: z.string().min(1).optional(),
+  pinned: z.boolean().optional(),
+  setDefault: z.boolean().optional()
+});
+
 export function resolveDefaultWebDistDir(): string | null {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
@@ -136,89 +175,170 @@ function isAllowedOriginHeader(originHeader: string | undefined, port: number): 
   return lower === `http://127.0.0.1:${port}` || lower === `http://localhost:${port}`;
 }
 
-export function createWorkbenchApp(params: {
-  store: WorkspaceStore;
-  getPort: () => number;
-  webDistDir: string | null;
-  instanceId?: string;
-  explicitWebDist?: boolean;
-}): Hono {
-  const { store, getPort, webDistDir } = params;
-  const app = new Hono();
+function isProtectedApiOrMcpPath(pathname: string): boolean {
+  return (
+    pathname.startsWith("/api/") ||
+    pathname === "/mcp" ||
+    /^\/w\/[^/]+\/mcp$/.test(pathname)
+  );
+}
 
-  // 1. Strict Host & Origin validation on every request (PRD §8.5)
-  app.use("*", async (c, next) => {
-    const port = getPort();
-    const host = c.req.header("host");
-    if (!isAllowedHostHeader(host, port)) {
-      return c.json(
-        {
-          ok: false,
-          code: "INVALID_HOST",
-          message: "Host header rejected (DNS rebinding protection)"
-        },
-        403
-      );
+type ResolvedStoreResult =
+  | { ok: true; workspaceId: string; store: WorkspaceStore }
+  | { ok: false; response: Response };
+
+function parseActivityQuery(c: Context) {
+  const sinceRaw = c.req.query("since");
+  const untilRaw = c.req.query("until");
+  const formatRaw = c.req.query("format");
+  if (formatRaw !== undefined && formatRaw !== "md" && formatRaw !== "json") {
+    return {
+      ok: false as const,
+      code: "INVALID_REQUEST",
+      message: `Invalid format parameter: ${formatRaw}`
+    };
+  }
+  const format: "md" | "json" = formatRaw === "json" ? "json" : "md";
+
+  const maxTokensRaw = c.req.query("maxTokens");
+  let maxTokens: number | undefined;
+  if (maxTokensRaw !== undefined && maxTokensRaw.trim() !== "") {
+    const parsed = Number.parseInt(maxTokensRaw, 10);
+    if (!Number.isFinite(parsed) || parsed <= 0 || String(parsed) !== maxTokensRaw.trim()) {
+      return {
+        ok: false as const,
+        code: "INVALID_REQUEST",
+        message: `Invalid maxTokens parameter: ${maxTokensRaw}`
+      };
     }
+    maxTokens = parsed;
+  }
 
-    const origin = c.req.header("origin");
-    if (!isAllowedOriginHeader(origin, port)) {
-      return c.json(
-        {
-          ok: false,
-          code: "INVALID_ORIGIN",
-          message: "Cross-origin requests are forbidden"
-        },
-        403
-      );
+  const includeNextRaw = c.req.query("includeNext");
+  let includeNext = true;
+  if (includeNextRaw !== undefined && includeNextRaw !== "") {
+    if (includeNextRaw === "false") includeNext = false;
+    else if (includeNextRaw === "true") includeNext = true;
+    else {
+      return {
+        ok: false as const,
+        code: "INVALID_REQUEST",
+        message: `Invalid includeNext parameter: ${includeNextRaw}`
+      };
     }
+  }
 
-    const secFetchSite = c.req.header("sec-fetch-site");
+  return {
+    ok: true as const,
+    options: {
+      ...(sinceRaw !== undefined && sinceRaw.trim() !== "" ? { since: sinceRaw } : {}),
+      ...(untilRaw !== undefined && untilRaw.trim() !== "" ? { until: untilRaw } : {}),
+      format,
+      maxTokens,
+      includeNext
+    }
+  };
+}
+
+function parseDecouplingQuery(c: Context) {
+  const formatRaw = c.req.query("format");
+  if (formatRaw !== undefined && formatRaw !== "md" && formatRaw !== "json") {
+    return {
+      ok: false as const,
+      code: "INVALID_REQUEST",
+      message: `Invalid format parameter: ${formatRaw}`
+    };
+  }
+  const format: "md" | "json" = formatRaw === "json" ? "json" : "md";
+
+  const maxTokensRaw = c.req.query("maxTokens");
+  let maxTokens: number | undefined;
+  if (maxTokensRaw !== undefined && maxTokensRaw.trim() !== "") {
+    const parsed = Number.parseInt(maxTokensRaw, 10);
+    if (!Number.isFinite(parsed) || parsed <= 0 || String(parsed) !== maxTokensRaw.trim()) {
+      return {
+        ok: false as const,
+        code: "INVALID_REQUEST",
+        message: `Invalid maxTokens parameter: ${maxTokensRaw}`
+      };
+    }
+    maxTokens = parsed;
+  }
+
+  const topEdgesRaw = c.req.query("topEdges");
+  let topEdges: number | undefined;
+  if (topEdgesRaw !== undefined && topEdgesRaw.trim() !== "") {
+    const parsed = Number.parseInt(topEdgesRaw, 10);
     if (
-      (c.req.path.startsWith("/api/") || c.req.path === "/mcp") &&
-      secFetchSite &&
-      secFetchSite !== "same-origin" &&
-      secFetchSite !== "none"
+      !Number.isFinite(parsed) ||
+      parsed < 1 ||
+      parsed > 30 ||
+      String(parsed) !== topEdgesRaw.trim()
     ) {
-      return c.json(
-        {
-          ok: false,
-          code: "CROSS_SITE_FORBIDDEN",
-          message: "Cross-site API requests are forbidden"
-        },
-        403
-      );
+      return {
+        ok: false as const,
+        code: "INVALID_REQUEST",
+        message: `Invalid topEdges parameter: ${topEdgesRaw}`
+      };
     }
+    topEdges = parsed;
+  }
 
-    c.header("X-Content-Type-Options", "nosniff");
-    await next();
-  });
+  const includeGuideRaw = c.req.query("includeGuide");
+  let includeGuide = true;
+  if (includeGuideRaw !== undefined && includeGuideRaw !== "") {
+    if (includeGuideRaw === "false") includeGuide = false;
+    else if (includeGuideRaw === "true") includeGuide = true;
+    else {
+      return {
+        ok: false as const,
+        code: "INVALID_REQUEST",
+        message: `Invalid includeGuide parameter: ${includeGuideRaw}`
+      };
+    }
+  }
 
-  app.all("/mcp", (c) => handleMcpHttpRequest(store.workspaceRoot, c.req.raw));
+  const nodeIdRaw = c.req.query("nodeId") ?? c.req.query("node");
+  const scopeNodeId = nodeIdRaw && nodeIdRaw.trim() !== "" ? nodeIdRaw.trim() : undefined;
 
-  // 2. Read API endpoints
-  app.get("/api/health", (c) => {
+  return {
+    ok: true as const,
+    options: {
+      format,
+      maxTokens,
+      topEdges,
+      includeGuide,
+      scopeNodeId
+    }
+  };
+}
+
+/**
+ * Reusable single-workspace Hono sub-router mounted at both
+ * `/api/workspaces/:wsId/*` (canonical) and `/api/*` (legacy compatibility).
+ */
+export function createWorkspaceRoutes(
+  resolveStore: (c: Context) => ResolvedStoreResult
+): Hono {
+  const routes = new Hono();
+
+  routes.get("/graphs", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store, workspaceId } = resolved;
     return c.json({
       ok: true,
-      version: "0.1.0",
-      pid: process.pid,
-      instanceId: params.instanceId,
-      mcpUrl: `http://127.0.0.1:${getPort()}/mcp`,
-      workspaceRoot: store.workspaceRoot,
-      webAssets: describeWebAssets(webDistDir, params.explicitWebDist),
-      graphCount: store.listSummaries().length
-    });
-  });
-
-  app.get("/api/graphs", (c) => {
-    return c.json({
-      ok: true,
+      workspaceId,
       workspaceRoot: store.workspaceRoot,
       graphs: store.listSummaries()
     });
   });
 
-  app.get("/api/graphs/:id", (c) => {
+  routes.get("/graphs/:id", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store, workspaceId } = resolved;
+
     const graphId = c.req.param("id");
     const entry = store.getEntry(graphId);
     if (!entry) {
@@ -239,6 +359,7 @@ export function createWorkbenchApp(params: {
 
     return c.json({
       ok: entry.lastValidGraph !== null,
+      workspaceId,
       graphId: entry.id,
       file: entry.relFile,
       workspaceRoot: store.workspaceRoot,
@@ -254,7 +375,11 @@ export function createWorkbenchApp(params: {
     });
   });
 
-  app.get("/api/graphs/:id/context", (c) => {
+  routes.get("/graphs/:id/context", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     const entry = store.getEntry(graphId);
     if (!entry || !entry.lastValidGraph) {
@@ -296,60 +421,11 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  const parseActivityQuery = (c: Context) => {
-    const sinceRaw = c.req.query("since");
-    const untilRaw = c.req.query("until");
-    const formatRaw = c.req.query("format");
-    if (formatRaw !== undefined && formatRaw !== "md" && formatRaw !== "json") {
-      return {
-        ok: false as const,
-        code: "INVALID_REQUEST",
-        message: `Invalid format parameter: ${formatRaw}`
-      };
-    }
-    const format: "md" | "json" = formatRaw === "json" ? "json" : "md";
+  routes.get("/activity", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
 
-    const maxTokensRaw = c.req.query("maxTokens");
-    let maxTokens: number | undefined;
-    if (maxTokensRaw !== undefined && maxTokensRaw.trim() !== "") {
-      const parsed = Number.parseInt(maxTokensRaw, 10);
-      if (!Number.isFinite(parsed) || parsed <= 0 || String(parsed) !== maxTokensRaw.trim()) {
-        return {
-          ok: false as const,
-          code: "INVALID_REQUEST",
-          message: `Invalid maxTokens parameter: ${maxTokensRaw}`
-        };
-      }
-      maxTokens = parsed;
-    }
-
-    const includeNextRaw = c.req.query("includeNext");
-    let includeNext = true;
-    if (includeNextRaw !== undefined && includeNextRaw !== "") {
-      if (includeNextRaw === "false") includeNext = false;
-      else if (includeNextRaw === "true") includeNext = true;
-      else {
-        return {
-          ok: false as const,
-          code: "INVALID_REQUEST",
-          message: `Invalid includeNext parameter: ${includeNextRaw}`
-        };
-      }
-    }
-
-    return {
-      ok: true as const,
-      options: {
-        ...(sinceRaw !== undefined && sinceRaw.trim() !== "" ? { since: sinceRaw } : {}),
-        ...(untilRaw !== undefined && untilRaw.trim() !== "" ? { until: untilRaw } : {}),
-        format,
-        maxTokens,
-        includeNext
-      }
-    };
-  };
-
-  app.get("/api/activity", (c) => {
     const parsedQuery = parseActivityQuery(c);
     if (!parsedQuery.ok) {
       return c.json(
@@ -383,7 +459,11 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  app.get("/api/graphs/:id/activity", (c) => {
+  routes.get("/graphs/:id/activity", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     const entry = store.getEntry(graphId);
     if (!entry || !entry.lastValidGraph) {
@@ -422,7 +502,11 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  app.get("/api/graphs/:id/plan-brief", (c) => {
+  routes.get("/graphs/:id/plan-brief", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     const entry = store.getEntry(graphId);
     if (!entry || !entry.lastValidGraph) {
@@ -513,80 +597,11 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  const parseDecouplingQuery = (c: Context) => {
-    const formatRaw = c.req.query("format");
-    if (formatRaw !== undefined && formatRaw !== "md" && formatRaw !== "json") {
-      return {
-        ok: false as const,
-        code: "INVALID_REQUEST",
-        message: `Invalid format parameter: ${formatRaw}`
-      };
-    }
-    const format: "md" | "json" = formatRaw === "json" ? "json" : "md";
+  routes.get("/decoupling-brief", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
 
-    const maxTokensRaw = c.req.query("maxTokens");
-    let maxTokens: number | undefined;
-    if (maxTokensRaw !== undefined && maxTokensRaw.trim() !== "") {
-      const parsed = Number.parseInt(maxTokensRaw, 10);
-      if (!Number.isFinite(parsed) || parsed <= 0 || String(parsed) !== maxTokensRaw.trim()) {
-        return {
-          ok: false as const,
-          code: "INVALID_REQUEST",
-          message: `Invalid maxTokens parameter: ${maxTokensRaw}`
-        };
-      }
-      maxTokens = parsed;
-    }
-
-    const topEdgesRaw = c.req.query("topEdges");
-    let topEdges: number | undefined;
-    if (topEdgesRaw !== undefined && topEdgesRaw.trim() !== "") {
-      const parsed = Number.parseInt(topEdgesRaw, 10);
-      if (
-        !Number.isFinite(parsed) ||
-        parsed < 1 ||
-        parsed > 30 ||
-        String(parsed) !== topEdgesRaw.trim()
-      ) {
-        return {
-          ok: false as const,
-          code: "INVALID_REQUEST",
-          message: `Invalid topEdges parameter: ${topEdgesRaw}`
-        };
-      }
-      topEdges = parsed;
-    }
-
-    const includeGuideRaw = c.req.query("includeGuide");
-    let includeGuide = true;
-    if (includeGuideRaw !== undefined && includeGuideRaw !== "") {
-      if (includeGuideRaw === "false") includeGuide = false;
-      else if (includeGuideRaw === "true") includeGuide = true;
-      else {
-        return {
-          ok: false as const,
-          code: "INVALID_REQUEST",
-          message: `Invalid includeGuide parameter: ${includeGuideRaw}`
-        };
-      }
-    }
-
-    const nodeIdRaw = c.req.query("nodeId") ?? c.req.query("node");
-    const scopeNodeId = nodeIdRaw && nodeIdRaw.trim() !== "" ? nodeIdRaw.trim() : undefined;
-
-    return {
-      ok: true as const,
-      options: {
-        format,
-        maxTokens,
-        topEdges,
-        includeGuide,
-        scopeNodeId
-      }
-    };
-  };
-
-  app.get("/api/decoupling-brief", (c) => {
     const parsedQuery = parseDecouplingQuery(c);
     if (!parsedQuery.ok) {
       return c.json(
@@ -623,7 +638,11 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  app.get("/api/graphs/:id/decoupling-brief", (c) => {
+  routes.get("/graphs/:id/decoupling-brief", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     const entry = store.getEntry(graphId);
     if (!entry || !entry.lastValidGraph) {
@@ -670,8 +689,12 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  // 4. Unified Write Pipeline API (PRD §7.1 / §8.4)
-  app.post("/api/graphs/:id/ops", async (c) => {
+  // Unified Write Pipeline API (PRD §7.1 / §8.4)
+  routes.post("/graphs/:id/ops", async (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     let rawBody: unknown;
     try {
@@ -764,8 +787,12 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  // 5. Patch Review API (PRD §7.3 / §7.6)
-  app.get("/api/graphs/:id/patches", (c) => {
+  // Patch Review API
+  routes.get("/graphs/:id/patches", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     const patches = listPendingPatches(store.workspaceRoot, graphId).map((rec) => ({
       patch: rec.patch,
@@ -782,7 +809,11 @@ export function createWorkbenchApp(params: {
     });
   });
 
-  app.post("/api/graphs/:id/patches", async (c) => {
+  routes.post("/graphs/:id/patches", async (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     let rawBody: unknown;
     try {
@@ -834,8 +865,16 @@ export function createWorkbenchApp(params: {
       });
     } catch (err) {
       if (err instanceof PendingPatchOverlapError) {
-        return c.json({ ok: false, code: err.code, message: err.message,
-          overlaps: err.overlaps, hint: err.hint }, 409);
+        return c.json(
+          {
+            ok: false,
+            code: err.code,
+            message: err.message,
+            overlaps: err.overlaps,
+            hint: err.hint
+          },
+          409
+        );
       }
       if (err instanceof NotFoundError) {
         return c.json({ ok: false, code: "GRAPH_NOT_FOUND", message: err.message }, 404);
@@ -844,7 +883,9 @@ export function createWorkbenchApp(params: {
         return c.json(
           {
             ok: false,
-            code: err.diagnostics.some((d) => d.code === "INVALID_SUPERSEDES") ? "INVALID_SUPERSEDES" : "VALIDATION_ERROR",
+            code: err.diagnostics.some((d) => d.code === "INVALID_SUPERSEDES")
+              ? "INVALID_SUPERSEDES"
+              : "VALIDATION_ERROR",
             message: err.message,
             diagnostics: err.diagnostics
           },
@@ -858,22 +899,35 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  app.post("/api/graphs/:id/patches/reject-batch", async (c) => {
+  routes.post("/graphs/:id/patches/reject-batch", async (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     let raw: unknown;
-    try { raw = await c.req.json(); } catch {
+    try {
+      raw = await c.req.json();
+    } catch {
       return c.json({ ok: false, code: "INVALID_JSON", message: "Invalid JSON body" }, 400);
     }
     const parsed = z.object({ patchIds: z.array(z.string().min(1)).min(1) }).safeParse(raw);
     if (!parsed.success) {
-      return c.json({ ok: false, code: "INVALID_REQUEST", message: "patchIds 必须为非空字符串数组" }, 400);
+      return c.json(
+        { ok: false, code: "INVALID_REQUEST", message: "patchIds 必须为非空字符串数组" },
+        400
+      );
     }
     const result = await rejectPatchesBatch(store.workspaceRoot, graphId, parsed.data.patchIds);
     store.emit({ type: "patches:updated", payload: { graphId, at: new Date().toISOString() } });
     return c.json({ ok: true, graphId, ...result });
   });
 
-  app.post("/api/graphs/:id/patches/:patchId/apply", async (c) => {
+  routes.post("/graphs/:id/patches/:patchId/apply", async (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     const patchId = c.req.param("patchId");
     let rawBody: unknown = {};
@@ -941,7 +995,11 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  app.post("/api/graphs/:id/patches/:patchId/reject", async (c) => {
+  routes.post("/graphs/:id/patches/:patchId/reject", async (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     const patchId = c.req.param("patchId");
     try {
@@ -968,8 +1026,12 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  // 6. External Direct Edit Review API (PRD §7.6)
-  app.get("/api/graphs/:id/external", (c) => {
+  // External Direct Edit Review API
+  routes.get("/graphs/:id/external", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     return c.json({
       ok: true,
@@ -978,7 +1040,11 @@ export function createWorkbenchApp(params: {
     });
   });
 
-  app.post("/api/graphs/:id/external/accept", async (c) => {
+  routes.post("/graphs/:id/external/accept", async (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     try {
       const res = await store.acceptExternalChange(graphId);
@@ -994,7 +1060,11 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  app.post("/api/graphs/:id/external/revert", async (c) => {
+  routes.post("/graphs/:id/external/revert", async (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     try {
       const res = await store.revertExternalChange(graphId);
@@ -1010,8 +1080,12 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  // 7. Version History & Reversible Rollback API (PRD §7.6)
-  app.get("/api/graphs/:id/history", (c) => {
+  // Version History & Reversible Rollback API
+  routes.get("/graphs/:id/history", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     const entries = readHistoryIndex(store.workspaceRoot, graphId);
     return c.json({
@@ -1022,7 +1096,11 @@ export function createWorkbenchApp(params: {
     });
   });
 
-  app.get("/api/graphs/:id/history/:rev/diff", (c) => {
+  routes.get("/graphs/:id/history/:rev/diff", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     const rev = Number.parseInt(c.req.param("rev"), 10);
     if (!Number.isInteger(rev) || rev <= 0) {
@@ -1039,9 +1117,7 @@ export function createWorkbenchApp(params: {
       return c.json({ ok: false, code: "REV_NOT_FOUND", message: `Revision ${rev} not found` }, 404);
     }
 
-    // Ops that rolling back from current -> snapshot would perform
     const rollbackOps = diffGraphs(entry.lastValidGraph, snapshot);
-    // Ops that happened since snapshot -> current
     const forwardOps = diffGraphs(snapshot, entry.lastValidGraph);
 
     return c.json({
@@ -1057,7 +1133,11 @@ export function createWorkbenchApp(params: {
     });
   });
 
-  app.post("/api/graphs/:id/history/checkpoint", async (c) => {
+  routes.post("/graphs/:id/history/checkpoint", async (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     let rawBody: unknown = {};
     try {
@@ -1086,7 +1166,11 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  app.post("/api/graphs/:id/rollback", async (c) => {
+  routes.post("/graphs/:id/rollback", async (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const graphId = c.req.param("id");
     let rawBody: unknown;
     try {
@@ -1136,48 +1220,355 @@ export function createWorkbenchApp(params: {
     }
   });
 
-  // Safe workspace file read API (PRD §8.5)
-  app.get("/api/files", (c) => {
+  // Strictly workspace-sandboxed file read API
+  routes.get("/files", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
     const rawPath = c.req.query("path") ?? "";
-    const resolved = resolveSafeWorkspaceFile(store.workspaceRoot, rawPath);
-    if (!resolved.ok) {
+    const fileRes = resolveSafeWorkspaceFile(store.workspaceRoot, rawPath);
+    if (!fileRes.ok) {
       return c.json(
-        { ok: false, code: resolved.code, message: resolved.message },
-        resolved.status
+        { ok: false, code: fileRes.code, message: fileRes.message },
+        fileRes.status
       );
     }
 
-    const data = fs.readFileSync(resolved.absPath);
+    const data = fs.readFileSync(fileRes.absPath);
     const headers: Record<string, string> = {
-      "Content-Type": resolved.contentType,
+      "Content-Type": fileRes.contentType,
       "Content-Length": String(data.byteLength),
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
-      // HTML interactions run in an opaque origin; never grant allow-same-origin.
-      "Content-Security-Policy": resolved.ext === ".html" || resolved.ext === ".htm"
-        ? "sandbox allow-scripts allow-popups allow-downloads"
-        : "sandbox"
+      "Content-Security-Policy":
+        fileRes.ext === ".html" || fileRes.ext === ".htm"
+          ? "sandbox allow-scripts allow-popups allow-downloads"
+          : "sandbox"
     };
     return new Response(data, { status: 200, headers });
   });
 
-  // SSE live updates stream (PRD §8.1 / §8.4)
+  return routes;
+}
+
+export type CreateWorkbenchAppParams =
+  | {
+      manager: WorkspaceManager;
+      getPort: () => number;
+      webDistDir: string | null;
+      instanceId?: string;
+      explicitWebDist?: boolean;
+      onShutdown?: () => void;
+    }
+  | {
+      store: WorkspaceStore;
+      getPort: () => number;
+      webDistDir: string | null;
+      instanceId?: string;
+      explicitWebDist?: boolean;
+      onShutdown?: () => void;
+    };
+
+export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
+  const manager =
+    "manager" in params
+      ? params.manager
+      : new WorkspaceManager({ mode: "isolated", isolatedStore: params.store, watch: false });
+  const { getPort, webDistDir } = params;
+  const app = new Hono();
+
+  // 1. Strict Host & Origin validation on every request (PRD §8.5)
+  app.use("*", async (c, next) => {
+    const port = getPort();
+    const host = c.req.header("host");
+    if (!isAllowedHostHeader(host, port)) {
+      return c.json(
+        {
+          ok: false,
+          code: "INVALID_HOST",
+          message: "Host header rejected (DNS rebinding protection)"
+        },
+        403
+      );
+    }
+
+    const origin = c.req.header("origin");
+    if (!isAllowedOriginHeader(origin, port)) {
+      return c.json(
+        {
+          ok: false,
+          code: "INVALID_ORIGIN",
+          message: "Cross-origin requests are forbidden"
+        },
+        403
+      );
+    }
+
+    const secFetchSite = c.req.header("sec-fetch-site");
+    if (
+      isProtectedApiOrMcpPath(c.req.path) &&
+      secFetchSite &&
+      secFetchSite !== "same-origin" &&
+      secFetchSite !== "none"
+    ) {
+      return c.json(
+        {
+          ok: false,
+          code: "CROSS_SITE_FORBIDDEN",
+          message: "Cross-site API requests are forbidden"
+        },
+        403
+      );
+    }
+
+    c.header("X-Content-Type-Options", "nosniff");
+    await next();
+  });
+
+  // 2. Hub HTTP MCP endpoints (default shared /mcp + pinned /w/:wsId/mcp)
+  app.all("/mcp", (c) =>
+    handleHubMcpHttpRequest(manager, c.req.raw, {
+      hubUrl: `http://127.0.0.1:${getPort()}/`
+    })
+  );
+
+  app.all("/w/:wsId/mcp", (c) =>
+    handleHubMcpHttpRequest(manager, c.req.raw, {
+      pinnedWorkspaceId: c.req.param("wsId"),
+      hubUrl: `http://127.0.0.1:${getPort()}/`
+    })
+  );
+
+  // 3. Hub health, shutdown & workspace management endpoints
+  app.get("/api/health", (c) => {
+    const port = getPort();
+    const workspaces = manager.listWorkspaces();
+    const defaultId = manager.getDefaultWorkspaceId();
+    const defaultSummary = defaultId ? workspaces.find((w) => w.id === defaultId) : workspaces[0];
+    return c.json({
+      ok: true,
+      version: "0.1.0",
+      mode: manager.mode,
+      pid: process.pid,
+      instanceId: params.instanceId,
+      port,
+      hubUrl: `http://127.0.0.1:${port}/`,
+      mcpUrl: `http://127.0.0.1:${port}/mcp`,
+      webAssets: describeWebAssets(webDistDir, params.explicitWebDist),
+      workspaceCount: workspaces.length,
+      defaultWorkspaceId: defaultId,
+      // Legacy compatibility fields
+      workspaceRoot: defaultSummary?.root ?? null,
+      graphCount: defaultSummary?.graphCount ?? 0
+    });
+  });
+
+  app.post("/api/hub/shutdown", async (c) => {
+    if (!params.onShutdown || !params.instanceId) {
+      return c.json(
+        { ok: false, code: "SHUTDOWN_NOT_SUPPORTED", message: "Graceful HTTP shutdown is not enabled" },
+        405
+      );
+    }
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ ok: false, code: "INVALID_JSON", message: "Invalid JSON body" }, 400);
+    }
+    const parsed = z.object({ instanceId: z.string().min(1) }).safeParse(rawBody);
+    if (!parsed.success || parsed.data.instanceId !== params.instanceId) {
+      return c.json({ ok: false, code: "FORBIDDEN", message: "Invalid Hub instanceId" }, 403);
+    }
+    setTimeout(() => {
+      params.onShutdown?.();
+    }, 20);
+    return c.json({ ok: true, shuttingDown: true, pid: process.pid });
+  });
+
+  app.get("/api/workspaces", (c) => {
+    return c.json({
+      ok: true,
+      mode: manager.mode,
+      defaultWorkspaceId: manager.getDefaultWorkspaceId(),
+      workspaces: manager.listWorkspaces()
+    });
+  });
+
+  app.post("/api/workspaces", async (c) => {
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ ok: false, code: "INVALID_JSON", message: "Invalid JSON body" }, 400);
+    }
+    const parsed = RegisterWorkspaceBodySchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        {
+          ok: false,
+          code: "INVALID_REQUEST",
+          message: "Invalid workspace registration payload",
+          diagnostics: parsed.error.issues.map((iss) => ({
+            level: "error",
+            path: iss.path.join(".") || "$",
+            code: "SCHEMA_ERROR",
+            message: iss.message
+          }))
+        },
+        400
+      );
+    }
+
+    try {
+      const result = await manager.registerWorkspace(parsed.data.path, {
+        name: parsed.data.name,
+        pinned: parsed.data.pinned,
+        setDefault: parsed.data.setDefault,
+        initIfMissing: parsed.data.initIfMissing,
+        touchLastOpened: true
+      });
+      return c.json({
+        ok: true,
+        created: result.created,
+        workspace: result.summary,
+        defaultWorkspaceId: manager.getDefaultWorkspaceId(),
+        workspaces: manager.listWorkspaces()
+      });
+    } catch (err) {
+      if (err instanceof WorkspaceRegistryError) {
+        return c.json(
+          {
+            ok: false,
+            code: err.code,
+            message: err.message,
+            ...(err.hint ? { hint: err.hint } : {})
+          },
+          err.status as 400 | 403 | 404 | 500
+        );
+      }
+      return c.json(
+        {
+          ok: false,
+          code: "WORKSPACE_REGISTER_ERROR",
+          message: err instanceof Error ? err.message : String(err)
+        },
+        500
+      );
+    }
+  });
+
+  app.patch("/api/workspaces/:wsId", async (c) => {
+    const wsId = c.req.param("wsId");
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ ok: false, code: "INVALID_JSON", message: "Invalid JSON body" }, 400);
+    }
+    const parsed = UpdateWorkspaceBodySchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, code: "INVALID_REQUEST", message: "Invalid workspace update payload" },
+        400
+      );
+    }
+
+    try {
+      const result = await manager.updateWorkspace(wsId, parsed.data);
+      return c.json({
+        ok: true,
+        workspace: result.summary,
+        defaultWorkspaceId: manager.getDefaultWorkspaceId(),
+        workspaces: manager.listWorkspaces()
+      });
+    } catch (err) {
+      if (err instanceof WorkspaceRegistryError) {
+        return c.json(
+          { ok: false, code: err.code, message: err.message },
+          err.status as 400 | 403 | 404 | 500
+        );
+      }
+      return c.json(
+        {
+          ok: false,
+          code: "WORKSPACE_UPDATE_ERROR",
+          message: err instanceof Error ? err.message : String(err)
+        },
+        500
+      );
+    }
+  });
+
+  app.delete("/api/workspaces/:wsId", async (c) => {
+    const wsId = c.req.param("wsId");
+    try {
+      const result = await manager.removeWorkspace(wsId);
+      return c.json({
+        ok: true,
+        removedId: result.removed.id,
+        defaultWorkspaceId: manager.getDefaultWorkspaceId(),
+        workspaces: manager.listWorkspaces()
+      });
+    } catch (err) {
+      if (err instanceof WorkspaceRegistryError) {
+        return c.json(
+          { ok: false, code: err.code, message: err.message },
+          err.status as 400 | 403 | 404 | 500
+        );
+      }
+      return c.json(
+        {
+          ok: false,
+          code: "WORKSPACE_REMOVE_ERROR",
+          message: err instanceof Error ? err.message : String(err)
+        },
+        500
+      );
+    }
+  });
+
+  // 4. Unified Hub SSE stream (PRD & multi-workspace.md §5.2)
   app.get("/api/events", (c) => {
+    const requestedWsId = c.req.query("workspace")?.trim() || null;
+
     return streamSSE(c, async (stream) => {
+      const releaseFocus = requestedWsId ? manager.trackFocus(requestedWsId) : () => {};
+      const workspaces = manager.listWorkspaces();
+      const defaultId = manager.getDefaultWorkspaceId();
+      const focusSummary =
+        (requestedWsId ? workspaces.find((w) => w.id === requestedWsId) : undefined) ??
+        (defaultId ? workspaces.find((w) => w.id === defaultId) : workspaces[0]);
+
       await stream.writeSSE({
         event: "hello",
         data: JSON.stringify({
-          workspaceRoot: store.workspaceRoot,
-          graphCount: store.listSummaries().length,
+          mode: manager.mode,
+          defaultWorkspaceId: defaultId,
+          workspaceId: focusSummary?.id ?? null,
+          workspaceRoot: focusSummary?.root ?? null,
+          workspaceCount: workspaces.length,
+          graphCount: focusSummary?.graphCount ?? 0,
+          workspaces,
           at: new Date().toISOString()
         })
       });
 
-      const unsubscribe = store.subscribe((event: ServerEvent) => {
-        void stream.writeSSE({
-          event: event.type,
-          data: JSON.stringify(event.payload)
-        });
+      const unsubscribe = manager.subscribe((event: HubEvent) => {
+        if (event.type === "workspaces:updated" || event.type === "workspace:summary") {
+          void stream.writeSSE({
+            event: event.type,
+            data: JSON.stringify(event.payload)
+          });
+          return;
+        }
+        if (!requestedWsId || event.payload.workspaceId === requestedWsId) {
+          void stream.writeSSE({
+            event: event.type,
+            data: JSON.stringify(event.payload)
+          });
+        }
       });
 
       const heartbeat = setInterval(() => {
@@ -1191,13 +1582,83 @@ export function createWorkbenchApp(params: {
         stream.onAbort(() => {
           clearInterval(heartbeat);
           unsubscribe();
+          releaseFocus();
           resolve();
         });
       });
     });
   });
 
-  // Static frontend serving
+  // 5. Canonical workspace-scoped routes: /api/workspaces/:wsId/*
+  const canonicalRoutes = createWorkspaceRoutes((c) => {
+    const wsId = c.req.param("wsId");
+    if (!wsId) {
+      return {
+        ok: false,
+        response: c.json(
+          { ok: false, code: "WORKSPACE_NOT_FOUND", message: "Missing workspace id" },
+          404
+        )
+      };
+    }
+    const store = manager.getStore(wsId);
+    if (!store) {
+      return {
+        ok: false,
+        response: c.json(
+          {
+            ok: false,
+            code: "WORKSPACE_NOT_FOUND",
+            message: `Workspace not found or unavailable: ${wsId}`
+          },
+          404
+        )
+      };
+    }
+    return { ok: true, workspaceId: wsId, store };
+  });
+  app.route("/api/workspaces/:wsId", canonicalRoutes);
+
+  // 6. Legacy compatibility routes: /api/* (resolves ?workspace= or defaultWorkspaceId)
+  const legacyRoutes = createWorkspaceRoutes((c) => {
+    const requested = c.req.query("workspace")?.trim();
+    if (requested) {
+      const store = manager.getStore(requested);
+      if (!store) {
+        return {
+          ok: false,
+          response: c.json(
+            {
+              ok: false,
+              code: "WORKSPACE_NOT_FOUND",
+              message: `Workspace not found or unavailable: ${requested}`
+            },
+            404
+          )
+        };
+      }
+      return { ok: true, workspaceId: requested, store };
+    }
+
+    const def = manager.getDefaultStore();
+    if (!def) {
+      return {
+        ok: false,
+        response: c.json(
+          {
+            ok: false,
+            code: "WORKSPACE_NOT_FOUND",
+            message: "No active workspace registered in Hub"
+          },
+          404
+        )
+      };
+    }
+    return { ok: true, workspaceId: def.workspaceId, store: def.store };
+  });
+  app.route("/api", legacyRoutes);
+
+  // 7. Static frontend serving
   app.get("/", (c) => {
     if (!webDistDir) {
       return c.text("Web UI assets not built yet. Run `pnpm build` first.", 503);
@@ -1283,23 +1744,31 @@ async function listenWithPortIncrement(
   );
 }
 
+/** Single-workspace isolated server (used by `--isolated` and legacy tests; never touches `~/.tchain/`). */
 export async function startWorkbenchServer(
   options: StartServerOptions
 ): Promise<RunningServer> {
   const workspaceRoot = path.resolve(options.workspaceRoot);
   const startPort = options.port ?? 4377;
   const maxAttempts = options.maxPortAttempts ?? 50;
-  const webDistDir = options.webDistDir !== undefined
-    ? validateWebDistDir(options.webDistDir)
-    : resolveDefaultWebDistDir();
+  const webDistDir =
+    options.webDistDir !== undefined
+      ? validateWebDistDir(options.webDistDir)
+      : resolveDefaultWebDistDir();
 
   const store = new WorkspaceStore(workspaceRoot, {
+    manualSnapshotIdleMs: options.manualSnapshotIdleMs
+  });
+  const manager = new WorkspaceManager({
+    mode: "isolated",
+    isolatedStore: store,
+    watch: options.watch !== false,
     manualSnapshotIdleMs: options.manualSnapshotIdleMs
   });
   let boundPort = startPort;
 
   const app = createWorkbenchApp({
-    store,
+    manager,
     getPort: () => boundPort,
     webDistDir,
     instanceId: options.instanceId,
@@ -1310,14 +1779,14 @@ export async function startWorkbenchServer(
   try {
     listener = await listenWithPortIncrement(app, startPort, maxAttempts);
   } catch (err) {
-    await store.close();
+    await manager.close();
     throw err;
   }
   const { server, port } = listener;
   boundPort = port;
 
   if (options.watch !== false) {
-    store.startWatching();
+    manager.start();
   }
 
   const url = `http://127.0.0.1:${port}/`;
@@ -1328,9 +1797,71 @@ export async function startWorkbenchServer(
     url,
     workspaceRoot,
     store,
+    manager,
     webAssets: describeWebAssets(webDistDir, options.webDistDir !== undefined),
     close: async () => {
-      await store.close();
+      await manager.close();
+      await new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      });
+    }
+  };
+}
+
+/** Global multi-workspace Local Hub server (backed by `~/.tchain/workspaces.json`). */
+export async function startHubServer(
+  options: StartHubServerOptions = {}
+): Promise<RunningHubServer> {
+  const startPort = options.port ?? 4377;
+  const maxAttempts = options.maxPortAttempts ?? 50;
+  const webDistDir =
+    options.webDistDir !== undefined
+      ? validateWebDistDir(options.webDistDir)
+      : resolveDefaultWebDistDir();
+
+  const manager = new WorkspaceManager({
+    mode: "hub",
+    tchainHome: options.tchainHome,
+    watch: options.watch !== false,
+    manualSnapshotIdleMs: options.manualSnapshotIdleMs,
+    maxWatchedWorkspaces: options.maxWatchedWorkspaces
+  });
+
+  let boundPort = startPort;
+  const app = createWorkbenchApp({
+    manager,
+    getPort: () => boundPort,
+    webDistDir,
+    instanceId: options.instanceId,
+    explicitWebDist: options.webDistDir !== undefined,
+    onShutdown: options.onShutdown
+  });
+
+  let listener: { server: http.Server; port: number };
+  try {
+    listener = await listenWithPortIncrement(app, startPort, maxAttempts);
+  } catch (err) {
+    await manager.close();
+    throw err;
+  }
+  const { server, port } = listener;
+  boundPort = port;
+
+  if (options.watch !== false) {
+    manager.start();
+  }
+
+  const url = `http://127.0.0.1:${port}/`;
+
+  return {
+    host: "127.0.0.1",
+    port,
+    url,
+    mcpUrl: `http://127.0.0.1:${port}/mcp`,
+    manager,
+    webAssets: describeWebAssets(webDistDir, options.webDistDir !== undefined),
+    close: async () => {
+      await manager.close();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
