@@ -20,6 +20,7 @@ import {
   Presentation,
   Redo2,
   RotateCcw,
+  Rows3,
   Search,
   Sparkles,
   Undo2,
@@ -67,6 +68,7 @@ export function TopBar() {
   const showParked = useWorkbenchStore((s) => s.showParked);
   const focusHideDimmed = useWorkbenchStore((s) => s.focusHideDimmed);
   const dimCrossHierarchyEdges = useWorkbenchStore((s) => s.dimCrossHierarchyEdges);
+  const swimlaneMode = useWorkbenchStore((s) => s.swimlaneMode);
   const sseStatus = useWorkbenchStore((s) => s.sseStatus);
   const lastLayoutMs = useWorkbenchStore((s) => s.lastLayoutMs);
   const lastLayoutCacheHit = useWorkbenchStore((s) => s.lastLayoutCacheHit);
@@ -87,6 +89,7 @@ export function TopBar() {
   const setShowParked = useWorkbenchStore((s) => s.setShowParked);
   const setFocusHideDimmed = useWorkbenchStore((s) => s.setFocusHideDimmed);
   const setDimCrossHierarchyEdges = useWorkbenchStore((s) => s.setDimCrossHierarchyEdges);
+  const setSwimlaneMode = useWorkbenchStore((s) => s.setSwimlaneMode);
   const setCommandPaletteOpen = useWorkbenchStore((s) => s.setCommandPaletteOpen);
   const triggerFitView = useWorkbenchStore((s) => s.triggerFitView);
   const toggleExpandAll = useWorkbenchStore((s) => s.toggleExpandAll);
@@ -194,6 +197,21 @@ export function TopBar() {
         </div>
 
         <div className="tc-topbar-right">
+          <button
+            type="button"
+            className={`tc-tool-btn ${swimlaneMode ? "tc-tool-active" : ""}`}
+            disabled={!graph}
+            title={
+              swimlaneMode
+                ? "退出泳道排布，恢复自由拓扑视图"
+                : "切换为横向泳道排布：行=独立任务线，列=拓扑波次（已完成 / L0 → Ln），支持悬浮图例与模块折叠展开"
+            }
+            onClick={() => setSwimlaneMode(!swimlaneMode)}
+          >
+            <Rows3 size={14} />
+            <span>泳道</span>
+          </button>
+
           <button
             type="button"
             className="tc-tool-btn"

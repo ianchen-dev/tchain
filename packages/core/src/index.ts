@@ -13,3 +13,4 @@ export * from "./query.js";
 export * from "./activity.js";
 export * from "./planBrief.js";
 export * from "./decouplingBrief.js";
+export * from "./taskLanes.js";

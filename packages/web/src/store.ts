@@ -12,6 +12,7 @@ import {
   reviewNodeIds
 } from "./reviewNavigation.js";
 import {
+  computeTaskLanes,
   deriveGraph,
   getDefaultCollapsed,
   toggleOpSelection,
@@ -22,6 +23,7 @@ import {
   type Op,
   type ViewMode
 } from "@tchain/core";
+import { getSwimlaneCollapsibleContainerIds } from "./layout/swimlaneLayout.js";
 import {
   acceptExternalChangeApi,
   ApiRequestError,
@@ -167,6 +169,11 @@ interface WorkbenchState {
   showParked: boolean;
   focusHideDimmed: boolean;
   dimCrossHierarchyEdges: boolean;
+  swimlaneMode: boolean;
+  swimlaneCollapsed: string[];
+  activeTaskLaneIndex: number | null;
+  hoveredTaskLaneIndex: number | null;
+  taskLaneLegendCollapsed: boolean;
 
   // Selection, Inspector, Markdown evidence reader
   selectedNodeId: string | null;
@@ -265,6 +272,11 @@ interface WorkbenchState {
   setShowParked: (show: boolean) => void;
   setFocusHideDimmed: (hide: boolean) => void;
   setDimCrossHierarchyEdges: (dim: boolean) => void;
+  setSwimlaneMode: (enabled: boolean) => void;
+  toggleTaskLaneFilter: (laneIndex: number) => void;
+  setHoveredTaskLane: (laneIndex: number | null) => void;
+  setTaskLaneLegendCollapsed: (collapsed: boolean) => void;
+  focusTaskLaneNodes: (nodeIds: string[], laneIndex?: number) => void;
 
   selectNode: (nodeId: string | null) => void;
   selectEdge: (edge: SelectedEdgeState | null) => void;
@@ -303,12 +315,26 @@ export function getCollapseAllContainerIds(graph: Graph): string[] {
 export function isAllExpanded(
   state: Pick<
     WorkbenchState,
-    "graph" | "view" | "collapsedByView" | "drillRoot" | "showDiscarded" | "showParked" | "focusHideDimmed"
+    | "graph"
+    | "view"
+    | "collapsedByView"
+    | "swimlaneMode"
+    | "swimlaneCollapsed"
+    | "drillRoot"
+    | "showDiscarded"
+    | "showParked"
+    | "focusHideDimmed"
   >
 ): boolean {
+  if (!state.graph || state.drillRoot) {
+    return false;
+  }
+  if (state.swimlaneMode) {
+    const lanes = computeTaskLanes(state.graph, { includeDone: true });
+    const collapsible = new Set(getSwimlaneCollapsibleContainerIds(lanes));
+    return !state.swimlaneCollapsed.some((id) => collapsible.has(id));
+  }
   if (
-    !state.graph ||
-    state.drillRoot ||
     !state.showDiscarded ||
     !state.showParked ||
     (state.view === "focus" && state.focusHideDimmed)
@@ -345,7 +371,10 @@ function emptyWorkspaceTransientState() {
     previewHistory: [] as PreviewDocState[],
     previewIndex: -1,
     planDoc: null as PlanDocStatus | null,
-    fitViewTarget: null as { nonce: number; nodeIds: string[] } | null
+    fitViewTarget: null as { nonce: number; nodeIds: string[] } | null,
+    swimlaneCollapsed: [] as string[],
+    activeTaskLaneIndex: null as number | null,
+    hoveredTaskLaneIndex: null as number | null
   };
 }
 
@@ -393,6 +422,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   showParked: true,
   focusHideDimmed: false,
   dimCrossHierarchyEdges: false,
+  swimlaneMode: false,
+  swimlaneCollapsed: [],
+  activeTaskLaneIndex: null,
+  hoveredTaskLaneIndex: null,
+  taskLaneLegendCollapsed: false,
 
   selectedNodeId: null,
   selectedEdge: null,
@@ -777,7 +811,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         },
         loading: false,
         fitViewNonce: get().fitViewNonce + 1,
-        fitViewTarget: null
+        fitViewTarget: null,
+        swimlaneCollapsed: [],
+        activeTaskLaneIndex: null,
+        hoveredTaskLaneIndex: null
       });
       if (options.nodeId && detail.graph) {
         if (detail.graph.nodes.some((n) => n.id === options.nodeId)) {
@@ -1624,13 +1661,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   drillInto: (nodeId) =>
     set((state) => {
       if (nodeId === null) {
-        return { drillRoot: null, fitViewNonce: state.fitViewNonce + 1 };
+        return {
+          drillRoot: null,
+          activeTaskLaneIndex: null,
+          hoveredTaskLaneIndex: null,
+          fitViewNonce: state.fitViewNonce + 1
+        };
       }
       if (!state.graph) return {};
       const derived = deriveGraph(state.graph);
       if (!derived.isContainer.has(nodeId)) return {};
       return {
         drillRoot: nodeId,
+        swimlaneCollapsed: state.swimlaneCollapsed.filter((id) => id !== nodeId),
+        activeTaskLaneIndex: null,
+        hoveredTaskLaneIndex: null,
         fitViewNonce: state.fitViewNonce + 1
       };
     }),
@@ -1641,12 +1686,22 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const curNode = state.graph.nodes.find((n) => n.id === state.drillRoot);
       return {
         drillRoot: curNode?.parentId ?? null,
+        activeTaskLaneIndex: null,
+        hoveredTaskLaneIndex: null,
         fitViewNonce: state.fitViewNonce + 1
       };
     }),
 
   toggleCollapse: (nodeId) =>
     set((state) => {
+      if (state.swimlaneMode) {
+        const exists = state.swimlaneCollapsed.includes(nodeId);
+        return {
+          swimlaneCollapsed: exists
+            ? state.swimlaneCollapsed.filter((id) => id !== nodeId)
+            : [...state.swimlaneCollapsed, nodeId]
+        };
+      }
       const cur = state.collapsedByView[state.view];
       const exists = cur.includes(nodeId);
       const next = exists ? cur.filter((id) => id !== nodeId) : [...cur, nodeId];
@@ -1671,6 +1726,14 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   expandAll: () =>
     set((state) => {
       if (!state.graph) return state;
+      if (state.swimlaneMode) {
+        return {
+          swimlaneCollapsed: [],
+          drillRoot: null,
+          fitViewTarget: null,
+          fitViewNonce: state.fitViewNonce + 1
+        };
+      }
       const nextCollapsedByView = { ...state.collapsedByView, [state.view]: [] };
       const memKey = collapseMemoryKey(state.activeWorkspaceId, state.activeGraphId);
       return {
@@ -1693,8 +1756,21 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }),
 
   toggleExpandAll: () => {
-    if (!isAllExpanded(get())) {
+    const curState = get();
+    if (!curState.graph) return;
+    if (!isAllExpanded(curState)) {
       get().expandAll();
+      return;
+    }
+    if (curState.swimlaneMode) {
+      const lanes = computeTaskLanes(curState.graph, { includeDone: true });
+      const collapsibleIds = getSwimlaneCollapsibleContainerIds(lanes);
+      set((state) => ({
+        swimlaneCollapsed: collapsibleIds,
+        drillRoot: null,
+        fitViewTarget: null,
+        fitViewNonce: state.fitViewNonce + 1
+      }));
       return;
     }
     set((state) => {
@@ -1726,6 +1802,45 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   setShowParked: (show) => set({ showParked: show }),
   setFocusHideDimmed: (hide) => set({ focusHideDimmed: hide }),
   setDimCrossHierarchyEdges: (dim) => set({ dimCrossHierarchyEdges: dim }),
+  setSwimlaneMode: (enabled) =>
+    set((state) => ({
+      swimlaneMode: enabled,
+      ...(enabled ? { taskLaneLegendCollapsed: false } : {}),
+      activeTaskLaneIndex: null,
+      hoveredTaskLaneIndex: null,
+      fitViewTarget: null,
+      fitViewNonce: state.fitViewNonce + 1
+    })),
+  toggleTaskLaneFilter: (laneIndex) =>
+    set((state) => ({
+      activeTaskLaneIndex: state.activeTaskLaneIndex === laneIndex ? null : laneIndex
+    })),
+  setHoveredTaskLane: (laneIndex) => set({ hoveredTaskLaneIndex: laneIndex }),
+  setTaskLaneLegendCollapsed: (collapsed) => set({ taskLaneLegendCollapsed: collapsed }),
+  focusTaskLaneNodes: (nodeIds, laneIndex) =>
+    set((state) => {
+      if (!state.graph || nodeIds.length === 0) return {};
+      const derived = deriveGraph(state.graph);
+      const collapsedSet = new Set(state.swimlaneCollapsed);
+      const targetIds = new Set<string>();
+      for (const nid of nodeIds) {
+        const ancestors = derived.ancestorsMap.get(nid) ?? [];
+        let folded: string | undefined;
+        for (let i = ancestors.length - 1; i >= 0; i--) {
+          const anc = ancestors[i]!;
+          if (collapsedSet.has(anc)) {
+            folded = anc;
+            break;
+          }
+        }
+        targetIds.add(folded ?? nid);
+      }
+      return {
+        fitViewTarget: { nonce: state.fitViewNonce + 1, nodeIds: [...targetIds] },
+        fitViewNonce: state.fitViewNonce + 1,
+        ...(laneIndex !== undefined ? { activeTaskLaneIndex: laneIndex } : {})
+      };
+    }),
 
   selectNode: (nodeId) =>
     set({

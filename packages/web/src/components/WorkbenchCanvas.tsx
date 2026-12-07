@@ -16,28 +16,45 @@ import {
 import {
   applySelectedPatchOps,
   computePatchPreviewHighlights,
+  computeTaskLanes,
   edgeKey,
   projectGraph,
   type EdgeKind,
   type Graph,
   type PatchPreviewHighlights,
   type RenderEdge,
-  type RenderGraph
+  type RenderGraph,
+  type TaskLaneItem,
+  type TaskLanesResult
 } from "@tchain/core";
 import { GitPullRequest, Info, Trash2, X } from "lucide-react";
 import { runElkLayout, type LayoutResult } from "../layout/layoutClient.js";
+import {
+  computeSwimlaneLayout,
+  getSwimlaneCollapsedKey,
+  type SwimlaneLayoutResult
+} from "../layout/swimlaneLayout.js";
 import { useWorkbenchStore } from "../store.js";
 import { CapsuleNode } from "./CapsuleNode.js";
 import { ContainerNode } from "./ContainerNode.js";
 import { ElkEdge } from "./ElkEdge.js";
 import { ExternalStubNode } from "./ExternalStubNode.js";
+import { SwimlaneRowNode, SwimlaneStageNode } from "./SwimlaneNodes.js";
+import { TaskLaneLegend } from "./TaskLaneLegend.js";
+import {
+  TASK_LANE_PALETTE,
+  getTaskLaneColor,
+  type NodeLaneHighlight
+} from "./taskLaneTheme.js";
 import { ThoughtNode } from "./ThoughtNode.js";
 
 const nodeTypes = {
   thought: ThoughtNode,
   container: ContainerNode,
   stub: ExternalStubNode,
-  capsule: CapsuleNode
+  capsule: CapsuleNode,
+  swimlaneRow: SwimlaneRowNode,
+  swimlaneStage: SwimlaneStageNode
 };
 
 const edgeTypes = {
@@ -59,6 +76,11 @@ export function WorkbenchCanvas() {
   const showParked = useWorkbenchStore((s) => s.showParked);
   const focusHideDimmed = useWorkbenchStore((s) => s.focusHideDimmed);
   const dimCrossHierarchyEdges = useWorkbenchStore((s) => s.dimCrossHierarchyEdges);
+  const swimlaneMode = useWorkbenchStore((s) => s.swimlaneMode);
+  const swimlaneCollapsed = useWorkbenchStore((s) => s.swimlaneCollapsed);
+  const activeTaskLaneIndex = useWorkbenchStore((s) => s.activeTaskLaneIndex);
+  const hoveredTaskLaneIndex = useWorkbenchStore((s) => s.hoveredTaskLaneIndex);
+  const taskLaneLegendCollapsed = useWorkbenchStore((s) => s.taskLaneLegendCollapsed);
 
   const reviewTarget = useWorkbenchStore((s) => s.reviewTarget);
   const pendingPatches = useWorkbenchStore((s) => s.pendingPatches);
@@ -81,6 +103,11 @@ export function WorkbenchCanvas() {
   const openPreviewDoc = useWorkbenchStore((s) => s.openPreviewDoc);
   const setShowDiscarded = useWorkbenchStore((s) => s.setShowDiscarded);
   const setShowParked = useWorkbenchStore((s) => s.setShowParked);
+  const setSwimlaneMode = useWorkbenchStore((s) => s.setSwimlaneMode);
+  const toggleTaskLaneFilter = useWorkbenchStore((s) => s.toggleTaskLaneFilter);
+  const setHoveredTaskLane = useWorkbenchStore((s) => s.setHoveredTaskLane);
+  const setTaskLaneLegendCollapsed = useWorkbenchStore((s) => s.setTaskLaneLegendCollapsed);
+  const focusTaskLaneNodes = useWorkbenchStore((s) => s.focusTaskLaneNodes);
   const setLayoutStats = useWorkbenchStore((s) => s.setLayoutStats);
   const submitOps = useWorkbenchStore((s) => s.submitOps);
 
@@ -168,20 +195,66 @@ export function WorkbenchCanvas() {
     });
   }, [displayGraph, view, drillRoot, collapsed, showDiscarded, showParked, focusHideDimmed, fitViewTarget, fitViewNonce]);
 
-  const measuredContentHeights = nodeMeasurements?.renderHash === renderGraph?.renderHash
+  const taskLanesResult: TaskLanesResult | null = useMemo(() => {
+    if (!swimlaneMode || !displayGraph) return null;
+    return computeTaskLanes(displayGraph, {
+      scopeNodeId: drillRoot,
+      includeDone: true
+    });
+  }, [swimlaneMode, displayGraph, drillRoot]);
+
+  const swimlaneCollapsedKey = getSwimlaneCollapsedKey(swimlaneCollapsed);
+  const activeExpectedHash = renderGraph
+    ? swimlaneMode
+      ? `swimlane::${renderGraph.renderHash}::${swimlaneCollapsedKey}`
+      : renderGraph.renderHash
+    : undefined;
+
+  const measuredContentHeights = nodeMeasurements?.renderHash === activeExpectedHash
     ? nodeMeasurements?.heights
     : undefined;
   const handleMeasureHeight = useCallback((id: string, layoutHash: string, height: number) => {
     // Measurements from the preceding projection must not size newly edited cards.
-    if (layoutHash !== renderGraph?.renderHash) return;
+    if (layoutHash !== activeExpectedHash) return;
     setNodeMeasurements((previous) => {
       const heights = previous?.renderHash === layoutHash ? previous.heights : new Map<string, number>();
       if ((heights.get(id) ?? 0) >= height) return previous;
       return { renderHash: layoutHash, heights: new Map(heights).set(id, height) };
     });
-  }, [renderGraph?.renderHash]);
+  }, [activeExpectedHash]);
+
+  const swimlaneLayout: SwimlaneLayoutResult | null = useMemo(() => {
+    if (!swimlaneMode || !displayGraph || !renderGraph || !taskLanesResult) return null;
+    return computeSwimlaneLayout({
+      graph: displayGraph,
+      taskLanes: taskLanesResult,
+      view,
+      renderHash: renderGraph.renderHash,
+      collapsed: swimlaneCollapsed,
+      focusIds: renderGraph.focus.focusIds,
+      activeIds: renderGraph.focus.activeIds,
+      nextIds: renderGraph.focus.nextIds,
+      pathIds: renderGraph.focus.pathIds,
+      measuredContentHeights
+    });
+  }, [
+    swimlaneMode,
+    displayGraph,
+    renderGraph,
+    taskLanesResult,
+    view,
+    swimlaneCollapsed,
+    measuredContentHeights
+  ]);
 
   useEffect(() => {
+    if (swimlaneMode) {
+      if (swimlaneLayout) {
+        setLayoutStats(swimlaneLayout.durationMs, false);
+        setLayoutError(null);
+      }
+      return;
+    }
     if (!renderGraph) {
       setLayoutResult(null);
       return;
@@ -205,36 +278,57 @@ export function WorkbenchCanvas() {
     return () => {
       cancelled = true;
     };
-  }, [renderGraph, measuredContentHeights, setLayoutStats]);
+  }, [swimlaneMode, swimlaneLayout, renderGraph, measuredContentHeights, setLayoutStats]);
+
+  const activeLayout: LayoutResult | null = swimlaneMode ? swimlaneLayout : layoutResult;
 
   const prevFitTriggerRef = useRef<string>("");
   useEffect(() => {
     // Never consume a focus request using coordinates from the previous projection.
     if (
-      !layoutResult || layoutResult.renderHash !== renderGraph?.renderHash ||
+      !activeLayout || activeLayout.renderHash !== activeExpectedHash || !renderGraph ||
       !viewportWidth || !viewportHeight || !reactFlow.viewportInitialized
     ) return;
     const targetIds = fitViewTarget?.nonce === fitViewNonce ? fitViewTarget.nodeIds : null;
     const key = JSON.stringify([
-      renderGraph.graphId, view, drillRoot, fitViewNonce, targetIds,
-      targetIds ? [layoutResult.renderHash, viewportWidth, viewportHeight] : null
+      renderGraph.graphId, view, drillRoot, swimlaneMode, fitViewNonce, targetIds,
+      targetIds ? [activeLayout.renderHash, viewportWidth, viewportHeight] : null
     ]);
     if (prevFitTriggerRef.current === key) return;
     const targets = targetIds ? new Set(targetIds) : null;
-    const focusedNodes = layoutResult.nodes.filter((node) => !targets || targets.has(node.id));
-    const nodes = focusedNodes.length > 0 ? focusedNodes : layoutResult.nodes;
-    if (nodes.length === 0) return;
-    // ELK already provides absolute positions and dimensions. Using these directly
-    // avoids racing React Flow's asynchronous internal node/measurement updates.
-    const bounds = getNodesBounds(nodes.map((node) => ({
-      id: node.id, position: { x: node.x, y: node.y },
-      width: node.width, height: node.height, data: {}
-    })));
+    const focusedNodes = activeLayout.nodes.filter((node) => !targets || targets.has(node.id));
+    const boxSources =
+      !targets && swimlaneMode && swimlaneLayout && swimlaneLayout.rows.length > 0
+        ? [
+            ...swimlaneLayout.rows.map((r) => ({
+              id: r.id,
+              position: { x: r.x, y: r.y },
+              width: r.width,
+              height: r.height,
+              data: {}
+            })),
+            ...swimlaneLayout.stages.map((s) => ({
+              id: s.id,
+              position: { x: s.x, y: s.y },
+              width: s.width,
+              height: s.totalHeight,
+              data: {}
+            }))
+          ]
+        : (focusedNodes.length > 0 ? focusedNodes : activeLayout.nodes).map((node) => ({
+            id: node.id,
+            position: { x: node.x, y: node.y },
+            width: node.width,
+            height: node.height,
+            data: {}
+          }));
+    if (boxSources.length === 0) return;
+    const bounds = getNodesBounds(boxSources);
     let cancelled = false;
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => {
         const viewport = getViewportForBounds(bounds, viewportWidth, viewportHeight,
-          0.05, targetIds ? 1 : 2, targetIds ? 0.2 : view === "report" ? 0.14 : 0.12);
+          0.05, targetIds ? 1 : 2, targetIds ? 0.2 : view === "report" ? 0.14 : 0.08);
         void reactFlow.setViewport(viewport, { duration: 220 }).then((applied) => {
           if (applied && !cancelled) prevFitTriggerRef.current = key;
         });
@@ -244,7 +338,7 @@ export function WorkbenchCanvas() {
       cancelled = true;
       cancelAnimationFrame(frame);
     };
-  }, [layoutResult, renderGraph, view, drillRoot, fitViewNonce, fitViewTarget,
+  }, [activeLayout, activeExpectedHash, swimlaneMode, swimlaneLayout, renderGraph, view, drillRoot, fitViewNonce, fitViewTarget,
     viewportWidth, viewportHeight, reactFlow]);
 
   const handleOpenFirstAttachment = useCallback(
@@ -287,10 +381,104 @@ export function WorkbenchCanvas() {
   );
 
   const activeFocusTarget = hoveredNodeId ?? selectedNodeId;
+  const focusedLaneIndex = swimlaneMode ? (hoveredTaskLaneIndex ?? activeTaskLaneIndex) : null;
+
+  const laneByIndex = useMemo(() => {
+    const byIdx = new Map<number, TaskLaneItem>();
+    if (!taskLanesResult) return byIdx;
+    for (const lane of taskLanesResult.lanes) {
+      byIdx.set(lane.laneIndex, lane);
+    }
+    return byIdx;
+  }, [taskLanesResult]);
+
+  const handleLocateLane = useCallback(
+    (lane: TaskLaneItem) => {
+      focusTaskLaneNodes(lane.nodeIds, lane.laneIndex);
+    },
+    [focusTaskLaneNodes]
+  );
+
+  const resolveLaneHighlight = useCallback(
+    (nodeId: string): {
+      laneHighlight?: NodeLaneHighlight;
+      laneUnassignedDimmed?: boolean;
+    } => {
+      if (!swimlaneMode || !taskLanesResult) return {};
+      const laneIdx = taskLanesResult.nodeToLaneIndex.get(nodeId);
+      if (laneIdx === undefined) return {};
+      const lane = laneByIndex.get(laneIdx);
+      if (!lane) return {};
+      const color = getTaskLaneColor(laneIdx);
+      const focused = focusedLaneIndex === laneIdx;
+      const dimmed = focusedLaneIndex !== null && focusedLaneIndex !== laneIdx;
+      return {
+        laneHighlight: {
+          laneIndex: laneIdx,
+          laneTitle: lane.title,
+          isDoneLane: lane.kind === "done",
+          color,
+          focused,
+          dimmed
+        }
+      };
+    },
+    [swimlaneMode, taskLanesResult, laneByIndex, focusedLaneIndex]
+  );
 
   const rfNodes: RfNode[] = useMemo(() => {
-    if (!layoutResult) return [];
-    return layoutResult.nodes.map((pn) => {
+    if (!activeLayout) return [];
+    const out: RfNode[] = [];
+
+    if (swimlaneMode && swimlaneLayout) {
+      for (const st of swimlaneLayout.stages) {
+        out.push({
+          id: st.id,
+          type: "swimlaneStage",
+          position: { x: st.x, y: st.y },
+          width: st.width,
+          height: st.totalHeight,
+          style: { width: st.width, height: st.totalHeight, pointerEvents: "none" },
+          zIndex: -200,
+          draggable: false,
+          selectable: false,
+          data: {
+            stage: st.stage,
+            headerHeight: st.headerHeight
+          }
+        });
+      }
+
+      for (const row of swimlaneLayout.rows) {
+        const isSelectedRow = activeTaskLaneIndex === row.lane.laneIndex;
+        const isDimmedRow =
+          focusedLaneIndex !== null && focusedLaneIndex !== row.lane.laneIndex;
+        out.push({
+          id: row.id,
+          type: "swimlaneRow",
+          position: { x: row.x, y: row.y },
+          width: row.width,
+          height: row.height,
+          style: { width: row.width, height: row.height },
+          zIndex: -150,
+          draggable: false,
+          selectable: false,
+          data: {
+            lane: row.lane,
+            headerWidth: row.headerWidth,
+            selected: isSelectedRow,
+            dimmed: isDimmedRow,
+            collapsibleContainerId: row.collapsibleContainerId,
+            isModuleCollapsed: row.isModuleCollapsed,
+            onToggleCollapse: toggleCollapse,
+            onToggleFilter: toggleTaskLaneFilter,
+            onHoverLane: setHoveredTaskLane
+          }
+        });
+      }
+    }
+
+    for (const pn of activeLayout.nodes) {
       const diffState = previewHighlights?.addedNodeIds.has(pn.id)
         ? ("added" as const)
         : previewHighlights?.modifiedNodeIds.has(pn.id)
@@ -304,7 +492,7 @@ export function WorkbenchCanvas() {
           : undefined;
 
       if (pn.kind === "container" && pn.renderNode) {
-        return {
+        out.push({
           id: pn.id,
           type: "container",
           position: { x: pn.x, y: pn.y },
@@ -319,7 +507,7 @@ export function WorkbenchCanvas() {
             renderNode: pn.renderNode,
             view,
             connectable: canEdit,
-            layoutHash: layoutResult.renderHash,
+            layoutHash: activeLayout.renderHash,
             onMeasureHeight: handleMeasureHeight,
             diffState,
             statusTransition,
@@ -328,10 +516,11 @@ export function WorkbenchCanvas() {
             onDrillInto: drillInto,
             onOpenFirstAttachment: handleOpenFirstAttachment
           }
-        };
+        });
+        continue;
       }
       if (pn.kind === "stub" && pn.stub) {
-        return {
+        out.push({
           id: pn.id,
           type: "stub",
           position: { x: pn.x, y: pn.y },
@@ -345,10 +534,11 @@ export function WorkbenchCanvas() {
             stub: pn.stub,
             onJumpToNode: jumpToNode
           }
-        };
+        });
+        continue;
       }
       if (pn.kind === "capsule" && pn.capsule) {
-        return {
+        out.push({
           id: pn.id,
           type: "capsule",
           position: { x: pn.x, y: pn.y },
@@ -362,16 +552,18 @@ export function WorkbenchCanvas() {
             capsule: pn.capsule,
             onRevealBucket: handleRevealBucket
           }
-        };
+        });
+        continue;
       }
-      return {
+      const laneProps = resolveLaneHighlight(pn.id);
+      out.push({
         id: pn.id,
         type: "thought",
         position: { x: pn.x, y: pn.y },
         width: pn.width,
         height: pn.height,
         style: { width: pn.width, height: pn.height },
-        zIndex: pn.zIndex,
+        zIndex: laneProps.laneHighlight?.focused ? pn.zIndex + 10 : pn.zIndex,
         selected: selectedNodeId === pn.id,
         draggable: false,
         selectable: true,
@@ -379,25 +571,35 @@ export function WorkbenchCanvas() {
           renderNode: pn.renderNode!,
           view,
           selected: selectedNodeId === pn.id,
-          connectable: canEdit,
-          layoutHash: layoutResult.renderHash,
+          connectable: canEdit && !swimlaneMode,
+          compactSwimlane: swimlaneMode,
+          layoutHash: activeLayout.renderHash,
           onMeasureHeight: handleMeasureHeight,
           diffState,
           statusTransition,
           diffTooltip,
+          ...laneProps,
           onToggleCollapse: toggleCollapse,
           onDrillInto: drillInto,
           onOpenFirstAttachment: handleOpenFirstAttachment
         }
-      };
-    });
+      });
+    }
+    return out;
   }, [
-    layoutResult,
+    activeLayout,
+    swimlaneMode,
+    swimlaneLayout,
+    activeTaskLaneIndex,
+    focusedLaneIndex,
+    toggleTaskLaneFilter,
+    setHoveredTaskLane,
     selectedNodeId,
     view,
     canEdit,
     handleMeasureHeight,
     previewHighlights,
+    resolveLaneHighlight,
     toggleCollapse,
     drillInto,
     handleOpenFirstAttachment,
@@ -406,10 +608,14 @@ export function WorkbenchCanvas() {
   ]);
 
   const rfEdges: RfEdge[] = useMemo(() => {
-    if (!layoutResult || !renderGraph) return [];
-    const nodeDimMap = new Map(renderGraph.nodes.map((n) => [n.id, n.dimmed]));
+    if (!activeLayout || !renderGraph) return [];
+    const nodeDimMap = new Map<string, boolean>(
+      activeLayout.nodes
+        .filter((n) => n.renderNode)
+        .map((n) => [n.id, Boolean(n.renderNode?.dimmed)])
+    );
 
-    return layoutResult.edges.map((pe) => {
+    return activeLayout.edges.map((pe) => {
       const re = pe.edge;
       const connectedToActive =
         activeFocusTarget !== null &&
@@ -434,12 +640,39 @@ export function WorkbenchCanvas() {
       const crossLayerDimmed =
         dimCrossHierarchyEdges && re.isCrossHierarchy && !connectedToActive && !isSelected;
 
+      let laneStroke: string | undefined;
+      let laneMarkerId: string | undefined;
+      let laneHandoff = false;
+      let laneFocused = false;
+      let laneDimmed = false;
+
+      if (swimlaneMode && taskLanesResult && re.kind !== "revises" && !re.isCapsuleEdge) {
+        const srcLane = taskLanesResult.nodeToLaneIndex.get(re.source);
+        const tgtLane = taskLanesResult.nodeToLaneIndex.get(re.target);
+        if (srcLane !== undefined && srcLane === tgtLane) {
+          const color = getTaskLaneColor(srcLane);
+          laneStroke = color.accent;
+          laneMarkerId = color.markerId;
+          if (focusedLaneIndex !== null) {
+            laneFocused = focusedLaneIndex === srcLane;
+            laneDimmed = focusedLaneIndex !== srcLane;
+          }
+        } else {
+          laneHandoff = true;
+          if (focusedLaneIndex !== null) {
+            const touchesFocused =
+              srcLane === focusedLaneIndex || tgtLane === focusedLaneIndex;
+            laneDimmed = !touchesFocused;
+          }
+        }
+      }
+
       return {
         id: pe.id,
         source: re.source,
         target: re.target,
         type: "elk",
-        zIndex: isSelected || connectedToActive || diffAdded ? 150 : 50,
+        zIndex: isSelected || connectedToActive || diffAdded || laneFocused ? 150 : laneStroke ? 80 : 50,
         data: {
           renderEdge: re,
           points: pe.points,
@@ -447,19 +680,25 @@ export function WorkbenchCanvas() {
           selected: isSelected,
           diffAdded,
           clickable: canEdit && !re.isCapsuleEdge && re.originalEdges.length > 0,
-          dimmed: endpointDimmed || crossLayerDimmed
+          dimmed: endpointDimmed || crossLayerDimmed || laneDimmed,
+          ...(laneStroke ? { laneStroke, laneMarkerId } : {}),
+          ...(laneHandoff ? { laneHandoff } : {}),
+          ...(laneFocused ? { laneFocused } : {})
         }
       };
     });
   }, [
-    layoutResult,
+    activeLayout,
     renderGraph,
     activeFocusTarget,
     selectedEdge,
     previewHighlights,
     view,
     canEdit,
-    dimCrossHierarchyEdges
+    dimCrossHierarchyEdges,
+    swimlaneMode,
+    taskLanesResult,
+    focusedLaneIndex
   ]);
 
   return (
@@ -522,8 +761,36 @@ export function WorkbenchCanvas() {
           >
             <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#94a3b8" />
           </marker>
+          {TASK_LANE_PALETTE.map((palette) => (
+            <marker
+              key={palette.markerId}
+              id={palette.markerId}
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="7.5"
+              markerHeight="7.5"
+              orient="auto-start-reverse"
+            >
+              <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill={palette.accent} />
+            </marker>
+          ))}
         </defs>
       </svg>
+
+      {swimlaneMode && taskLanesResult && (
+        <TaskLaneLegend
+          result={taskLanesResult}
+          activeLaneIndex={activeTaskLaneIndex}
+          hoveredLaneIndex={hoveredTaskLaneIndex}
+          collapsed={taskLaneLegendCollapsed}
+          onToggleCollapsed={setTaskLaneLegendCollapsed}
+          onToggleFilter={toggleTaskLaneFilter}
+          onHoverLane={setHoveredTaskLane}
+          onLocateLane={handleLocateLane}
+          onClose={() => setSwimlaneMode(false)}
+        />
+      )}
 
       {reviewLabel && (
         <div className="tc-canvas-notice tc-canvas-notice-review">
@@ -669,6 +936,15 @@ export function WorkbenchCanvas() {
             zoomable
             nodeStrokeWidth={2}
             nodeColor={(n) => {
+              if (n.type === "swimlaneRow" || n.type === "swimlaneStage") {
+                return "transparent";
+              }
+              if (swimlaneMode && taskLanesResult) {
+                const li = taskLanesResult.nodeToLaneIndex.get(n.id);
+                if (li !== undefined) {
+                  return getTaskLaneColor(li).accent;
+                }
+              }
               if (n.type === "container") return "#e2e8f0";
               if (n.type === "stub") return "#bfdbfe";
               if (n.type === "capsule") return "#cbd5e1";

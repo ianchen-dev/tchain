@@ -248,3 +248,77 @@ describe("expand/collapse all toggle", () => {
     expect(isAllExpanded(before)).toBe(false);
   });
 });
+
+describe("swimlane mode controls", () => {
+  it("opens floating legend by default, folds/expands modules independently from free topology, and cleans up on exit", () => {
+    const modGraph: Graph = {
+      schemaVersion: 1,
+      id: "swimlane-ctrl",
+      title: "Swimlane controls",
+      nodes: [
+        { id: "Root", type: "goal", title: "Root" },
+        { id: "ModA", parentId: "Root", type: "task", title: "Module A" },
+        { id: "A1", parentId: "ModA", type: "task", title: "A1", status: "todo" },
+        { id: "A2", parentId: "ModA", type: "task", title: "A2", status: "todo" },
+        { id: "ModB", parentId: "Root", type: "task", title: "Module B" },
+        { id: "B1", parentId: "ModB", type: "task", title: "B1", status: "done" },
+        { id: "B2", parentId: "ModB", type: "task", title: "B2", status: "done" }
+      ],
+      edges: [
+        { source: "A1", target: "A2", kind: "flow" },
+        { source: "B1", target: "B2", kind: "flow" }
+      ]
+    };
+
+    useWorkbenchStore.setState({
+      graph: modGraph,
+      view: "workspace",
+      collapsedByView: { workspace: ["ModB"], focus: ["ModB"], report: ["ModA", "ModB"] },
+      taskLaneLegendCollapsed: true
+    });
+
+    const store = useWorkbenchStore.getState();
+    expect(store.swimlaneMode).toBe(false);
+
+    // Entering swimlane opens floating legend by default and starts with all modules expanded
+    store.setSwimlaneMode(true);
+    let state = useWorkbenchStore.getState();
+    expect(state.swimlaneMode).toBe(true);
+    expect(state.taskLaneLegendCollapsed).toBe(false);
+    expect(state.swimlaneCollapsed).toEqual([]);
+    expect(isAllExpanded(state)).toBe(true);
+
+    // Toggle individual module collapse inside swimlane without mutating free topology collapsedByView
+    store.toggleCollapse("ModA");
+    state = useWorkbenchStore.getState();
+    expect(state.swimlaneCollapsed).toEqual(["ModA"]);
+    expect(state.collapsedByView.workspace).toEqual(["ModB"]);
+    expect(isAllExpanded(state)).toBe(false);
+
+    // Focusing a lane whose module is collapsed targets the collapsed container card
+    store.focusTaskLaneNodes(["A1", "A2"], 1);
+    state = useWorkbenchStore.getState();
+    expect(state.activeTaskLaneIndex).toBe(1);
+    expect(state.fitViewTarget?.nodeIds).toEqual(["ModA"]);
+
+    // Global expand-all expands swimlane modules, then second click collapses all swimlane modules
+    store.toggleExpandAll();
+    expect(useWorkbenchStore.getState().swimlaneCollapsed).toEqual([]);
+    expect(isAllExpanded(useWorkbenchStore.getState())).toBe(true);
+
+    store.toggleExpandAll();
+    expect(useWorkbenchStore.getState().swimlaneCollapsed.sort()).toEqual(["ModA", "ModB"]);
+    expect(isAllExpanded(useWorkbenchStore.getState())).toBe(false);
+
+    // Lane filter toggle & exit swimlane cleanup
+    store.toggleTaskLaneFilter(2);
+    expect(useWorkbenchStore.getState().activeTaskLaneIndex).toBe(2);
+    store.setSwimlaneMode(false);
+    state = useWorkbenchStore.getState();
+    expect(state.swimlaneMode).toBe(false);
+    expect(state.activeTaskLaneIndex).toBeNull();
+    // Free topology collapsedByView remained untouched throughout
+    expect(state.collapsedByView.workspace).toEqual(["ModB"]);
+    expect(state.collapsedByView.report).toEqual(["ModA", "ModB"]);
+  });
+});

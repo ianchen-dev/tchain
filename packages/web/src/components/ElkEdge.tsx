@@ -11,6 +11,10 @@ export interface ElkEdgeData extends Record<string, unknown> {
   selected?: boolean;
   diffAdded?: boolean;
   clickable?: boolean;
+  laneStroke?: string;
+  laneMarkerId?: string;
+  laneHandoff?: boolean;
+  laneFocused?: boolean;
 }
 
 /**
@@ -109,7 +113,15 @@ export interface ResolvedElkEdgeStyle {
 export function resolveElkEdgeStyle(
   data: Pick<
     ElkEdgeData,
-    "renderEdge" | "highlighted" | "dimmed" | "selected" | "diffAdded"
+    | "renderEdge"
+    | "highlighted"
+    | "dimmed"
+    | "selected"
+    | "diffAdded"
+    | "laneStroke"
+    | "laneMarkerId"
+    | "laneHandoff"
+    | "laneFocused"
   > | undefined
 ): ResolvedElkEdgeStyle {
   const re = data?.renderEdge;
@@ -120,7 +132,7 @@ export function resolveElkEdgeStyle(
 
   let stroke = isDependsOn ? "#475569" : "#64748b";
   let markerEnd = "url(#tc-arrow-default)";
-  const strokeDasharray: string | undefined = isRevises
+  let strokeDasharray: string | undefined = isRevises
     ? "6 4"
     : isDependsOn
       ? "5 3"
@@ -132,6 +144,13 @@ export function resolveElkEdgeStyle(
   } else if (isRevises) {
     stroke = "#d97706";
     markerEnd = "url(#tc-arrow-revises)";
+  } else if (data?.laneStroke && data?.laneMarkerId) {
+    stroke = data.laneStroke;
+    markerEnd = `url(#${data.laneMarkerId})`;
+  } else if (data?.laneHandoff) {
+    stroke = "#94a3b8";
+    markerEnd = "url(#tc-arrow-muted)";
+    strokeDasharray = "4 4";
   } else if (isDiscardedTarget) {
     stroke = "#cbd5e1";
     markerEnd = "url(#tc-arrow-muted)";
@@ -141,24 +160,34 @@ export function resolveElkEdgeStyle(
   }
 
   if (data?.selected || data?.highlighted) {
-    stroke = isRevises ? "#b45309" : "#2563eb";
-    markerEnd = isRevises ? "url(#tc-arrow-revises)" : "url(#tc-arrow-highlight)";
+    stroke = isRevises ? "#b45309" : data?.laneStroke ?? "#2563eb";
+    markerEnd = isRevises
+      ? "url(#tc-arrow-revises)"
+      : data?.laneMarkerId
+        ? `url(#${data.laneMarkerId})`
+        : "url(#tc-arrow-highlight)";
   }
 
   const opacity = data?.dimmed
-    ? 0.16
-    : data?.selected || data?.highlighted || data?.diffAdded
+    ? 0.14
+    : data?.selected || data?.highlighted || data?.diffAdded || data?.laneFocused
       ? 1
-      : re?.isCapsuleEdge
-        ? 0.55
-        : 0.85;
+      : data?.laneStroke
+        ? 0.92
+        : data?.laneHandoff
+          ? 0.52
+          : re?.isCapsuleEdge
+            ? 0.55
+            : 0.85;
   const strokeWidth = data?.selected
     ? 3
-    : data?.highlighted || data?.diffAdded
-      ? 2.4
-      : isRevises
-        ? 2
-        : 1.75;
+    : data?.laneFocused
+      ? 2.8
+      : data?.highlighted || data?.diffAdded || data?.laneStroke
+        ? 2.4
+        : isRevises
+          ? 2
+          : 1.75;
 
   return { stroke, markerEnd, strokeDasharray, opacity, strokeWidth };
 }

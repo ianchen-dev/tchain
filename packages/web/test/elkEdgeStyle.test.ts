@@ -106,4 +106,30 @@ describe("resolveElkEdgeStyle", () => {
     expect(revisesStyle.markerEnd).toBe("url(#tc-arrow-revises)");
     expect(revisesStyle.strokeDasharray).toBe("6 4");
   });
+
+  it("applies intra-lane accent color and cross-lane dashed handoff styles when task lanes overlay is active", () => {
+    const intraLane = resolveElkEdgeStyle({
+      renderEdge: makeRenderEdge("flow", "todo"),
+      highlighted: false,
+      dimmed: false,
+      laneStroke: "#059669",
+      laneMarkerId: "tc-arrow-lane-1",
+      laneFocused: true
+    });
+    expect(intraLane.stroke).toBe("#059669");
+    expect(intraLane.markerEnd).toBe("url(#tc-arrow-lane-1)");
+    expect(intraLane.strokeWidth).toBe(2.8);
+    expect(intraLane.opacity).toBe(1);
+
+    const handoff = resolveElkEdgeStyle({
+      renderEdge: makeRenderEdge("flow", "todo"),
+      highlighted: false,
+      dimmed: false,
+      laneHandoff: true
+    });
+    expect(handoff.stroke).toBe("#94a3b8");
+    expect(handoff.markerEnd).toBe("url(#tc-arrow-muted)");
+    expect(handoff.strokeDasharray).toBe("4 4");
+    expect(handoff.opacity).toBe(0.52);
+  });
 });

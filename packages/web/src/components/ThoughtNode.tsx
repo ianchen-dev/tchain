@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useRef } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { RenderNode, ViewMode } from "@tchain/core";
 import {
+  Check,
   ChevronDown,
   Maximize2,
   Paperclip,
@@ -13,6 +14,7 @@ import {
   Flame
 } from "lucide-react";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
+import type { NodeLaneHighlight } from "./taskLaneTheme.js";
 import { LinkedGraphPortal } from "./LinkedGraphPortal.js";
 import { useWorkbenchStore } from "../store.js";
 
@@ -24,6 +26,8 @@ export interface ThoughtNodeData extends Record<string, unknown> {
   diffState?: "added" | "modified";
   statusTransition?: { before: string; after: string };
   diffTooltip?: string;
+  laneHighlight?: NodeLaneHighlight;
+  compactSwimlane?: boolean;
   layoutHash: string;
   onMeasureHeight: (id: string, layoutHash: string, height: number) => void;
   onToggleCollapse: (id: string) => void;
@@ -57,6 +61,8 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
     diffState,
     statusTransition,
     diffTooltip,
+    laneHighlight,
+    compactSwimlane,
     layoutHash,
     onMeasureHeight,
     onToggleCollapse,
@@ -74,8 +80,12 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
     `tc-status-${effectiveStatus}`,
     isReport ? "tc-card-report" : "",
     isCollapsed ? "tc-card-collapsed" : "",
-    dimmed ? "tc-dimmed" : "",
+    dimmed || laneHighlight?.dimmed ? "tc-dimmed" : "",
     focusRole !== "none" ? `tc-focus-${focusRole}` : "",
+    laneHighlight ? "tc-lane-card" : "",
+    laneHighlight?.isDoneLane ? "tc-lane-card-done" : "",
+    laneHighlight?.focused ? "tc-lane-card-focused" : "",
+    compactSwimlane ? "tc-card-swimlane" : "",
     props.selected ? "tc-selected" : "",
     diffState === "added" ? "tc-diff-added" : "",
     diffState === "modified" ? "tc-diff-modified" : ""
@@ -110,11 +120,23 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
     <div
       ref={cardRef}
       className={classes}
-      title={diffTooltip}
+      title={
+        laneHighlight
+          ? `${diffTooltip ? `${diffTooltip}\n` : ""}任务线 #${laneHighlight.laneIndex}：${laneHighlight.laneTitle}`
+          : diffTooltip
+      }
       style={{
         width: "100%",
         minHeight: "100%",
-        ["--status-accent" as string]: statusMeta.accent
+        ["--status-accent" as string]: laneHighlight ? laneHighlight.color.accent : statusMeta.accent,
+        ...(laneHighlight
+          ? {
+              ["--lane-accent" as string]: laneHighlight.color.accent,
+              ["--lane-border" as string]: laneHighlight.color.border,
+              ["--lane-tint" as string]: laneHighlight.color.tint,
+              ["--lane-glow" as string]: laneHighlight.color.glow
+            }
+          : {})
       }}
       onDoubleClick={(e) => {
         if (isContainer) {
@@ -142,6 +164,19 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
 
       <div className="tc-card-header">
         <div className="tc-card-badges">
+          {laneHighlight && (
+            <span
+              className="tc-lane-pill"
+              style={{
+                background: laneHighlight.color.accent,
+                color: laneHighlight.color.badgeText
+              }}
+              title={`任务线 #${laneHighlight.laneIndex}：${laneHighlight.laneTitle}`}
+            >
+              <span>#{laneHighlight.laneIndex}</span>
+              {laneHighlight.isDoneLane && <Check size={9} strokeWidth={3} />}
+            </span>
+          )}
           <span
             className="tc-type-badge"
             style={{ background: typeMeta.badgeBg, color: typeMeta.badgeText }}
@@ -242,12 +277,17 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
 
       {node.metrics && node.metrics.length > 0 && (
         <div className="tc-metrics-row">
-          {node.metrics.map((m, idx) => (
+          {(compactSwimlane ? node.metrics.slice(0, 2) : node.metrics).map((m, idx) => (
             <span key={idx} className={`tc-metric-pill tc-metric-${m.tone ?? "neutral"}`}>
               <span className="tc-metric-label">{m.label}</span>
               <span className="tc-metric-val">{m.value}</span>
             </span>
           ))}
+          {compactSwimlane && node.metrics.length > 2 && (
+            <span className="tc-metric-pill tc-metric-neutral" title={`共 ${node.metrics.length} 项指标，点击查看详情`}>
+              <span className="tc-metric-val">+{node.metrics.length - 2}</span>
+            </span>
+          )}
         </div>
       )}
 
