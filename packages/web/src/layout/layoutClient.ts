@@ -1,6 +1,6 @@
 import ELK from "elkjs/lib/elk-api.js";
 import elkWorkerUrl from "elkjs/lib/elk-worker.min.js?url";
-import type { RenderGraph } from "@tchain/core";
+import type { RenderGraph, TaskLanesResult } from "@tchain/core";
 import {
   buildElkGraph,
   flattenElkOutput,
@@ -24,25 +24,35 @@ function getElk(): InstanceType<typeof ELK> {
   return elkInstance;
 }
 
+function getTaskLanesCacheSig(taskLanes?: TaskLanesResult | null): string {
+  if (!taskLanes) return "";
+  return taskLanes.lanes
+    .map((lane) => `${lane.laneIndex}:${lane.id}:${lane.nodeIds.join(",")}`)
+    .join("|");
+}
+
 export function getLayoutCacheKey(
   renderGraph: RenderGraph,
-  measuredContentHeights?: ReadonlyMap<string, number>
+  measuredContentHeights?: ReadonlyMap<string, number>,
+  taskLanes?: TaskLanesResult | null
 ): string {
   const heights = [...(measuredContentHeights ?? [])].sort(([a], [b]) => a.localeCompare(b));
-  return `${renderGraph.renderHash}::${renderGraph.view}::${renderGraph.direction}::${JSON.stringify(heights)}`;
+  const laneSig = getTaskLanesCacheSig(taskLanes);
+  return `${renderGraph.renderHash}::${renderGraph.view}::${renderGraph.direction}::${JSON.stringify(heights)}${laneSig ? `::lanes=${laneSig}` : ""}`;
 }
 
 export async function runElkLayout(
   renderGraph: RenderGraph,
-  measuredContentHeights?: ReadonlyMap<string, number>
+  measuredContentHeights?: ReadonlyMap<string, number>,
+  taskLanes?: TaskLanesResult | null
 ): Promise<{ result: LayoutResult; cacheHit: boolean }> {
-  const cacheKey = getLayoutCacheKey(renderGraph, measuredContentHeights);
+  const cacheKey = getLayoutCacheKey(renderGraph, measuredContentHeights, taskLanes);
   const cached = layoutCache.get(cacheKey);
   if (cached) {
     return { result: cached, cacheHit: true };
   }
 
-  const { elkGraph } = buildElkGraph(renderGraph, measuredContentHeights);
+  const { elkGraph } = buildElkGraph(renderGraph, measuredContentHeights, taskLanes);
   const elk = getElk();
   const t0 = performance.now();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

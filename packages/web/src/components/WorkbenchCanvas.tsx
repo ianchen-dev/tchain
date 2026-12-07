@@ -196,12 +196,12 @@ export function WorkbenchCanvas() {
   }, [displayGraph, view, drillRoot, collapsed, showDiscarded, showParked, focusHideDimmed, fitViewTarget, fitViewNonce]);
 
   const taskLanesResult: TaskLanesResult | null = useMemo(() => {
-    if (!swimlaneMode || !displayGraph) return null;
+    if (!displayGraph) return null;
     return computeTaskLanes(displayGraph, {
       scopeNodeId: drillRoot,
       includeDone: true
     });
-  }, [swimlaneMode, displayGraph, drillRoot]);
+  }, [displayGraph, drillRoot]);
 
   const swimlaneCollapsedKey = getSwimlaneCollapsedKey(swimlaneCollapsed);
   const activeExpectedHash = renderGraph
@@ -263,7 +263,7 @@ export function WorkbenchCanvas() {
     const reqId = ++latestReqRef.current;
     let cancelled = false;
 
-    runElkLayout(renderGraph, measuredContentHeights)
+    runElkLayout(renderGraph, measuredContentHeights, taskLanesResult)
       .then(({ result, cacheHit }) => {
         if (cancelled || reqId !== latestReqRef.current) return;
         setLayoutResult(result);
@@ -278,7 +278,7 @@ export function WorkbenchCanvas() {
     return () => {
       cancelled = true;
     };
-  }, [swimlaneMode, swimlaneLayout, renderGraph, measuredContentHeights, setLayoutStats]);
+  }, [swimlaneMode, swimlaneLayout, renderGraph, measuredContentHeights, taskLanesResult, setLayoutStats]);
 
   const activeLayout: LayoutResult | null = swimlaneMode ? swimlaneLayout : layoutResult;
 

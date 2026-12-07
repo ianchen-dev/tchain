@@ -1,6 +1,6 @@
-# 横向泳道视图（Swimlane View）功能规范
+# 横向泳道视图与自由拓扑布局优化（Swimlane & ELK Plan A）功能规范
 
-> **文档状态**：已实施（35 个测试文件 244 项测试全部通过，前端构建 `b82c9817cd8e` 已发布并重启工作区服务）  
+> **文档状态**：已实施（35 个测试文件 249 项测试全部通过，前端构建 `17ea0d3c30c7` 已发布并重启工作区服务）  
 > **更新日期**：2026-12-07  
 > **关联主文档**：[思维链决策工作台-PRD.md](../思维链决策工作台-PRD.md)  
 > **相关规范**：[任务与架构解耦诊断（Task Decoupling Brief）](./task-decoupling.md) ｜ [执行排期辅助与外挂剧本（Execution Plan Brief）](./execution-plan.md)
@@ -16,14 +16,15 @@
 2. **ELK 默认布局以“最短边长”为目标，观感离散随机**：
    - ELK `layered` 默认采用 `NETWORK_SIMPLEX` 分层策略，会将原本属于 `L0` 零阻塞可立即开工的节点（如 `Q_FILTER`、`Q9`）拽到靠近下游汇合点的底部层级；
    - 水平顺序受 `forceNodeModelOrder` 约束按 JSON 数组顺序排列，而非按工作线聚拢，且长结论卡片与短卡片高度悬殊，导致横排不代表同一波次、纵列不代表同一条线。
-3. **只靠“在自由拓扑上叠加着色”仍无法解决空间秩序问题**：
-   - 经实际验证，仅在自由拓扑上加色标和序号虽然能区分归属，但节点仍分散在画布各处；真正直观的方式是提供**严格的「任务线泳道 × 拓扑波次层级」2D 网格排布**，同时保留悬浮图例总览与模块容器折叠/展开能力。
+3. **双视图互补（方案 B + 方案 A）**：
+   - **泳道视图（方案 B）**：针对人力盘点与并行波次审视，提供严格的**「任务线泳道 × 拓扑波次层级」2D 网格排布**，配合悬浮图例总览与模块容器折叠/展开；
+   - **非泳道自由拓扑视图（方案 A）**：针对日常编辑、容器嵌套上下文与汇报态阅读，保留原有嵌套容器与 ELK 全自动避障走线，同时复用 `computeTaskLanes` 任务线归属并切换至 `LONGEST_PATH_SOURCE` + 任务线排序 + 顶部/起跑边对齐，大幅改善默认 ELK 布局的离散错落观感。
 
 ---
 
 ## 2. 需求解构与产品边界
 
-围绕上述痛点，终态功能拆解为四个正交子能力，且严格遵守主 PRD 不变红线（**零 `.tgraph.json` Schema 变更、零 LLM 调用、完全确定性前端+内核计算**）：
+围绕上述痛点，终态功能拆解为五个正交子能力，且严格遵守主 PRD 不变红线（**零 `.tgraph.json` Schema 变更、零 LLM 调用、完全确定性前端+内核计算**）：
 
 1. **确定性「独立任务线」切分与波次计算（`@tchain/core`）**：
    - 不能简单按原生弱连通分量切分（多路汇合图会把 95%+ 节点糊成同一条线），而应按**可并行分工的工作线/泳道**切分：隔离多路汇合收口段与跨模块接驳边，保留模块内局部菱形并发，拆开同一模块内拓扑断开的独立支流（同时合并具备相同外部前后置签名的孪生并行兄弟节点），并在无容器扁平 DAG 上自动退化为跨流汇合边切分；
@@ -40,6 +41,9 @@
    - 进入「泳道」视图默认展开全部任务叶子，直观暴露完整工作量与 `L0..Ln` 波次分布；
    - 支持**单模块折叠/展开**（泳道表头右侧「折叠 / 展开」按钮，及折叠卡本身的展开/钻入按钮）与**顶栏「全部折叠 / 全部展开」**；
    - 维护独立于自由拓扑的 `swimlaneCollapsed` 状态，避免破坏用户在工作态 / 焦点态 / 汇报态下原本的容器折叠布局。
+5. **非泳道视图纯 ELK 轻量布局优化（方案 A，`@tchain/web`）**：
+   - 在工作态 / 焦点态 / 汇报态的非泳道视图下，保留原有容器嵌套与 ELK 正交避障走线；
+   - 通过 `LONGEST_PATH_SOURCE` 拉齐并行分支起跑线、按 `computeTaskLanes` 任务线序号排序同级节点/桩节点/连线、按方向启用顶部/左侧起跑边对齐，并确保排序不反转既有正向 DAG 依赖。
 
 ---
 
@@ -107,7 +111,24 @@
 
 ---
 
-## 5. 验证与测试覆盖
+## 5. 非泳道视图 ELK 轻量布局优化规格（方案 A）
+
+在非泳道模式（`swimlaneMode === false`，覆盖工作态 / 焦点态 / 汇报态）下，保留完整容器嵌套与 ELK 自动避障路由，通过 [elkGraph.ts](file:///C:/aProject/tchain/packages/web/src/layout/elkGraph.ts)、[layoutClient.ts](file:///C:/aProject/tchain/packages/web/src/layout/layoutClient.ts) 与 [WorkbenchCanvas.tsx](file:///C:/aProject/tchain/packages/web/src/components/WorkbenchCanvas.tsx) 实施三项确定性优化：
+
+1. **`LONGEST_PATH_SOURCE` 拉齐起跑线**：
+   - 根图与各展开容器统一采用 `elk.layered.layering.strategy = "LONGEST_PATH_SOURCE"`，使无入度起点与独立并行分支统一对齐至起始层级，避免默认 `NETWORK_SIMPLEX` 为缩短边长将 L0 任务拖拽至下游汇合点附近。
+2. **顶部 / 起跑边对齐（`elk.alignment`）**：
+   - 纵向图（`direction = "DOWN"`）为所有叶子节点、展开容器、外部桩节点与胶囊设置 `elk.alignment = "TOP"`，横向图（`direction = "RIGHT"`）设置 `elk.alignment = "LEFT"`，使同层不同高度/宽度的卡片严格沿起跑边齐平，消除错落浮空感。
+3. **按任务线顺序聚拢且不反转正向 DAG 边**：
+   - 画布层在非泳道模式同样计算 `computeTaskLanes(displayGraph, { scopeNodeId: drillRoot, includeDone: true })` 并传入 `runElkLayout` / `buildElkGraph`；
+   - 按 `(laneRank, colRank, modelOrder)` 在每个父容器内对同级子节点排序（叶子与单线容器直取 `nodeToLaneIndex` / `leafToColumnIndex`，多线模块容器取最小子线序号，外层展开容器自底向上继承后代最小序号，未归属的 `parked/discarded` 节点排在末尾），外部桩节点与连线同步按归属排序；
+   - 在展开容器上启用 `elk.layered.crossingMinimization.forceNodeModelOrder = "true"`（不在子容器重复配置会触发 `elkjs@0.10.2` NPE 的 `considerModelOrder.strategy`）；
+   - 将破环策略由强制按序号翻边的 `MODEL_ORDER` 升级为 `GREEDY_MODEL_ORDER`，并为 `flow`/`depends_on` 赋予高方向优先级（`elk.layered.priority.direction = "10"`）、`revises` 回流边赋予 `"0"`，防止高优先级活跃线排在前面时反转 `done → active` 等顺序 DAG 依赖；
+   - `getLayoutCacheKey` 纳入任务线顺序签名，保证布局缓存与任务线变化严格一致。
+
+---
+
+## 6. 验证与测试覆盖
 
 - **Core 单元测试（[packages/core/test/taskLanes.test.ts](file:///C:/aProject/tchain/packages/core/test/taskLanes.test.ts)）**：
   - 结构化多模块工程图的工作线切分、同模块断开子线拆分与孪生兄弟合并、汇合收口识别、独立分支识别、已完成基线分组、`parked/discarded` 排除；
@@ -115,6 +136,7 @@
   - `includeDone: false` 与 `scopeNodeId` 钻入范围计算；
   - `stages` 已完成列与 `L0..Ln` 对齐不变量及真实样板图确定性校验。
 - **Web 单元测试**：
+  - [packages/web/test/layout.test.ts](file:///C:/aProject/tchain/packages/web/test/layout.test.ts)：非泳道 ELK 方案 A 回归校验——不等长并行分支在 `DOWN`/`RIGHT` 下的起跑线与顶/左对齐、按任务线排序不反转 `done → active` 顺序 DAG 边、样板图含 `revises` 回路全场景 `<300ms` 稳定布局，以及 `getLayoutCacheKey` 任务线签名隔离；
   - [packages/web/test/swimlaneLayout.test.ts](file:///C:/aProject/tchain/packages/web/test/swimlaneLayout.test.ts)：全叶子行列严格落位、零两两卡片重叠、动态实测高度行高扩展、正交边有效点集，以及模块容器折叠后的汇总卡替换、边提升去重与空列紧缩；
   - [packages/web/test/viewControls.test.ts](file:///C:/aProject/tchain/packages/web/test/viewControls.test.ts)：进入泳道默认展开悬浮图例与模块、单模块/全局折叠展开与自由拓扑折叠态隔离、聚焦折叠泳道目标解析与退出清理；
   - [packages/web/test/elkEdgeStyle.test.ts](file:///C:/aProject/tchain/packages/web/test/elkEdgeStyle.test.ts)：同泳道着色加粗与跨泳道虚线交接样式校验。

@@ -3,7 +3,8 @@ import type {
   RenderCapsule,
   RenderEdge,
   RenderGraph,
-  RenderNode
+  RenderNode,
+  TaskLanesResult
 } from "@tchain/core";
 import {
   estimateCapsuleSize,
@@ -112,8 +113,89 @@ function findLcaContainer(
 }
 
 /**
+ * Computes per-node `(laneRank, colRank)` ordering hints from `TaskLanesResult`:
+ * - Eligible leaves & single-lane containers read directly from `nodeToLaneIndex` / `leafToColumnIndex`.
+ * - Multi-lane module containers pick the earliest lane whose `containerId` matches them.
+ * - Expanded framing containers inherit the minimum `(laneRank, colRank)` of their rendered descendants.
+ * - Unassigned nodes (e.g. parked/discarded) receive `Infinity` so active lanes stay grouped first.
+ */
+function computeTaskLaneOrderHints(
+  renderGraph: RenderGraph,
+  taskLanes: TaskLanesResult | null | undefined
+): {
+  laneRankMap: Map<string, number>;
+  colRankMap: Map<string, number>;
+} {
+  const laneRankMap = new Map<string, number>();
+  const colRankMap = new Map<string, number>();
+  if (!taskLanes) {
+    return { laneRankMap, colRankMap };
+  }
+
+  for (const rn of renderGraph.nodes) {
+    const laneIdx = taskLanes.nodeToLaneIndex.get(rn.id);
+    if (laneIdx !== undefined) {
+      laneRankMap.set(rn.id, laneIdx);
+    }
+    const colIdx = taskLanes.leafToColumnIndex.get(rn.id);
+    if (colIdx !== undefined) {
+      colRankMap.set(rn.id, colIdx);
+    }
+  }
+
+  // Collapsed or expanded multi-lane module containers inherit their earliest sub-lane index
+  for (const lane of taskLanes.lanes) {
+    if (!lane.containerId) continue;
+    const prev = laneRankMap.get(lane.containerId);
+    if (prev === undefined || lane.laneIndex < prev) {
+      laneRankMap.set(lane.containerId, lane.laneIndex);
+    }
+  }
+
+  const childrenByParent = new Map<string, string[]>();
+  for (const rn of renderGraph.nodes) {
+    if (!rn.parentId) continue;
+    const list = childrenByParent.get(rn.parentId);
+    if (list) list.push(rn.id);
+    else childrenByParent.set(rn.parentId, [rn.id]);
+  }
+
+  const resolveMin = (
+    map: Map<string, number>,
+    id: string,
+    visiting: Set<string>
+  ): number => {
+    const cached = map.get(id);
+    if (cached !== undefined) return cached;
+    if (visiting.has(id)) return Number.POSITIVE_INFINITY;
+    visiting.add(id);
+    let best = Number.POSITIVE_INFINITY;
+    for (const childId of childrenByParent.get(id) ?? []) {
+      const rank = resolveMin(map, childId, visiting);
+      if (rank < best) best = rank;
+    }
+    visiting.delete(id);
+    map.set(id, best);
+    return best;
+  };
+
+  for (const rn of renderGraph.nodes) {
+    resolveMin(laneRankMap, rn.id, new Set<string>());
+    resolveMin(colRankMap, rn.id, new Set<string>());
+  }
+
+  return { laneRankMap, colRankMap };
+}
+
+/**
  * Builds the hierarchical ELK input graph from a `RenderGraph`:
- * - Uses `INCLUDE_CHILDREN`, model-order preservation, and fixed random seed (PRD §8.3).
+ * - Uses `INCLUDE_CHILDREN`, `LONGEST_PATH_SOURCE` (aligns parallel starting waves),
+ *   start-edge alignment (`TOP` in `DOWN` / `LEFT` in `RIGHT`), and fixed random seed.
+ * - When `taskLanes` is provided, orders sibling nodes, external stubs, and edges by
+ *   task lane index so parallel streams cluster coherently without breaking container nesting.
+ * - Uses `GREEDY_MODEL_ORDER` cycle breaking with higher `priority.direction` on DAG edges
+ *   (`flow` / `depends_on`) so lane-ordered children never reverse forward dependencies while
+ *   `revises` edges cleanly absorb feedback cycles.
  * - Places every edge on the LCA container of its endpoints so ELK routes cross-layer
  *   edges accurately without violating hierarchy constraints.
  * - Measured heights cover the full card for leaves/collapsed containers, or the
@@ -121,34 +203,86 @@ function findLcaContainer(
  */
 export function buildElkGraph(
   renderGraph: RenderGraph,
-  measuredContentHeights?: ReadonlyMap<string, number>
+  measuredContentHeights?: ReadonlyMap<string, number>,
+  taskLanes?: TaskLanesResult | null
 ): {
   elkGraph: ElkNodeInput;
   edgeLcaMap: Map<string, string>;
 } {
   const isReport = renderGraph.view === "report";
   const direction = renderGraph.direction;
+  const startAlignment = direction === "RIGHT" ? "LEFT" : "TOP";
+  const { laneRankMap, colRankMap } = computeTaskLaneOrderHints(renderGraph, taskLanes);
+
+  const modelIndexMap = new Map<string, number>();
+  renderGraph.nodes.forEach((rn, idx) => modelIndexMap.set(rn.id, idx));
 
   const parentMap = new Map<string, string | undefined>();
   const elkNodeMap = new Map<string, ElkNodeInput>();
   const childrenOrder = new Map<string, ElkNodeInput[]>();
+  const containerNodeBuckets = new Map<string, RenderNode[]>();
   childrenOrder.set("root", []);
+  containerNodeBuckets.set("root", []);
+
+  const compareNodes = (a: RenderNode, b: RenderNode): number => {
+    if (taskLanes) {
+      const la = laneRankMap.get(a.id) ?? Number.POSITIVE_INFINITY;
+      const lb = laneRankMap.get(b.id) ?? Number.POSITIVE_INFINITY;
+      if (la !== lb) return la - lb;
+      const ca = colRankMap.get(a.id) ?? Number.POSITIVE_INFINITY;
+      const cb = colRankMap.get(b.id) ?? Number.POSITIVE_INFINITY;
+      if (ca !== cb) return ca - cb;
+    }
+    return (modelIndexMap.get(a.id) ?? 0) - (modelIndexMap.get(b.id) ?? 0);
+  };
+
+  // Precompute stub lane hints from connected rendered endpoints
+  const stubLaneRank = new Map<string, number>();
+  if (taskLanes && renderGraph.externalStubs.length > 0) {
+    for (const edge of renderGraph.edges) {
+      if (edge.source.startsWith("__ext_in__")) {
+        const rank = laneRankMap.get(edge.target) ?? Number.POSITIVE_INFINITY;
+        const prev = stubLaneRank.get(edge.source);
+        if (prev === undefined || rank < prev) stubLaneRank.set(edge.source, rank);
+      }
+      if (edge.target.startsWith("__ext_out__")) {
+        const rank = laneRankMap.get(edge.source) ?? Number.POSITIVE_INFINITY;
+        const prev = stubLaneRank.get(edge.target);
+        if (prev === undefined || rank < prev) stubLaneRank.set(edge.target, rank);
+      }
+    }
+  }
+
+  const stubIndexMap = new Map<string, number>();
+  renderGraph.externalStubs.forEach((s, idx) => stubIndexMap.set(s.id, idx));
+  const sortStubs = (stubs: ExternalStub[]): ExternalStub[] => {
+    if (!taskLanes || stubs.length <= 1) return stubs;
+    return [...stubs].sort((a, b) => {
+      const la = stubLaneRank.get(a.id) ?? Number.POSITIVE_INFINITY;
+      const lb = stubLaneRank.get(b.id) ?? Number.POSITIVE_INFINITY;
+      if (la !== lb) return la - lb;
+      return (stubIndexMap.get(a.id) ?? 0) - (stubIndexMap.get(b.id) ?? 0);
+    });
+  };
 
   // 1. Incoming external stubs placed first at root level (so they sit upstream)
-  for (const stub of renderGraph.externalStubs) {
-    if (stub.direction !== "in") continue;
+  const inStubs = sortStubs(renderGraph.externalStubs.filter((s) => s.direction === "in"));
+  for (const stub of inStubs) {
     const size = estimateStubSize(stub, renderGraph.view);
     const elkNode: ElkNodeInput = {
       id: stub.id,
       width: size.width,
-      height: size.height
+      height: size.height,
+      layoutOptions: {
+        "elk.alignment": startAlignment
+      }
     };
     elkNodeMap.set(stub.id, elkNode);
     parentMap.set(stub.id, undefined);
     childrenOrder.get("root")!.push(elkNode);
   }
 
-  // 2. RenderNodes (leaves and expanded/collapsed containers) in exact model order
+  // 2. Pre-create all RenderNodes (so parent containers exist regardless of array order)
   for (const rn of renderGraph.nodes) {
     const isExpandedContainer = rn.isContainer && !rn.isCollapsed;
     let elkNode: ElkNodeInput;
@@ -166,6 +300,10 @@ export function buildElkGraph(
           "elk.padding": `[top=${pad.top},left=${pad.left},bottom=${pad.bottom},right=${pad.right}]`,
           "elk.nodeSize.constraints": "MINIMUM_SIZE",
           "elk.nodeSize.minimum": `(${minWidth}, ${minHeight})`,
+          "elk.alignment": startAlignment,
+          "elk.layered.layering.strategy": "LONGEST_PATH_SOURCE",
+          "elk.layered.crossingMinimization.forceNodeModelOrder": "true",
+          "elk.layered.cycleBreaking.strategy": "GREEDY_MODEL_ORDER",
           "elk.spacing.nodeNode": isReport ? "34" : "24",
           "elk.layered.spacing.nodeNodeBetweenLayers": isReport ? "46" : "34"
         },
@@ -173,25 +311,52 @@ export function buildElkGraph(
         edges: []
       };
       childrenOrder.set(rn.id, elkNode.children!);
+      containerNodeBuckets.set(rn.id, []);
     } else {
       const size = estimateNodeSize(rn, renderGraph.view);
       elkNode = {
         id: rn.id,
         width: size.width,
-        height: Math.max(size.height, measuredContentHeights?.get(rn.id) ?? 0)
+        height: Math.max(size.height, measuredContentHeights?.get(rn.id) ?? 0),
+        layoutOptions: {
+          "elk.alignment": startAlignment
+        }
       };
     }
 
     elkNodeMap.set(rn.id, elkNode);
     parentMap.set(rn.id, rn.parentId);
-    const parentKey = rn.parentId ?? "root";
-    const list = childrenOrder.get(parentKey);
-    if (list) {
-      list.push(elkNode);
-    } else {
-      childrenOrder.get("root")!.push(elkNode);
-    }
   }
+
+  // Group RenderNodes under their parent container and sort each sibling list by task lane
+  for (const rn of renderGraph.nodes) {
+    const parentKey =
+      rn.parentId && containerNodeBuckets.has(rn.parentId) ? rn.parentId : "root";
+    containerNodeBuckets.get(parentKey)!.push(rn);
+  }
+
+  const nodeOrderIdx = new Map<string, number>();
+  let orderSeq = 0;
+  for (const stub of inStubs) {
+    nodeOrderIdx.set(stub.id, orderSeq++);
+  }
+
+  const appendSortedChildren = (parentKey: string): void => {
+    const bucket = containerNodeBuckets.get(parentKey);
+    if (!bucket) return;
+    if (taskLanes && bucket.length > 1) {
+      bucket.sort(compareNodes);
+    }
+    const targetChildren = childrenOrder.get(parentKey)!;
+    for (const rn of bucket) {
+      targetChildren.push(elkNodeMap.get(rn.id)!);
+      nodeOrderIdx.set(rn.id, orderSeq++);
+      if (containerNodeBuckets.has(rn.id)) {
+        appendSortedChildren(rn.id);
+      }
+    }
+  };
+  appendSortedChildren("root");
 
   // 3. Discarded / parked capsules placed inside their visible parent
   for (const cap of renderGraph.capsules) {
@@ -199,7 +364,10 @@ export function buildElkGraph(
     const elkNode: ElkNodeInput = {
       id: cap.id,
       width: size.width,
-      height: size.height
+      height: size.height,
+      layoutOptions: {
+        "elk.alignment": startAlignment
+      }
     };
     elkNodeMap.set(cap.id, elkNode);
     parentMap.set(cap.id, cap.parentId);
@@ -210,27 +378,44 @@ export function buildElkGraph(
     } else {
       childrenOrder.get("root")!.push(elkNode);
     }
+    nodeOrderIdx.set(cap.id, orderSeq++);
   }
 
   // 4. Outgoing external stubs placed last at root level (so they sit downstream)
-  for (const stub of renderGraph.externalStubs) {
-    if (stub.direction !== "out") continue;
+  const outStubs = sortStubs(renderGraph.externalStubs.filter((s) => s.direction === "out"));
+  for (const stub of outStubs) {
     const size = estimateStubSize(stub, renderGraph.view);
     const elkNode: ElkNodeInput = {
       id: stub.id,
       width: size.width,
-      height: size.height
+      height: size.height,
+      layoutOptions: {
+        "elk.alignment": startAlignment
+      }
     };
     elkNodeMap.set(stub.id, elkNode);
     parentMap.set(stub.id, undefined);
     childrenOrder.get("root")!.push(elkNode);
+    nodeOrderIdx.set(stub.id, orderSeq++);
   }
 
-  // 5. Place every edge on the LCA of its endpoints
+  // 5. Place every edge on the LCA of its endpoints (ordered consistently with lane-sorted nodes)
+  const orderedEdges = taskLanes
+    ? [...renderGraph.edges].sort((a, b) => {
+        const sa = nodeOrderIdx.get(a.source) ?? Number.POSITIVE_INFINITY;
+        const sb = nodeOrderIdx.get(b.source) ?? Number.POSITIVE_INFINITY;
+        if (sa !== sb) return sa - sb;
+        const ta = nodeOrderIdx.get(a.target) ?? Number.POSITIVE_INFINITY;
+        const tb = nodeOrderIdx.get(b.target) ?? Number.POSITIVE_INFINITY;
+        if (ta !== tb) return ta - tb;
+        return a.id.localeCompare(b.id);
+      })
+    : renderGraph.edges;
+
   const rootEdges: ElkEdgeInput[] = [];
   const edgeLcaMap = new Map<string, string>();
 
-  for (const edge of renderGraph.edges) {
+  for (const edge of orderedEdges) {
     if (!elkNodeMap.has(edge.source) || !elkNodeMap.has(edge.target)) continue;
     const lca = findLcaContainer(edge.source, edge.target, parentMap);
     edgeLcaMap.set(edge.id, lca);
@@ -238,7 +423,10 @@ export function buildElkGraph(
     const elkEdge: ElkEdgeInput = {
       id: edge.id,
       sources: [edge.source],
-      targets: [edge.target]
+      targets: [edge.target],
+      layoutOptions: {
+        "elk.layered.priority.direction": edge.kind === "revises" ? "0" : "10"
+      }
     };
 
     if (lca === "root") {
@@ -262,9 +450,10 @@ export function buildElkGraph(
       "elk.hierarchyHandling": "INCLUDE_CHILDREN",
       "elk.edgeRouting": "ORTHOGONAL",
       "elk.randomSeed": "42",
+      "elk.layered.layering.strategy": "LONGEST_PATH_SOURCE",
       "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
       "elk.layered.crossingMinimization.forceNodeModelOrder": "true",
-      "elk.layered.cycleBreaking.strategy": "MODEL_ORDER",
+      "elk.layered.cycleBreaking.strategy": "GREEDY_MODEL_ORDER",
       "elk.spacing.nodeNode": isReport ? "42" : "28",
       "elk.spacing.edgeNode": isReport ? "26" : "20",
       "elk.spacing.edgeEdge": "14",

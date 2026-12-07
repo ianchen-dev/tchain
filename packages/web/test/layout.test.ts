@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it } from "vitest";
-import { getDefaultCollapsed, projectGraph, type Graph } from "@tchain/core";
+import { computeTaskLanes, getDefaultCollapsed, projectGraph, type Graph } from "@tchain/core";
 import { buildElkGraph, flattenElkOutput, type ElkNodeOutput } from "../src/layout/elkGraph.js";
 import { estimateNodeSize, getCardWidth } from "../src/layout/sizing.js";
 import { getLayoutCacheKey } from "../src/layout/layoutClient.js";
@@ -213,7 +213,11 @@ describe("Web ELK Layout Engine & Sizing (0 号样板 smoke tests)", () => {
     ];
 
     for (const sc of scenarios) {
-      const { elkGraph } = buildElkGraph(sc.rg);
+      const taskLanes = computeTaskLanes(sample, {
+        scopeNodeId: sc.rg.drillRoot,
+        includeDone: true
+      });
+      const { elkGraph } = buildElkGraph(sc.rg, undefined, taskLanes);
       const t0 = performance.now();
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const out = (await elk.layout(elkGraph as any)) as ElkNodeOutput;
@@ -242,5 +246,109 @@ describe("Web ELK Layout Engine & Sizing (0 号样板 smoke tests)", () => {
 
       expect(ms).toBeLessThan(300);
     }
+  });
+
+  it("aligns unequal parallel branches onto the same starting line with top/left alignment", async () => {
+    const baseGraph: Graph = {
+      schemaVersion: 1,
+      id: "parallel-start-align",
+      title: "Parallel start align",
+      layout: { direction: "DOWN" },
+      nodes: [
+        { id: "short_start", type: "task", title: "短起跑节点", status: "todo" },
+        {
+          id: "tall_start",
+          type: "task",
+          title: "高卡片独立起跑节点",
+          status: "todo",
+          conclusion:
+            "这是一段较长的结论文本，用于确保该卡片在自由拓扑布局下的高度显著大于同层并行卡片，验证顶部对齐生效。".repeat(3)
+        },
+        { id: "mid", type: "task", title: "中间步骤", status: "todo" },
+        { id: "join", type: "milestone", title: "汇合验收", status: "todo" }
+      ],
+      edges: [
+        { source: "short_start", target: "mid", kind: "flow" },
+        { source: "mid", target: "join", kind: "flow" },
+        { source: "tall_start", target: "join", kind: "flow" }
+      ]
+    };
+
+    // DOWN direction: both L0 sources align on the exact same top y
+    const rgDown = projectGraph(baseGraph, { view: "workspace", collapsed: [] });
+    const lanesDown = computeTaskLanes(baseGraph, { includeDone: true });
+    const { elkGraph: elkDown } = buildElkGraph(rgDown, undefined, lanesDown);
+    expect(elkDown.layoutOptions?.["elk.layered.layering.strategy"]).toBe("LONGEST_PATH_SOURCE");
+    expect(elkDown.layoutOptions?.["elk.layered.cycleBreaking.strategy"]).toBe("GREEDY_MODEL_ORDER");
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const outDown = (await elk.layout(elkDown as any)) as ElkNodeOutput;
+    const resDown = flattenElkOutput(rgDown, outDown, 0);
+    const sDown = resDown.nodes.find((n) => n.id === "short_start")!;
+    const tDown = resDown.nodes.find((n) => n.id === "tall_start")!;
+    const mDown = resDown.nodes.find((n) => n.id === "mid")!;
+    const jDown = resDown.nodes.find((n) => n.id === "join")!;
+    expect(tDown.height).toBeGreaterThan(sDown.height);
+    expect(sDown.y).toBe(tDown.y);
+    expect(mDown.y).toBeGreaterThan(sDown.y);
+    expect(jDown.y).toBeGreaterThan(mDown.y);
+
+    // RIGHT direction: both L0 sources align on the exact same left x
+    const rightGraph: Graph = { ...baseGraph, layout: { direction: "RIGHT" } };
+    const rgRight = projectGraph(rightGraph, { view: "workspace", collapsed: [] });
+    const lanesRight = computeTaskLanes(rightGraph, { includeDone: true });
+    const { elkGraph: elkRight } = buildElkGraph(rgRight, undefined, lanesRight);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const outRight = (await elk.layout(elkRight as any)) as ElkNodeOutput;
+    const resRight = flattenElkOutput(rgRight, outRight, 0);
+    const sRight = resRight.nodes.find((n) => n.id === "short_start")!;
+    const tRight = resRight.nodes.find((n) => n.id === "tall_start")!;
+    expect(sRight.x).toBe(tRight.x);
+  });
+
+  it("orders sibling branches by task lane without reversing done-to-active sequential DAG edges", async () => {
+    const graph: Graph = {
+      schemaVersion: 1,
+      id: "lane-order-and-dag",
+      title: "Lane order and DAG direction",
+      layout: { direction: "DOWN" },
+      nodes: [
+        { id: "S_DONE", type: "task", title: "已完成阶段容器" },
+        { id: "D1", parentId: "S_DONE", type: "task", title: "历史任务1", status: "done" },
+        { id: "D2", parentId: "S_DONE", type: "task", title: "历史任务2", status: "done" },
+        { id: "S_NEXT", type: "task", title: "当前推进容器" },
+        { id: "N_DONE", parentId: "S_NEXT", type: "task", title: "已完结子项", status: "done" },
+        { id: "N_ACTIVE", parentId: "S_NEXT", type: "task", title: "进行中子项", status: "active" }
+      ],
+      edges: [
+        { source: "D1", target: "D2", kind: "flow" },
+        { source: "S_DONE", target: "S_NEXT", kind: "flow" }
+      ]
+    };
+
+    const rg = projectGraph(graph, { view: "workspace", collapsed: [] });
+    const taskLanes = computeTaskLanes(graph, { includeDone: true });
+    const { elkGraph } = buildElkGraph(rg, undefined, taskLanes);
+
+    // Inside S_NEXT, active lane node N_ACTIVE is ordered ahead of done lane node N_DONE
+    const sNextElk = elkGraph.children!.find((n) => n.id === "S_NEXT")!;
+    expect(sNextElk.children!.map((c) => c.id)).toEqual(["N_ACTIVE", "N_DONE"]);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const out = (await elk.layout(elkGraph as any)) as ElkNodeOutput;
+    const res = flattenElkOutput(rg, out, 0);
+    const sDone = res.nodes.find((n) => n.id === "S_DONE")!;
+    const sNext = res.nodes.find((n) => n.id === "S_NEXT")!;
+    const nActive = res.nodes.find((n) => n.id === "N_ACTIVE")!;
+    const nDone = res.nodes.find((n) => n.id === "N_DONE")!;
+
+    // Sequential edge S_DONE -> S_NEXT must never be reversed despite S_NEXT having an earlier lane index
+    expect(sNext.y).toBeGreaterThan(sDone.y + sDone.height);
+    // Inside S_NEXT, N_ACTIVE sits to the left of N_DONE and both align at the same top y
+    expect(nActive.x).toBeLessThan(nDone.x);
+    expect(nActive.y).toBe(nDone.y);
+
+    // Cache key incorporates taskLanes signature
+    expect(getLayoutCacheKey(rg, undefined, taskLanes)).not.toBe(getLayoutCacheKey(rg));
   });
 });
