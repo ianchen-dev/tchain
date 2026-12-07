@@ -91,48 +91,53 @@ function getPolylineMidpoint(points: ElkPoint[]): ElkPoint {
   return points[Math.floor(points.length / 2)]!;
 }
 
-export const ElkEdge = memo(function ElkEdge(props: EdgeProps) {
-  const data = props.data as ElkEdgeData | undefined;
+export interface ResolvedElkEdgeStyle {
+  stroke: string;
+  markerEnd: string;
+  strokeDasharray?: string;
+  opacity: number;
+  strokeWidth: number;
+}
+
+/**
+ * Resolves visual styling for a rendered edge:
+ * - Line pattern (`strokeDasharray`) encodes edge semantic kind (`flow` solid,
+ *   `depends_on` dashed, `revises` long-dashed) and is preserved even when the
+ *   target is `parked` or `discarded`.
+ * - Color (`stroke`, `markerEnd`) encodes target lifecycle / interaction state.
+ */
+export function resolveElkEdgeStyle(
+  data: Pick<
+    ElkEdgeData,
+    "renderEdge" | "highlighted" | "dimmed" | "selected" | "diffAdded"
+  > | undefined
+): ResolvedElkEdgeStyle {
   const re = data?.renderEdge;
-  const points =
-    data?.points && data.points.length >= 2
-      ? data.points
-      : [
-          { x: props.sourceX, y: props.sourceY },
-          { x: props.targetX, y: props.targetY }
-        ];
-
-  const pathD = buildRoundedPolylinePath(points, 9);
-  const mid = getPolylineMidpoint(points);
-
   const isRevises = re?.kind === "revises";
   const isDependsOn = re?.kind === "depends_on";
   const isDiscardedTarget = re?.targetEffectiveStatus === "discarded";
   const isParkedTarget = re?.targetEffectiveStatus === "parked";
 
-  let stroke = "#64748b";
+  let stroke = isDependsOn ? "#475569" : "#64748b";
   let markerEnd = "url(#tc-arrow-default)";
-  let strokeDasharray: string | undefined;
+  const strokeDasharray: string | undefined = isRevises
+    ? "6 4"
+    : isDependsOn
+      ? "5 3"
+      : undefined;
 
   if (data?.diffAdded) {
     stroke = "#10b981";
     markerEnd = "url(#tc-arrow-added)";
-    strokeDasharray = "6 3";
   } else if (isRevises) {
     stroke = "#d97706";
     markerEnd = "url(#tc-arrow-revises)";
-    strokeDasharray = "6 4";
   } else if (isDiscardedTarget) {
     stroke = "#cbd5e1";
     markerEnd = "url(#tc-arrow-muted)";
-    strokeDasharray = "4 4";
   } else if (isParkedTarget) {
     stroke = "#94a3b8";
     markerEnd = "url(#tc-arrow-muted)";
-    strokeDasharray = "5 4";
-  } else if (isDependsOn) {
-    stroke = "#475569";
-    strokeDasharray = "5 3";
   }
 
   if (data?.selected || data?.highlighted) {
@@ -154,6 +159,28 @@ export const ElkEdge = memo(function ElkEdge(props: EdgeProps) {
       : isRevises
         ? 2
         : 1.75;
+
+  return { stroke, markerEnd, strokeDasharray, opacity, strokeWidth };
+}
+
+export const ElkEdge = memo(function ElkEdge(props: EdgeProps) {
+  const data = props.data as ElkEdgeData | undefined;
+  const re = data?.renderEdge;
+  const points =
+    data?.points && data.points.length >= 2
+      ? data.points
+      : [
+          { x: props.sourceX, y: props.sourceY },
+          { x: props.targetX, y: props.targetY }
+        ];
+
+  const pathD = buildRoundedPolylinePath(points, 9);
+  const mid = getPolylineMidpoint(points);
+
+  const isRevises = re?.kind === "revises";
+  const isDependsOn = re?.kind === "depends_on";
+  const { stroke, markerEnd, strokeDasharray, opacity, strokeWidth } =
+    resolveElkEdgeStyle(data);
 
   const badgeParts: string[] = [];
   if (data?.diffAdded) badgeParts.push("+ 新增连线");
@@ -191,6 +218,8 @@ export const ElkEdge = memo(function ElkEdge(props: EdgeProps) {
         <EdgeLabelRenderer>
           <div
             className={`tc-edge-badge ${isRevises ? "tc-edge-badge-revises" : ""} ${
+              isDependsOn ? "tc-edge-badge-depends" : ""
+            } ${
               data?.diffAdded ? "tc-edge-badge-added" : ""
             } ${data?.highlighted || data?.selected ? "tc-edge-badge-highlight" : ""}`}
             style={{
