@@ -558,6 +558,26 @@ export function buildWorkspaceFileUrl(
   return `${workspaceApiPrefix(workspaceId)}/files?path=${encodeURIComponent(posixPath)}`;
 }
 
+export interface RevealWorkspaceFileResponse {
+  ok: true;
+  path: string;
+  absPath: string;
+  isDirectory: boolean;
+}
+
+export async function revealWorkspaceFile(
+  posixPath: string,
+  workspaceId?: string | null
+): Promise<RevealWorkspaceFileResponse> {
+  const res = await fetch(`${workspaceApiPrefix(workspaceId)}/files/reveal`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ path: posixPath })
+  });
+  return await parseJsonOrThrow<RevealWorkspaceFileResponse>(res);
+}
+
 export function isWorkspaceHtmlFile(posixPath: string): boolean {
   return /\.html?$/i.test(posixPath);
 }

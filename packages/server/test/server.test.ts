@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { initWorkspace } from "../src/workspace.js";
-import { startWorkbenchServer, type RunningServer } from "../src/server.js";
+import { buildRevealInFileManagerCommand, type SafeRevealOk } from "../src/files.js";
+import { startHubServer, startWorkbenchServer, type RunningHubServer, type RunningServer } from "../src/server.js";
 
 const CLI_DIST = path.resolve(import.meta.dirname, "../dist/cli.js");
 const FIXTURE_PATH = path.resolve(
@@ -14,7 +15,7 @@ const FIXTURE_PATH = path.resolve(
 );
 
 const tempDirs: string[] = [];
-const runningServers: RunningServer[] = [];
+const runningServers: Array<RunningServer | RunningHubServer> = [];
 
 function makeTempWorkspace(): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tchain-srv-test-"));
@@ -30,6 +31,7 @@ function makeTempWorkspace(): string {
   fs.mkdirSync(path.join(dir, ".git"), { recursive: true });
   fs.writeFileSync(path.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n", "utf8");
   fs.writeFileSync(path.join(dir, ".thoughtchain", ".lock"), "locked", "utf8");
+  fs.writeFileSync(path.join(dir, ".thoughtchain", ".server-token"), "tok", "utf8");
   fs.writeFileSync(path.join(dir, "script.js"), "console.log('nope');", "utf8");
   return dir;
 }
@@ -37,6 +39,8 @@ function makeTempWorkspace(): string {
 function rawHttpRequest(opts: {
   port: number;
   path: string;
+  method?: string;
+  body?: string;
   headers?: Record<string, string>;
 }): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: string }> {
   return new Promise((resolve, reject) => {
@@ -45,7 +49,7 @@ function rawHttpRequest(opts: {
         host: "127.0.0.1",
         port: opts.port,
         path: opts.path,
-        method: "GET",
+        method: opts.method ?? "GET",
         headers: opts.headers
       },
       (res) => {
@@ -61,6 +65,9 @@ function rawHttpRequest(opts: {
       }
     );
     req.on("error", reject);
+    if (opts.body !== undefined) {
+      req.write(opts.body);
+    }
     req.end();
   });
 }
@@ -271,6 +278,217 @@ describe("tchain serve security, file boundaries, SSE hot-reload & tchain list",
       });
       expect(denied.status).toBe(403);
     }
+  });
+
+  it("builds cross-platform file manager reveal commands without shell interpolation", () => {
+    const winFile = buildRevealInFileManagerCommand(
+      "C:\\aProject\\my docs\\报告,1.md",
+      false,
+      "win32"
+    );
+    expect(winFile).toEqual({
+      command: "explorer.exe",
+      args: ['/select,"C:\\aProject\\my docs\\报告,1.md"'],
+      windowsVerbatimArguments: true
+    });
+
+    const winDir = buildRevealInFileManagerCommand("C:/aProject/my docs", true, "win32");
+    expect(winDir).toEqual({
+      command: "explorer.exe",
+      args: ['"C:\\aProject\\my docs"'],
+      windowsVerbatimArguments: true
+    });
+
+    const macFile = buildRevealInFileManagerCommand("/Users/demo/notes/a.md", false, "darwin");
+    expect(macFile).toEqual({
+      command: "open",
+      args: ["-R", "/Users/demo/notes/a.md"],
+      windowsVerbatimArguments: false
+    });
+
+    const macDir = buildRevealInFileManagerCommand("/Users/demo/notes", true, "darwin");
+    expect(macDir).toEqual({
+      command: "open",
+      args: ["/Users/demo/notes"],
+      windowsVerbatimArguments: false
+    });
+
+    const linuxFile = buildRevealInFileManagerCommand("/home/demo/notes/a.md", false, "linux");
+    expect(linuxFile).toEqual({
+      command: "xdg-open",
+      args: ["/home/demo/notes"],
+      windowsVerbatimArguments: false
+    });
+  });
+
+  it("reveals workspace attachments safely via POST /api/files/reveal and enforces sandbox & origin checks", async () => {
+    const dir = makeTempWorkspace();
+    fs.writeFileSync(path.join(dir, "docs", "中文 报告.md"), "# 报告\n", "utf8");
+    const revealed: SafeRevealOk[] = [];
+
+    const srv = await startWorkbenchServer({
+      workspaceRoot: dir,
+      port: 14640,
+      watch: false,
+      revealFile: async (target) => {
+        revealed.push(target);
+      }
+    });
+    runningServers.push(srv);
+
+    // 1. Valid markdown file
+    const okMd = await rawHttpRequest({
+      port: srv.port,
+      method: "POST",
+      path: "/api/files/reveal",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "docs/sample.md" })
+    });
+    expect(okMd.status).toBe(200);
+    const okMdJson = JSON.parse(okMd.body);
+    expect(okMdJson.ok).toBe(true);
+    expect(okMdJson.path).toBe("docs/sample.md");
+    expect(okMdJson.isDirectory).toBe(false);
+    expect(revealed).toHaveLength(1);
+    expect(revealed[0]!.absPath).toBe(fs.realpathSync(path.join(dir, "docs", "sample.md")));
+
+    // 2. Non-allowlist extension (.js) and Chinese+space filename are allowed for reveal
+    const okJs = await rawHttpRequest({
+      port: srv.port,
+      method: "POST",
+      path: "/api/files/reveal",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "script.js" })
+    });
+    expect(okJs.status).toBe(200);
+    expect(JSON.parse(okJs.body).path).toBe("script.js");
+
+    const okChinese = await rawHttpRequest({
+      port: srv.port,
+      method: "POST",
+      path: "/api/files/reveal",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "docs/中文 报告.md" })
+    });
+    expect(okChinese.status).toBe(200);
+    expect(JSON.parse(okChinese.body).path).toBe("docs/中文 报告.md");
+
+    // 3. Valid workspace directory
+    const okDir = await rawHttpRequest({
+      port: srv.port,
+      method: "POST",
+      path: "/api/files/reveal",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "docs" })
+    });
+    expect(okDir.status).toBe(200);
+    expect(JSON.parse(okDir.body).isDirectory).toBe(true);
+
+    // 4. Missing file -> 404
+    const missing = await rawHttpRequest({
+      port: srv.port,
+      method: "POST",
+      path: "/api/files/reveal",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "docs/missing.md" })
+    });
+    expect(missing.status).toBe(404);
+    expect(JSON.parse(missing.body).code).toBe("FILE_NOT_FOUND");
+
+    // 5. Invalid JSON / empty path -> 400
+    const badJson = await rawHttpRequest({
+      port: srv.port,
+      method: "POST",
+      path: "/api/files/reveal",
+      headers: { "Content-Type": "application/json" },
+      body: "{bad"
+    });
+    expect(badJson.status).toBe(400);
+    expect(JSON.parse(badJson.body).code).toBe("INVALID_JSON");
+
+    const emptyPath = await rawHttpRequest({
+      port: srv.port,
+      method: "POST",
+      path: "/api/files/reveal",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "" })
+    });
+    expect(emptyPath.status).toBe(400);
+    expect(JSON.parse(emptyPath.body).code).toBe("INVALID_PATH");
+
+    // 6. Traversal, absolute, and sensitive paths -> 403
+    for (const deniedPath of [
+      "../outside.md",
+      path.join(dir, "docs", "sample.md"),
+      ".env",
+      ".git/HEAD",
+      ".thoughtchain/.lock",
+      ".thoughtchain/.server-token"
+    ]) {
+      const denied = await rawHttpRequest({
+        port: srv.port,
+        method: "POST",
+        path: "/api/files/reveal",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: deniedPath })
+      });
+      expect(denied.status).toBe(403);
+    }
+
+    // 7. Cross-site & opaque origin requests rejected
+    const opaqueOrigin = await rawHttpRequest({
+      port: srv.port,
+      method: "POST",
+      path: "/api/files/reveal",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "null",
+        "Sec-Fetch-Site": "cross-site"
+      },
+      body: JSON.stringify({ path: "docs/sample.md" })
+    });
+    expect(opaqueOrigin.status).toBe(403);
+    expect(JSON.parse(opaqueOrigin.body).code).toBe("INVALID_ORIGIN");
+
+    // 8. Multi-workspace Hub route isolation (/api/workspaces/:wsId/files/reveal)
+    const hubHome = fs.mkdtempSync(path.join(os.tmpdir(), "tchain-reveal-hub-"));
+    tempDirs.push(hubHome);
+    const wsA = makeTempWorkspace();
+    const wsB = makeTempWorkspace();
+    fs.writeFileSync(path.join(wsB, "docs", "only-b.md"), "# B\n", "utf8");
+    const hubRevealed: SafeRevealOk[] = [];
+    const hub = await startHubServer({
+      port: 14660,
+      tchainHome: hubHome,
+      watch: false,
+      revealFile: async (target) => {
+        hubRevealed.push(target);
+      }
+    });
+    runningServers.push(hub);
+
+    const regA = await hub.manager.registerWorkspace(wsA, { name: "ws-a" });
+    const regB = await hub.manager.registerWorkspace(wsB, { name: "ws-b" });
+
+    const revealB = await rawHttpRequest({
+      port: hub.port,
+      method: "POST",
+      path: `/api/workspaces/${encodeURIComponent(regB.entry.id)}/files/reveal`,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "docs/only-b.md" })
+    });
+    expect(revealB.status).toBe(200);
+    expect(hubRevealed).toHaveLength(1);
+    expect(hubRevealed[0]!.absPath).toBe(fs.realpathSync(path.join(wsB, "docs", "only-b.md")));
+
+    const crossWs = await rawHttpRequest({
+      port: hub.port,
+      method: "POST",
+      path: `/api/workspaces/${encodeURIComponent(regA.entry.id)}/files/reveal`,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: "docs/only-b.md" })
+    });
+    expect(crossWs.status).toBe(404);
   });
 
   it("routes valid external edits into external:changed review and preserves lastValidGraph on invalid edit", async () => {

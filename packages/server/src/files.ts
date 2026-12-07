@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { normalizeAttachmentPath } from "@tchain/core";
@@ -58,6 +59,21 @@ export interface SafeFileErr {
 
 export type SafeFileResult = SafeFileOk | SafeFileErr;
 
+export interface SafeRevealOk {
+  ok: true;
+  absPath: string;
+  relPosixPath: string;
+  isDirectory: boolean;
+}
+
+export type SafeRevealResult = SafeRevealOk | SafeFileErr;
+
+export interface RevealCommandSpec {
+  command: string;
+  args: string[];
+  windowsVerbatimArguments: boolean;
+}
+
 function isDeniedRelativePath(relPosix: string): boolean {
   const segments = relPosix.split("/").filter(Boolean);
   for (let i = 0; i < segments.length; i++) {
@@ -66,7 +82,8 @@ function isDeniedRelativePath(relPosix: string): boolean {
     if (segLower === ".env" || segLower.startsWith(".env.")) return true;
     if (
       segLower === ".thoughtchain" &&
-      segments[i + 1]?.toLowerCase() === ".lock"
+      (segments[i + 1]?.toLowerCase() === ".lock" ||
+        segments[i + 1]?.toLowerCase() === ".server-token")
     ) {
       return true;
     }
@@ -81,17 +98,19 @@ function isRealPathInside(realRoot: string, realTarget: string): boolean {
   return true;
 }
 
-/**
- * Resolves a workspace-relative file path enforcing PRD §8.5 security boundaries:
- * 1. Rejects empty, null-byte, absolute, or `..` traversal paths.
- * 2. Resolves `realpathSync` on both workspace root and target to prevent symlink escape.
- * 3. Denies `.env*`, `.git/`, and `.thoughtchain/.lock`.
- * 4. Enforces strict extension allowlist.
- */
-export function resolveSafeWorkspaceFile(
+interface ResolvedSafeEntryOk {
+  ok: true;
+  absPath: string;
+  relPosixPath: string;
+  ext: string;
+  stat: fs.Stats;
+}
+
+function resolveSafeWorkspaceEntry(
   workspaceRoot: string,
-  rawPath: string
-): SafeFileResult {
+  rawPath: string,
+  options: { enforceExtensionAllowlist: boolean }
+): ResolvedSafeEntryOk | SafeFileErr {
   if (!rawPath || rawPath.includes("\0")) {
     return {
       ok: false,
@@ -121,12 +140,12 @@ export function resolveSafeWorkspaceFile(
       ok: false,
       status: 403,
       code: "PATH_DENIED",
-      message: "Access to sensitive files (.env, .git, .lock) is forbidden"
+      message: "Access to sensitive files (.env, .git, .lock, .server-token) is forbidden"
     };
   }
 
   const ext = path.extname(normalized).toLowerCase();
-  if (!ALLOWED_FILE_EXTENSIONS.has(ext)) {
+  if (options.enforceExtensionAllowlist && !ALLOWED_FILE_EXTENSIONS.has(ext)) {
     return {
       ok: false,
       status: 403,
@@ -200,7 +219,32 @@ export function resolveSafeWorkspaceFile(
     };
   }
 
-  if (!stat.isFile()) {
+  return {
+    ok: true,
+    absPath: realTarget,
+    relPosixPath: realRelPosix,
+    ext,
+    stat
+  };
+}
+
+/**
+ * Resolves a workspace-relative file path enforcing PRD §8.5 security boundaries:
+ * 1. Rejects empty, null-byte, absolute, or `..` traversal paths.
+ * 2. Resolves `realpathSync` on both workspace root and target to prevent symlink escape.
+ * 3. Denies `.env*`, `.git/`, `.thoughtchain/.lock`, and `.thoughtchain/.server-token`.
+ * 4. Enforces strict extension allowlist.
+ */
+export function resolveSafeWorkspaceFile(
+  workspaceRoot: string,
+  rawPath: string
+): SafeFileResult {
+  const entry = resolveSafeWorkspaceEntry(workspaceRoot, rawPath, {
+    enforceExtensionAllowlist: true
+  });
+  if (!entry.ok) return entry;
+
+  if (!entry.stat.isFile()) {
     return {
       ok: false,
       status: 400,
@@ -211,10 +255,110 @@ export function resolveSafeWorkspaceFile(
 
   return {
     ok: true,
-    absPath: realTarget,
-    relPosixPath: realRelPosix,
-    ext,
-    contentType: MIME_TYPES[ext] ?? "application/octet-stream",
-    size: stat.size
+    absPath: entry.absPath,
+    relPosixPath: entry.relPosixPath,
+    ext: entry.ext,
+    contentType: MIME_TYPES[entry.ext] ?? "application/octet-stream",
+    size: entry.stat.size
   };
+}
+
+/**
+ * Resolves a workspace-relative path for revealing in the OS file manager.
+ * Enforces the same workspace sandbox, symlink check, and sensitive-path denylist,
+ * without restricting file extensions (never reads content or executes the target).
+ */
+export function resolveSafeWorkspaceRevealTarget(
+  workspaceRoot: string,
+  rawPath: string
+): SafeRevealResult {
+  const entry = resolveSafeWorkspaceEntry(workspaceRoot, rawPath, {
+    enforceExtensionAllowlist: false
+  });
+  if (!entry.ok) return entry;
+
+  if (!entry.stat.isFile() && !entry.stat.isDirectory()) {
+    return {
+      ok: false,
+      status: 400,
+      code: "INVALID_TARGET",
+      message: "Target path is neither a regular file nor a directory"
+    };
+  }
+
+  return {
+    ok: true,
+    absPath: entry.absPath,
+    relPosixPath: entry.relPosixPath,
+    isDirectory: entry.stat.isDirectory()
+  };
+}
+
+/**
+ * Builds the platform-specific OS file manager command without shell interpolation.
+ */
+export function buildRevealInFileManagerCommand(
+  absPath: string,
+  isDirectory: boolean,
+  platform: NodeJS.Platform = process.platform
+): RevealCommandSpec {
+  if (platform === "win32") {
+    const winPath = path.win32.normalize(absPath).replace(/"/g, "");
+    return {
+      command: "explorer.exe",
+      args: isDirectory ? [`"${winPath}"`] : [`/select,"${winPath}"`],
+      windowsVerbatimArguments: true
+    };
+  }
+  if (platform === "darwin") {
+    return {
+      command: "open",
+      args: isDirectory ? [absPath] : ["-R", absPath],
+      windowsVerbatimArguments: false
+    };
+  }
+  return {
+    command: "xdg-open",
+    args: [isDirectory ? absPath : path.dirname(absPath)],
+    windowsVerbatimArguments: false
+  };
+}
+
+/**
+ * Reveals a resolved workspace file or directory in the native OS file manager.
+ * Never executes the target file itself and never invokes a shell.
+ */
+export function revealInFileManager(
+  absPath: string,
+  isDirectory: boolean,
+  platform: NodeJS.Platform = process.platform
+): Promise<void> {
+  const spec = buildRevealInFileManagerCommand(absPath, isDirectory, platform);
+  return new Promise<void>((resolve, reject) => {
+    let settled = false;
+    try {
+      const child = spawn(spec.command, spec.args, {
+        detached: true,
+        stdio: "ignore",
+        windowsHide: false,
+        windowsVerbatimArguments: spec.windowsVerbatimArguments
+      });
+      child.once("error", (err) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      });
+      child.once("spawn", () => {
+        if (settled) return;
+        settled = true;
+        child.unref();
+        resolve();
+      });
+    } catch (err) {
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    }
+  });
 }

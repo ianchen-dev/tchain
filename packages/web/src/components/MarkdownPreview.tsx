@@ -8,9 +8,15 @@ import {
   Code2,
   ExternalLink,
   FileText,
+  FolderOpen,
   X
 } from "lucide-react";
-import { buildWorkspaceFileUrl, fetchWorkspaceTextFile, isWorkspaceHtmlFile } from "../api.js";
+import {
+  buildWorkspaceFileUrl,
+  fetchWorkspaceTextFile,
+  isWorkspaceHtmlFile,
+  revealWorkspaceFile
+} from "../api.js";
 import { useWorkbenchStore } from "../store.js";
 
 /**
@@ -160,11 +166,13 @@ export function MarkdownPreview() {
   const openPreviewDoc = useWorkbenchStore((s) => s.openPreviewDoc);
   const navigatePreview = useWorkbenchStore((s) => s.navigatePreview);
   const closePreviewDoc = useWorkbenchStore((s) => s.closePreviewDoc);
+  const showToast = useWorkbenchStore((s) => s.showToast);
 
   const currentDoc = previewIndex >= 0 ? previewHistory[previewIndex] : null;
   const [content, setContent] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [revealing, setRevealing] = useState<boolean>(false);
   const renderedMarkdown = useMemo(() => normalizeSimpleHtmlTables(content), [content]);
 
   useEffect(() => {
@@ -205,6 +213,23 @@ export function MarkdownPreview() {
   const vscodeUrl = workspaceRoot
     ? buildVscodeFileUrl(workspaceRoot, currentDoc.path)
     : null;
+
+  const handleRevealCurrentDoc = async () => {
+    if (revealing) return;
+    setRevealing(true);
+    try {
+      await revealWorkspaceFile(currentDoc.path, activeWorkspaceId);
+      const fileName = currentDoc.path.split("/").pop() || currentDoc.path;
+      showToast("success", `已在资源管理器中打开：${fileName}`);
+    } catch (err) {
+      showToast(
+        "error",
+        `无法在资源管理器中打开：${err instanceof Error ? err.message : String(err)}`
+      );
+    } finally {
+      setRevealing(false);
+    }
+  };
 
   return (
     <section className="tc-md-pane" aria-label="Markdown 证据预览">
@@ -250,6 +275,16 @@ export function MarkdownPreview() {
             <ExternalLink size={13} />
             <span>浏览器打开</span>
           </a>
+          <button
+            type="button"
+            className="tc-tool-btn tc-tool-sm"
+            disabled={revealing}
+            title="在系统资源管理器中定位该文件"
+            onClick={() => void handleRevealCurrentDoc()}
+          >
+            <FolderOpen size={13} />
+            <span>资源管理器</span>
+          </button>
           {vscodeUrl && (
             <a
               href={vscodeUrl}

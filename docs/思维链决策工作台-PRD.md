@@ -397,9 +397,9 @@ Graph
 - **时间记录区**：在标题与操作区下方以轻量胶囊展示节点的 `创建`、`更新`、`状态变更`（相对时间，悬浮显示完整本地时间 `YYYY-MM-DD HH:mm:ss`）；容器节点在子孙存在更新的时间戳且不同于自身 `updatedAt` 时，额外显示动态派生的 `子树更新`。历史未带时间戳的节点在工作态/焦点态提示“暂无时间记录（编辑后自动记录）”，在汇报态不显示占位提示以保持投屏整洁。
 - **指标区**：`metrics` 卡片，与画布卡片同步显示。
 - **证据区**：
-  - 列出 `attachments`，点击本地 Markdown 即在抽屉扩展面板中渲染预览，支持表格、列表、代码高亮，Mermaid 懒加载后静态渲染；
+  - 列出 `attachments`，点击本地 Markdown 即在抽屉扩展面板中渲染预览，支持表格、列表、代码高亮，Mermaid 懒加载后静态渲染；交互式 `.html` / `.htm` 附件自动在浏览器独立沙箱标签页中打开；
   - 预览中的相对链接和图片通过服务端文件接口解析，文档之间的链接可以在面板内直接跳转；
-  - 「在 IDE 中打开」通过 `vscode://file/<abs>` 等 URL scheme 实现，服务端不启动外部进程；
+  - 「在 IDE 中打开」通过 `vscode://file/<abs>` 等 URL scheme 实现；「在资源管理器中打开」通过受同源与工作区沙箱保护的本地 `POST /api/files/reveal` 接口唤起系统原生文件管理器高亮定位目标文件（不执行目标文件本身），完整规格详见 [附件预览与本地打开（Attachments）](./features/attachments.md)；
   - **健康度检测**（Phase 3）：路径失效显示红色提示；附件标题含“待补齐”或文档 frontmatter 含 `status: draft` 时显示橙色角标。**不扫描正文中的 `TODO`**，误报太多。
 
 ### 6.6 编辑交互（Phase 2 起提供）
@@ -652,7 +652,8 @@ tchain/
 
 - 只绑定 `127.0.0.1`；
 - 所有 HTTP / SSE 请求校验 `Host`（必须是 `127.0.0.1:<port>` 或 `localhost:<port>`）和 `Origin`；
-- 文件读取接口：`realpath` 后必须仍在工作区根目录内（防止 symlink 逃逸）；拒绝 `.env*`、`.git/` 以及 `.thoughtchain/.lock`；只允许白名单内的扩展名。
+- 文件读取接口（`GET /files`）：`realpath` 后必须仍在工作区根目录内（防止 symlink 逃逸）；拒绝 `.env*`、`.git/`、`.thoughtchain/.lock` 与 `.thoughtchain/.server-token`；只允许白名单内的扩展名；
+- 资源管理器定位接口（`POST /files/reveal`）：同样受 `Host` / `Origin` / `Sec-Fetch-Site` 同源校验、工作区 `realpath` 沙箱与敏感路径黑名单约束，严格以无 Shell 参数方式仅唤起系统原生文件管理器高亮定位，不读取内容也不执行目标文件（详见 [附件预览与本地打开](./features/attachments.md)）。
 
 ### 8.6 非功能性指标
 

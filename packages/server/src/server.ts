@@ -24,7 +24,12 @@ import {
   PlanningBriefError,
   summarizeOps
 } from "@tchain/core";
-import { resolveSafeWorkspaceFile } from "./files.js";
+import {
+  resolveSafeWorkspaceFile,
+  resolveSafeWorkspaceRevealTarget,
+  revealInFileManager,
+  type SafeRevealOk
+} from "./files.js";
 import { handleHubMcpHttpRequest } from "./mcp.js";
 import { WorkspaceRegistryError } from "./registry.js";
 import { inspectPlanDoc } from "./workspace.js";
@@ -55,6 +60,7 @@ export interface StartServerOptions {
   watch?: boolean;
   manualSnapshotIdleMs?: number;
   instanceId?: string;
+  revealFile?: (target: SafeRevealOk) => Promise<void>;
 }
 
 export interface RunningServer {
@@ -78,6 +84,7 @@ export interface StartHubServerOptions {
   instanceId?: string;
   tchainHome?: string;
   onShutdown?: () => void;
+  revealFile?: (target: SafeRevealOk) => Promise<void>;
 }
 
 export interface RunningHubServer {
@@ -147,6 +154,10 @@ const UpdateWorkspaceBodySchema = z.object({
   name: z.string().min(1).optional(),
   pinned: z.boolean().optional(),
   setDefault: z.boolean().optional()
+});
+
+const RevealFileBodySchema = z.object({
+  path: z.string().min(1)
 });
 
 export function resolveDefaultWebDistDir(): string | null {
@@ -318,7 +329,8 @@ function parseDecouplingQuery(c: Context) {
  * `/api/workspaces/:wsId/*` (canonical) and `/api/*` (legacy compatibility).
  */
 export function createWorkspaceRoutes(
-  resolveStore: (c: Context) => ResolvedStoreResult
+  resolveStore: (c: Context) => ResolvedStoreResult,
+  options?: { revealFile?: (target: SafeRevealOk) => Promise<void> }
 ): Hono {
   const routes = new Hono();
 
@@ -1249,6 +1261,63 @@ export function createWorkspaceRoutes(
     return new Response(data, { status: 200, headers });
   });
 
+  // Strictly workspace-sandboxed reveal-in-OS-file-manager API (never executes the target file)
+  routes.post("/files/reveal", async (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store } = resolved;
+
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ ok: false, code: "INVALID_JSON", message: "Invalid JSON body" }, 400);
+    }
+
+    const parsed = RevealFileBodySchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        {
+          ok: false,
+          code: "INVALID_PATH",
+          message: "Missing or invalid file path"
+        },
+        400
+      );
+    }
+
+    const targetRes = resolveSafeWorkspaceRevealTarget(store.workspaceRoot, parsed.data.path);
+    if (!targetRes.ok) {
+      return c.json(
+        { ok: false, code: targetRes.code, message: targetRes.message },
+        targetRes.status
+      );
+    }
+
+    try {
+      if (options?.revealFile) {
+        await options.revealFile(targetRes);
+      } else {
+        await revealInFileManager(targetRes.absPath, targetRes.isDirectory);
+      }
+      return c.json({
+        ok: true,
+        path: targetRes.relPosixPath,
+        absPath: targetRes.absPath,
+        isDirectory: targetRes.isDirectory
+      });
+    } catch (err) {
+      return c.json(
+        {
+          ok: false,
+          code: "REVEAL_FAILED",
+          message: err instanceof Error ? err.message : String(err)
+        },
+        500
+      );
+    }
+  });
+
   return routes;
 }
 
@@ -1260,6 +1329,7 @@ export type CreateWorkbenchAppParams =
       instanceId?: string;
       explicitWebDist?: boolean;
       onShutdown?: () => void;
+      revealFile?: (target: SafeRevealOk) => Promise<void>;
     }
   | {
       store: WorkspaceStore;
@@ -1268,6 +1338,7 @@ export type CreateWorkbenchAppParams =
       instanceId?: string;
       explicitWebDist?: boolean;
       onShutdown?: () => void;
+      revealFile?: (target: SafeRevealOk) => Promise<void>;
     };
 
 export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
@@ -1616,7 +1687,7 @@ export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
       };
     }
     return { ok: true, workspaceId: wsId, store };
-  });
+  }, { revealFile: params.revealFile });
   app.route("/api/workspaces/:wsId", canonicalRoutes);
 
   // 6. Legacy compatibility routes: /api/* (resolves ?workspace= or defaultWorkspaceId)
@@ -1655,7 +1726,7 @@ export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
       };
     }
     return { ok: true, workspaceId: def.workspaceId, store: def.store };
-  });
+  }, { revealFile: params.revealFile });
   app.route("/api", legacyRoutes);
 
   // 7. Static frontend serving
@@ -1772,7 +1843,8 @@ export async function startWorkbenchServer(
     getPort: () => boundPort,
     webDistDir,
     instanceId: options.instanceId,
-    explicitWebDist: options.webDistDir !== undefined
+    explicitWebDist: options.webDistDir !== undefined,
+    revealFile: options.revealFile
   });
 
   let listener: { server: http.Server; port: number };
@@ -1834,7 +1906,8 @@ export async function startHubServer(
     webDistDir,
     instanceId: options.instanceId,
     explicitWebDist: options.webDistDir !== undefined,
-    onShutdown: options.onShutdown
+    onShutdown: options.onShutdown,
+    revealFile: options.revealFile
   });
 
   let listener: { server: http.Server; port: number };

@@ -18,6 +18,7 @@ import {
   Copy,
   ExternalLink,
   FileText,
+  FolderOpen,
   Info,
   Maximize2,
   Paperclip,
@@ -25,6 +26,7 @@ import {
   Trash2,
   X
 } from "lucide-react";
+import { revealWorkspaceFile } from "../api.js";
 import { useWorkbenchStore } from "../store.js";
 import { copyTextToClipboard } from "../utils/clipboard.js";
 import { formatFullLocalTime, formatRelativeTime } from "../utils/time.js";
@@ -52,6 +54,7 @@ function buildVscodeUrl(workspaceRoot: string, posixPath: string): string {
 export function InspectorDrawer() {
   const graph = useWorkbenchStore((s) => s.graph);
   const graphHash = useWorkbenchStore((s) => s.graphHash);
+  const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
   const workspaceRoot = useWorkbenchStore((s) => s.workspaceRoot);
   const selectedNodeId = useWorkbenchStore((s) => s.selectedNodeId);
   const view = useWorkbenchStore((s) => s.view);
@@ -85,6 +88,7 @@ export function InspectorDrawer() {
   const [draftDescription, setDraftDescription] = useState("");
   const [draftConclusion, setDraftConclusion] = useState("");
   const [copiedContext, setCopiedContext] = useState(false);
+  const [revealingPath, setRevealingPath] = useState<string | null>(null);
 
   const statusNoteRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -243,6 +247,23 @@ export function InspectorDrawer() {
       }
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "上下文编译失败");
+    }
+  };
+
+  const handleRevealAttachment = async (posixPath: string) => {
+    if (revealingPath === posixPath) return;
+    setRevealingPath(posixPath);
+    try {
+      await revealWorkspaceFile(posixPath, activeWorkspaceId);
+      const fileName = posixPath.split("/").pop() || posixPath;
+      showToast("success", `已在资源管理器中打开：${fileName}`);
+    } catch (err) {
+      showToast(
+        "error",
+        `无法在资源管理器中打开：${err instanceof Error ? err.message : String(err)}`
+      );
+    } finally {
+      setRevealingPath((curr) => (curr === posixPath ? null : curr));
     }
   };
 
@@ -643,6 +664,16 @@ export function InspectorDrawer() {
                               <div className="tc-attach-path">{att.path}</div>
                               {att.note && <div className="tc-attach-note">{att.note}</div>}
                             </div>
+                          </button>
+                          <button
+                            type="button"
+                            className="tc-icon-btn"
+                            disabled={revealingPath === att.path}
+                            title="在资源管理器中打开"
+                            aria-label="在资源管理器中打开"
+                            onClick={() => void handleRevealAttachment(att.path!)}
+                          >
+                            <FolderOpen size={13} />
                           </button>
                           {workspaceRoot && (
                             <a
