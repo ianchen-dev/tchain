@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import {
   applySelectedPatchOps,
+  normalizeMultilineText,
   type Op,
   type PatchOp
 } from "@tchain/core";
@@ -28,7 +29,8 @@ function formatVal(val: unknown): string {
     if (val in NODE_TYPE_META) {
       return NODE_TYPE_META[val as keyof typeof NODE_TYPE_META].label;
     }
-    return val.length > 48 ? `${val.slice(0, 48)}…` : val;
+    const normalized = normalizeMultilineText(val);
+    return normalized.length > 48 ? `${normalized.slice(0, 48)}…` : normalized;
   }
   if (Array.isArray(val)) return `${val.length} 项`;
   return JSON.stringify(val);
@@ -114,8 +116,12 @@ function OpDiffDetails({ op }: { op: PatchOp }) {
             </>
           )}
         </div>
-        {op.node.conclusion && <div className="tc-op-subline">结论：{op.node.conclusion}</div>}
-        {op.node.description && <div className="tc-op-subline">说明：{op.node.description}</div>}
+        {op.node.conclusion && (
+          <div className="tc-op-subline">结论：{normalizeMultilineText(op.node.conclusion)}</div>
+        )}
+        {op.node.description && (
+          <div className="tc-op-subline">说明：{normalizeMultilineText(op.node.description)}</div>
+        )}
       </div>
     );
   }
@@ -352,7 +358,7 @@ export function PatchReviewDrawer() {
               title={formatFullLocalTime(patch.createdAt)}>{formatRelativeTime(patch.createdAt)}</time></div>}
             {!!patch.supersedes?.length && <span className="tc-patch-latest">已替代 {patch.supersedes.length} 份旧提案</span>}
             {patch.rationale && (
-              <div className="tc-review-rationale">{patch.rationale}</div>
+              <div className="tc-review-rationale">{normalizeMultilineText(patch.rationale)}</div>
             )}
           </div>
 

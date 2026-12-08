@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import type { RenderNode, ViewMode } from "@tchain/core";
+import { normalizeMultilineText, type RenderNode, type ViewMode } from "@tchain/core";
 import { ChevronUp, Maximize2, Paperclip } from "lucide-react";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
 import { getContainerPadding } from "../layout/sizing.js";
@@ -187,7 +187,9 @@ export const ContainerNode = memo(function ContainerNode(props: NodeProps) {
               </div>
             )}
             {isReport && node.conclusion && (
-              <div className="tc-container-conclusion">{node.conclusion}</div>
+              <div className="tc-container-conclusion">
+                {normalizeMultilineText(node.conclusion)}
+              </div>
             )}
           </div>
         )}

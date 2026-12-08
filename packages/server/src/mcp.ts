@@ -1003,12 +1003,12 @@ export function createThoughtChainMcpServer(
   // 9. propose_graph_patch (ONLY mutation tool — never edits .tgraph.json directly!)
   server.tool(
     "propose_graph_patch",
-    "提交思维链图谱变更提案（Patch）。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。服务端会立即执行完整语义校验，合法时写入 .thoughtchain/patches/ 待用户在工作台审查后落盘；不合法时返回带 code/path/hint 的结构化错误供自行修正。节点时间戳（createdAt / updatedAt / statusChangedAt）由系统在应用时自动维护，无需在 ops 中填写。",
+    "提交思维链图谱变更提案（Patch）。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。服务端会立即执行完整语义校验，合法时写入 .thoughtchain/patches/ 待用户在工作台审查后落盘；不合法时返回带 code/path/hint 的结构化错误供自行修正。节点时间戳（createdAt / updatedAt / statusChangedAt）由系统在应用时自动维护，无需在 ops 中填写。多行文本字段（conclusion / description / statusNote / rationale）请直接传真实换行符，不要二次转义为字面量 \\n。",
     {
       workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).describe("目标图谱 ID"),
       title: z.string().min(1).describe("本次变更提案的简短标题"),
-      rationale: z.string().describe("变更原因与依据说明"),
+      rationale: z.string().describe("变更原因与依据说明（支持直接换行，无需二次转义）"),
       author: z.string().optional().describe("提交者标识（如 codex / antigravity）"),
       supersedes: z.array(z.string().min(1)).optional().describe("显式替代的同图待审提案 ID；成功后旧案归档为 superseded"),
       allowOverlap: z.boolean().optional().describe("默认 false；仅确需并存供用户分别审查时显式放行重叠"),
@@ -1016,7 +1016,7 @@ export function createThoughtChainMcpServer(
         .array(OpSchema)
         .min(1)
         .describe(
-          "按顺序执行的原子操作列表（add_node / update_node / remove_node / add_edge / remove_edge）"
+          "按顺序执行的原子操作列表（add_node / update_node / remove_node / add_edge / remove_edge）；conclusion / description / statusNote 需换行时请传真实换行符，不要写成字面量 \\n"
         )
     },
     async ({ workspace, graphId, title, rationale, author, ops, supersedes, allowOverlap }) => {

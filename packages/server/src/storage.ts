@@ -13,6 +13,8 @@ import {
   extractPatchTouchedTargets,
   findPendingPatchOverlaps,
   hashGraph,
+  normalizeMultilineText,
+  normalizeOpsMultilineText,
   PatchFileSchema,
   preparePatchOps,
   serializeGraph,
@@ -629,7 +631,8 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
       }
       return rec;
     });
-    const prepared = preparePatchOps(loaded.graph, ops, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) });
+    const normalizedOps = normalizeOpsMultilineText(ops);
+    const prepared = preparePatchOps(loaded.graph, normalizedOps, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) });
     const remainingPending = listPendingPatches(workspaceRoot, loaded.graph.id)
       .filter((rec) => !supersedes.includes(rec.patch.id));
     const overlaps = findPendingPatchOverlaps(prepared.ops, remainingPending.map((rec) => rec.patch), loaded.graph);
@@ -642,7 +645,7 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
       baseHash: loaded.hash,
       author,
       title: title.trim() || "AI 变更提案",
-      rationale: rationale.trim(),
+      rationale: normalizeMultilineText(rationale).trim(),
       createdAt: new Date().toISOString(),
       state: "pending",
       ...(supersedes.length ? { supersedes } : {}),

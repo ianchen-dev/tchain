@@ -1,6 +1,6 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import type { RenderNode, ViewMode } from "@tchain/core";
+import { normalizeMultilineText, type RenderNode, type ViewMode } from "@tchain/core";
 import {
   Check,
   ChevronDown,
@@ -74,6 +74,9 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
   const typeMeta = NODE_TYPE_META[node.type];
   const isReport = view === "report";
   const attachCount = node.attachments?.length ?? 0;
+  const displayConclusion = node.conclusion ? normalizeMultilineText(node.conclusion) : undefined;
+  const displayDescription = node.description ? normalizeMultilineText(node.description) : undefined;
+  const displayStatusNote = node.statusNote ? normalizeMultilineText(node.statusNote) : undefined;
 
   const classes = [
     "tc-card",
@@ -253,25 +256,25 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
         {node.title}
       </div>
 
-      {node.conclusion && (
-        <div className="tc-card-conclusion" title={node.conclusion}>
-          {node.conclusion}
+      {displayConclusion && (
+        <div className="tc-card-conclusion" title={displayConclusion}>
+          {displayConclusion}
         </div>
       )}
 
-      {!node.conclusion && isCollapsed && node.description && !isReport && (
-        <div className="tc-card-desc" title={node.description}>
-          {node.description}
+      {!displayConclusion && isCollapsed && displayDescription && !isReport && (
+        <div className="tc-card-desc" title={displayDescription}>
+          {displayDescription}
         </div>
       )}
 
-      {!node.conclusion &&
-        node.statusNote &&
+      {!displayConclusion &&
+        displayStatusNote &&
         (effectiveStatus === "blocked" ||
           effectiveStatus === "parked" ||
           effectiveStatus === "discarded") && (
-          <div className="tc-card-note" title={node.statusNote}>
-            {node.statusNote}
+          <div className="tc-card-note" title={displayStatusNote}>
+            {displayStatusNote}
           </div>
         )}
 

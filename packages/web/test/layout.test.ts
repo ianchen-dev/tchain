@@ -351,4 +351,25 @@ describe("Web ELK Layout Engine & Sizing (0 号样板 smoke tests)", () => {
     // Cache key incorporates taskLanes signature
     expect(getLayoutCacheKey(rg, undefined, taskLanes)).not.toBe(getLayoutCacheKey(rg));
   });
+
+  it("estimates identical card size for legacy double-escaped newlines and real newlines", () => {
+    const graph = projectGraph(sample, { view: "workspace" });
+    const k2 = graph.nodes.find((node) => node.id === "K2")!;
+    const realLines = [
+      "已拍板（6/7项：5项同意 / 1项拒绝）：",
+      "1. D4：统一单出口配置。",
+      "2. D5：砍掉自建计费需求。",
+      "3. D6：收敛为核心离线回归。"
+    ].join("\n");
+    const escapedLines = realLines.replaceAll("\n", "\\\\n");
+
+    expect(getCardWidth("workspace", false, escapedLines)).toBe(
+      getCardWidth("workspace", false, realLines)
+    );
+    expect(
+      estimateNodeSize({ ...k2, node: { ...k2.node, conclusion: escapedLines } }, "workspace")
+    ).toEqual(
+      estimateNodeSize({ ...k2, node: { ...k2.node, conclusion: realLines } }, "workspace")
+    );
+  });
 });

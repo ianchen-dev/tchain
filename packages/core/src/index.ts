@@ -14,3 +14,4 @@ export * from "./activity.js";
 export * from "./planBrief.js";
 export * from "./decouplingBrief.js";
 export * from "./taskLanes.js";
+export * from "./text.js";

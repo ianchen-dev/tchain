@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   compileContext,
   deriveGraph,
+  normalizeMultilineText,
   type MutableNodeField,
   type NodePatchSet,
   type NodeType,
@@ -599,21 +600,23 @@ export function InspectorDrawer() {
                             ? "否决原因（避坑记录）"
                             : "状态备注"}
                     </div>
-                    <p>{node.statusNote}</p>
+                    <p>{normalizeMultilineText(node.statusNote)}</p>
                   </div>
                 )}
 
                 {node.conclusion && (
                   <div className="tc-insp-section">
                     <div className="tc-insp-section-label">核心结论（得出了什么）</div>
-                    <div className="tc-insp-conclusion">{node.conclusion}</div>
+                    <div className="tc-insp-conclusion">
+                      {normalizeMultilineText(node.conclusion)}
+                    </div>
                   </div>
                 )}
 
                 {node.description && (
                   <div className="tc-insp-section">
                     <div className="tc-insp-section-label">任务说明（做什么 / 为什么）</div>
-                    <p className="tc-insp-text">{node.description}</p>
+                    <p className="tc-insp-text">{normalizeMultilineText(node.description)}</p>
                   </div>
                 )}
               </>

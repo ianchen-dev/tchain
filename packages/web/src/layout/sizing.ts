@@ -1,4 +1,10 @@
-import type { ExternalStub, RenderCapsule, RenderNode, ViewMode } from "@tchain/core";
+import {
+  normalizeMultilineText,
+  type ExternalStub,
+  type RenderCapsule,
+  type RenderNode,
+  type ViewMode
+} from "@tchain/core";
 
 export interface NodeSize {
   width: number;
@@ -78,13 +84,14 @@ export function getCardWidth(
     return baseWidth;
   }
 
+  const normalizedConclusion = normalizeMultilineText(conclusion);
   const conclusionChromeX = (isReport ? 34 : 28) + 16;
   const baseTextWidth = Math.max(40, baseWidth - conclusionChromeX);
   const bodyFont = isReport ? 13.5 : 12;
 
   let overflowLines = 0;
   let maxLinePx = 0;
-  for (const line of conclusion.split(/\r?\n/)) {
+  for (const line of normalizedConclusion.split(/\r?\n/)) {
     const linePx = estimateTextUnits(line) * bodyFont;
     if (linePx > maxLinePx) maxLinePx = linePx;
     const wrapped = Math.max(1, Math.ceil(linePx / baseTextWidth));
@@ -150,14 +157,19 @@ export function estimateNodeSize(rn: RenderNode, view: ViewMode): NodeSize {
   // Conclusion or compact description preview
   if (rn.node.conclusion) {
     const cLines = estimateWrappedLines(
-      rn.node.conclusion,
+      normalizeMultilineText(rn.node.conclusion),
       innerWidth - 16,
       bodyFont
     );
     // Match the conclusion's vertical padding (5px / 7px per side) and the card gap.
     height += (isReport ? 14 : 10) + cLines * bodyLineHeight + 6;
   } else if (!isReport && rn.node.description && rn.isCollapsed) {
-    const dLines = estimateWrappedLines(rn.node.description, innerWidth, bodyFont, 2);
+    const dLines = estimateWrappedLines(
+      normalizeMultilineText(rn.node.description),
+      innerWidth,
+      bodyFont,
+      2
+    );
     height += 8 + dLines * bodyLineHeight;
   }
 
@@ -183,7 +195,12 @@ export function estimateNodeSize(rn: RenderNode, view: ViewMode): NodeSize {
       rn.effectiveStatus === "parked" ||
       rn.effectiveStatus === "discarded")
   ) {
-    const noteLines = estimateWrappedLines(rn.node.statusNote, innerWidth, 11.5, 2);
+    const noteLines = estimateWrappedLines(
+      normalizeMultilineText(rn.node.statusNote),
+      innerWidth,
+      11.5,
+      2
+    );
     height += 8 + noteLines * 16;
   }
 

@@ -1,5 +1,6 @@
 import {
   deriveGraph,
+  normalizeMultilineText,
   type EdgeKind,
   type Graph,
   type RenderEdge,
@@ -100,10 +101,20 @@ export function estimateSwimlaneCardHeight(rn: RenderNode, view: ViewMode): numb
   height += titleLines * titleLineHeight;
 
   if (rn.node.conclusion) {
-    const cLines = estimateWrappedLines(rn.node.conclusion, innerWidth - 16, bodyFont, 3);
+    const cLines = estimateWrappedLines(
+      normalizeMultilineText(rn.node.conclusion),
+      innerWidth - 16,
+      bodyFont,
+      3
+    );
     height += 10 + cLines * bodyLineHeight + 6;
   } else if (!isReport && rn.node.description && rn.isCollapsed) {
-    const dLines = estimateWrappedLines(rn.node.description, innerWidth, 11.5, 2);
+    const dLines = estimateWrappedLines(
+      normalizeMultilineText(rn.node.description),
+      innerWidth,
+      11.5,
+      2
+    );
     height += 8 + dLines * 16;
   } else if (
     rn.node.statusNote &&
@@ -111,7 +122,12 @@ export function estimateSwimlaneCardHeight(rn: RenderNode, view: ViewMode): numb
       rn.effectiveStatus === "parked" ||
       rn.effectiveStatus === "discarded")
   ) {
-    const nLines = estimateWrappedLines(rn.node.statusNote, innerWidth, 11.5, 2);
+    const nLines = estimateWrappedLines(
+      normalizeMultilineText(rn.node.statusNote),
+      innerWidth,
+      11.5,
+      2
+    );
     height += 8 + nLines * 16;
   }
 
