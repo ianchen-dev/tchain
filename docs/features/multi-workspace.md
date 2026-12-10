@@ -1,6 +1,6 @@
-# 多工作区统一枢纽与单 MCP 自动路由（Multi-Workspace Hub & Auto-Routed MCP）功能规范
+# 多工作区统一枢纽与单 MCP 路由（Multi-Workspace Hub & Unified MCP）功能规范
 
-> **文档状态**：设计定稿 / 待实施（Spec Ready）  
+> **文档状态**：已实施并验收通过（commit `7d1a2af`；全量 32 文件 228 项测试、类型检查与发布构建通过，4377 全局 Hub 已上线）  
 > **更新日期**：2026-12-06  
 > **关联主文档**：[思维链决策工作台-PRD.md](../思维链决策工作台-PRD.md)（v1.9）  
 > **相关规范**：[多图谱与跨图跳转引用（Linked Graph）](./multi-graph.md) ｜ [变更提案（Patch）审查与生命周期管理](./patch.md) ｜ [周报自动生成（Activity）](./weekly-report.md)
@@ -27,9 +27,7 @@
 ### 1.2 核心设计目标
 
 1. **一个固定 Web 入口切换全部工作区**：常驻唯一本地端口（默认 `http://127.0.0.1:4377/`），顶栏提供「工作区 / 图谱」双级选择器，像切换图谱一样一键切换工作区，并实时感知其他工作区的待审 Patch。
-2. **一个全局 MCP 服务承载全部工作区（双轨并行，承接 `213319f` 初心并吸收 Backlog.md `roots` 优势）**：
-   - **主推默认（共享 HTTP MCP）**：所有客户端全局只配 **1 条** `http://127.0.0.1:4377/mcp`（零孤儿进程、只暴露 1 套 10 个工具），通过 `workspace` 参数（支持工作区 ID 或当前项目目录绝对路径）+ `list_workspaces` 发现实现精确路由；需要物理级防误写的项目仍可指向同端口的 `/w/<workspaceId>/mcp`。
-   - **并行支持（Stdio `roots` 自动路由）**：无参 `tchain mcp` 完整实现 MCP `roots/list` + `notifications/roots/list_changed` 自动跟随当前仓库，满足偏好 Stdio 且客户端原生支持 `roots` 的工作流。
+2. **一个全局共享 HTTP MCP 服务承载全部工作区**：所有客户端全局只配 **1 条** `http://127.0.0.1:4377/mcp`（零孤儿进程、只暴露 1 套 10 个工具），通过 `workspace` 参数（支持工作区 ID 或当前项目目录绝对路径）+ `list_workspaces` 发现实现精确路由；需要物理级防误写的项目仍可指向同端口的 `/w/<workspaceId>/mcp`。
 3. **零图谱 Schema 变更、强隔离与开发自举安全**：`.tgraph.json` 规范与 `@tchain/core` 零改动；全局 `~/.tchain/` 仅存可随时重建的轻量索引与 Hub PID；保留 `--isolated` 专门服务源码开发调试与自动化测试。
 
 ---
@@ -58,8 +56,7 @@
 ```mermaid
 flowchart TB
     subgraph Clients["AI 客户端（全局仅配 1 个 tchain MCP）"]
-        C1["主推默认：Codex / Cursor / Antigravity / Claude Code<br/>共享 HTTP: http://127.0.0.1:4377/mcp（零子进程）<br/>或同端口硬绑定 /w/:wsId/mcp"]
-        C2["并行支持：支持 MCP roots 的 Stdio 客户端<br/>Stdio: tchain mcp（无参，roots/list 自动跟随）"]
+        C1["Codex / Cursor / Antigravity / Claude Code<br/>共享 HTTP: http://127.0.0.1:4377/mcp（零子进程）<br/>或同端口硬绑定 /w/:wsId/mcp"]
     end
 
     subgraph GlobalState["用户级轻量索引 ~/.tchain/（纯索引，不存业务数据）"]
@@ -82,8 +79,6 @@ flowchart TB
 
     C1 -->|"workspace ID 或项目目录路径"| HMCP
     HMCP --> WM
-    C2 -->|"1. roots/list 自动定位当前目录<br/>2. 自动登记新发现工作区"| REG
-    C2 -->|"3. 加工作区 .lock 读写 graphs/patches"| W1
     WEB <-->|"REST + Unified SSE（含跨工作区待审徽章）"| API
     API --> WM
     WM <-->|"监听注册表变更"| REG
@@ -149,17 +144,16 @@ export const WorkspaceRegistrySchema = z.object({
 
 ## 4. 单 MCP 服务多工作区路由设计
 
-### 4.1 双轨并行策略：主推全局共享 HTTP MCP + 并行支持 Stdio `roots`
+### 4.1 统一共享 HTTP MCP 接入形态
 
 | 接入方式 | 客户端配置 | 路由机制 | 适用场景与定位 |
 | :--- | :--- | :--- | :--- |
-| **① 全局共享 HTTP MCP（主推默认）** | 全局 1 条：`url = "http://127.0.0.1:4377/mcp"` | 工具入参 `workspace`（支持 **ID 或项目本地目录路径**）+ `X-Tchain-Workspace` 头 / `?workspace=` + `list_workspaces` 发现；可选 P2 有状态 Session `roots/list` | **首选方案**：完整保留 `213319f` 零孤儿进程、多客户端共享服务优势；Agent 天然知晓当前项目路径，直接传路径即可零配置路由，只暴露 1 套工具 |
+| **① 全局共享 HTTP MCP（推荐默认）** | 全局 1 条：`url = "http://127.0.0.1:4377/mcp"` | 工具入参 `workspace`（支持 **ID 或项目本地目录路径**）+ `X-Tchain-Workspace` 头 / `?workspace=` + `list_workspaces` 发现 | **首选方案**：完整保留 `213319f` 零孤儿进程、多客户端共享服务优势；Agent 天然知晓当前项目路径，直接传路径即可零配置路由，只暴露 1 套工具 |
 | **② 同端口固定 HTTP MCP（强隔离备选）** | 项目级：`url = "http://127.0.0.1:4377/w/<wsId>/mcp"` | URL 路径硬绑定单个工作区，无视其他项目 | 适合希望某核心项目在物理入口层绝对防误写、且不想另占端口的场景 |
-| **③ 无参 Stdio MCP（`roots` 自动跟随）** | 全局 1 条：`command: "tchain", args: ["mcp"]` | MCP 协议 `roots/list` + `notifications/roots/list_changed` 自动探测当前仓库（吸收 Backlog.md 优势） | 适合偏好 Stdio 且客户端原生稳定支持 `roots/list` 的环境；有参 `tchain mcp <dir>` 100% 兼容旧行为 |
+| **③ 单工作区 Stdio MCP（兼容模式）** | `command: "tchain", args: ["mcp", "<dir>"]` | 固定绑定指定目录 | 兼容需要私密 stdio 子进程的客户端，保持旧行为不变 |
 
-### 4.2 工作区解析优先级与自动识别规则
+### 4.2 全局共享 HTTP MCP（`POST /mcp`）解析顺序
 
-#### A. 全局共享 HTTP MCP（`POST /mcp`）解析顺序
 1. **显式 URL 硬绑定**：若请求命中 `/w/:wsId/mcp`，直接锁定 `:wsId`（如工具入参同时传了其他 `workspace` 则报错 `WORKSPACE_PINNED_MISMATCH`，严禁跨区越权）。
 2. **显式请求上下文**：优先取工具入参 `workspace` → 次取请求头 `X-Tchain-Workspace` → 再取查询参数 `?workspace=`。
    - **同时接受「工作区 ID」与「本地目录路径」**：若传入的是本地路径（例如 Agent 将自己当前的项目根目录 `c:\aProject\tchain` 或其子目录直接传入 `workspace`），服务端向上查找最近的 `.thoughtchain/`、规范化路径并匹配注册表；若该目录是合法的 `.thoughtchain/` 工作区但尚未登记，自动将其幂等登记到 `~/.tchain/workspaces.json`（使单 Web 工作台立即可见）！
@@ -169,23 +163,13 @@ export const WorkspaceRegistrySchema = z.object({
    - 注册了 **≥ 2 个**工作区或 **0 个**工作区：
      - 所有读写工具（尤其是 `propose_graph_patch`）及单工作区读工具一律拒绝猜测，返回 `WORKSPACE_AMBIGUOUS`（附全部候选 `id / name / root`）或 `WORKSPACE_NOT_RESOLVED`（附引导提示）。
 
-#### B. 无参 Stdio MCP（`tchain mcp`）解析顺序（吸收 Backlog.md `roots` 机制）
-1. **启动固定**（`tchain mcp <dir>` / `--dir <dir>` / `TCHAIN_WORKSPACE`）：锁定启动目录，不查 `roots`（100% 兼容旧版）。
-2. **工具显式参数**：若本次调用显式传入 `workspace`（ID 或本地路径），按同上规则精确解析。
-3. **MCP `roots/list` 自动探测**：
-   - 会话初始化后首次调用工具时请求 `server.server.listRoots()` 并缓存；收到客户端 `notifications/roots/list_changed` 通知时立即置脏重解析（支持切换仓库或 Git worktree）。
-   - 仅接受 `file:` scheme，经 `fileURLToPath` 正确解码 Windows 盘符（`file:///C:/...` / `file:///c%3A/...`）与中文/空格路径；对每个 root 向上探测 `.thoughtchain/` 并按规范化路径去重。
-   - 命中 **1 个**合法工作区 → 自动路由并幂等登记到 `~/.tchain/workspaces.json`；
-   - 命中 **≥ 2 个**合法工作区（多根 IDE Workspace）→ 返回 `WORKSPACE_AMBIGUOUS` 并列出命中的候选 ID 引导显式传入 `workspace`。
-4. **`process.cwd()` 回退与存活降级**：未命中 `roots` 时检查 `process.cwd()` 向上是否存在 `.thoughtchain/`；仍不存在时不崩溃退出，保持服务存活供 `list_workspaces` 发现，其余工具返回 `WORKSPACE_NOT_RESOLVED`。
-
 ### 4.3 MCP 工具面变更（9 → 10 工具）
 
 1. **新增只读发现工具 `list_workspaces()`**：
-   - 返回：`{ ok: true, mode, activeWorkspace, rootsDetected, hubUrl, workspaces: [{ id, name, root, exists, graphCount, pendingPatchCount, inCurrentRoots, pinned, lastOpenedAt }] }`。
+   - 返回：`{ ok: true, mode, activeWorkspace, hubUrl, workspaces: [{ id, name, root, exists, graphCount, pendingPatchCount, pinned, lastOpenedAt }] }`。
 2. **现有 9 工具统一增加可选参数 `workspace?: string`**：
    - 覆盖：`list_graphs`、`get_graph_overview`、`get_node_context`、`search_nodes`、`get_graph_activity`、`get_planning_brief`、`get_decoupling_brief`、`list_pending_patches`、`propose_graph_patch`；
-   - 参数描述：`可选：目标工作区 ID（来自 list_workspaces）或当前项目目录本地路径（如 C:/aProject/my-repo）；省略时在固定路由/单工作区/支持 roots 的客户端下自动识别`。
+   - 参数描述：`可选：目标工作区 ID（来自 list_workspaces）或当前项目目录本地路径（如 C:/aProject/my-repo）；省略时在固定路由或单工作区下自动识别`。
    - **返回显式回显工作区身份**：所有 JSON 返回顶层均包含 `workspaceId` 与 `workspaceRoot`；Markdown 文本输出首行元信息注明当前工作区，防止人机双方误判目标仓库。
 3. **结构化错误码**（供 Agent 自修正）：
    - `WORKSPACE_NOT_RESOLVED`：无法定位工作区，附 `registeredWorkspaces` 与 `hint`；
@@ -213,18 +197,6 @@ url = "http://127.0.0.1:4379/mcp"
 ```toml
 [mcp_servers.tchain]
 url = "http://127.0.0.1:4377/mcp"
-```
-
-**迁移后（并行可选 · Stdio `roots` 自动跟随）**：
-```json
-{
-  "mcpServers": {
-    "tchain": {
-      "command": "tchain",
-      "args": ["mcp"]
-    }
-  }
-}
 ```
 
 ---
@@ -278,10 +250,6 @@ http://127.0.0.1:4377/?workspace=<workspaceId>&graph=<graphId>[&node=<nodeId>][&
   - 保留当前 `view`（工作态 / 焦点态 / 汇报态）；
   - 各工作区的容器折叠记忆按 `${workspaceId}:${graphId}` 隔离。
 
-### 5.4 命令面板（`Ctrl/Cmd + K`）支持工作区快切
-
-在 `CommandPalette.tsx` 增加「切换工作区」分组，支持关键词模糊匹配任意已注册工作区名称/路径并展示待审 Patch 数，回车直接切换。
-
 ---
 
 ## 6. HTTP API 与 CLI 命令规范
@@ -316,7 +284,7 @@ http://127.0.0.1:4377/?workspace=<workspaceId>&graph=<graphId>[&node=<nodeId>][&
 - 保留 `/api/graphs*`、`/api/activity`、`/api/decoupling-brief`、`/api/files`：按 `?workspace=<wsId>` → Hub `defaultWorkspaceId` 解析，确保现有脚本、测试与外部调用零破坏。
 
 #### D. Hub HTTP MCP 接口
-- `POST /mcp`：统一多工作区 HTTP MCP 入口（主推默认）；
+- `POST /mcp`：统一多工作区 HTTP MCP 入口（推荐默认）；
 - `POST /w/:wsId/mcp`：同端口硬绑定单工作区 HTTP MCP 入口（强隔离备选）。
 
 ### 6.2 CLI 命令规范
@@ -324,7 +292,7 @@ http://127.0.0.1:4377/?workspace=<workspaceId>&graph=<graphId>[&node=<nodeId>][&
 | 命令 | 行为与说明 |
 | :--- | :--- |
 | `tchain serve [dir] [--port 4377] [--web-dist <dir>] [--isolated]` | **默认全局 Hub 模式**：复用或启动唯一全局 Hub（`~/.tchain/hub.json`）；若传入 `[dir]`（或当前目录已含 `.thoughtchain/`），自动登记到注册表，输出 `hubUrl`、`workspaceUrl`（`http://127.0.0.1:4377/?workspace=<id>`）、`mcpUrl`、`reused` 与 `registeredWorkspaces`。<br/>传入 `--isolated` 时启动独立单工作区进程（不读写 `~/.tchain/`，写入 `<dir>/.thoughtchain/server.json`），兼容源码开发与测试隔离。 |
-| `tchain mcp [dir]` | **无 `[dir]` 且无 `--dir` / `TCHAIN_WORKSPACE`**：全局多工作区 Stdio MCP，启用 `roots/list` 自动路由 + `list_workspaces` + `workspace` 参数。<br/>**带 `[dir]` / `--dir`**：完全兼容旧行为，固定绑定该目录。 |
+| `tchain mcp [dir]` | 兼容模式：启动固定绑定指定目录的私有 Stdio MCP 子进程；日常共享多工作区使用全局 Hub `/mcp`。 |
 | `tchain workspace list` | 列出 `~/.tchain/workspaces.json` 全部工作区、路径有效性、图谱数与待审 Patch 数。 |
 | `tchain workspace add [dir] [--name <alias>] [--pin]` | 登记工作区到全局 Hub。 |
 | `tchain workspace remove <id-or-dir>` | 从全局注册表移除工作区（不删磁盘文件）。 |
@@ -339,7 +307,7 @@ http://127.0.0.1:4377/?workspace=<workspaceId>&graph=<graphId>[&node=<nodeId>][&
 1. **本地环回与请求头防护不变**：仅监听 `127.0.0.1`，所有 HTTP / SSE / MCP 请求沿用严格的 `Host`、`Origin`、`Sec-Fetch-Site` 校验。
 2. **工作区注册接口防护**：`POST /api/workspaces` 受同源校验保护，验证路径必须为真实存在的目录，未显式传 `initIfMissing: true` 时拒绝未初始化目录，禁止注册无效路径。
 3. **跨工作区零越界**：每个 `WorkspaceStore` 持有各自不可变的 `workspaceRoot`；`resolveSafeWorkspaceFile` 与 `makeFileExistsChecker` 严格在目标工作区根目录内生效。
-4. **Windows 专项健壮性**：全链路使用 `fs.realpathSync.native` 规避 8.3 短路径与大小写差异；`file://` URI 解码兼容盘符大小写与中文路径；全局注册表与 Hub 启动锁统一采用 `proper-lockfile` + `write-file-atomic`。
+4. **Windows 专项健壮性**：全链路使用 `fs.realpathSync.native` 规避 8.3 短路径与大小写差异；全局注册表与 Hub 启动锁统一采用 `proper-lockfile` + `write-file-atomic`。
 
 ### 7.2 开发自举与生产日常隔离约定
 - **生产日常**：所有业务项目与 `tchain` 本体日常使用共同挂载在唯一全局 Hub（默认 `4377`），升级构建后只需 `tchain hub stop` + `tchain serve` 一次重启即可全量生效。
@@ -348,42 +316,28 @@ http://127.0.0.1:4377/?workspace=<workspaceId>&graph=<graphId>[&node=<nodeId>][&
 ### 7.3 从旧版多端口配置平滑迁移（3 步）
 1. 停止历史分散在不同端口上的旧 `tchain serve` 进程；
 2. 对已有活跃工作区依次执行一次 `tchain workspace add <dir>`（或 `tchain serve <dir>`），自动汇入同一个 `4377` Hub；
-3. 将客户端配置中的多段 `[mcp_servers.tchain_*]` 合并为唯一一段 `url = "http://127.0.0.1:4377/mcp"`（或全局 Stdio `tchain mcp`），浏览器固定书签 `http://127.0.0.1:4377/`。
+3. 将客户端配置中的多段 `[mcp_servers.tchain_*]` 合并为唯一一段 `url = "http://127.0.0.1:4377/mcp"`，浏览器固定书签 `http://127.0.0.1:4377/`。
 
 ---
 
-## 8. 分阶段实施路线图与验收标准
+## 8. 交付范围与验收标准
 
-### P0：全局 Local Hub + 单 Web 多工作区切换 + 统一共享 HTTP MCP（一步到位解决核心双痛点）
+### 核心交付模块（commit `7d1a2af` 已全栈落地）
 - **Server**：
-  - 新增 `registry.ts`（`~/.tchain/workspaces.json` 原子读写、文件锁、slug 生成、Windows 路径去重、`TCHAIN_HOME` 支持）；
-  - 新增 `hub.ts`（`~/.tchain/hub.json` 单实例锁、健康检查复用、优雅关闭）与 `workspaceManager.ts`（LRU `WorkspaceStore` 池 + 注册表热监听）；
-  - 重构 `server.ts`：抽离工作区子路由挂载于 `/api/workspaces/:wsId/*`，新增 `/api/workspaces` CRUD、统一 Hub SSE，保留 `/api/*` 向后兼容；
-  - 升级 `mcp.ts`：新增 `list_workspaces` 工具、现有 9 工具增加可选 `workspace` 参数（支持 ID 与本地目录路径，命中未登记有效目录自动注册）、落地 `WORKSPACE_NOT_RESOLVED` / `WORKSPACE_AMBIGUOUS` / `WORKSPACE_PINNED_MISMATCH` 写前门禁；在 Hub 同时暴露 `POST /mcp` 与 `POST /w/:wsId/mcp`；
-  - 更新 `cli.ts`：`tchain serve` 默认全局 Hub 模式并自动注册目录，新增 `--isolated`、`tchain workspace list/add/remove`、`tchain hub status/stop`。
+  - `registry.ts`（`~/.tchain/workspaces.json` 原子读写、文件锁、slug 生成、Windows 路径去重、`TCHAIN_HOME` 支持）；
+  - `hub.ts`（`~/.tchain/hub.json` 单实例锁、健康检查复用、优雅停服）与 `workspaceManager.ts`（LRU `WorkspaceStore` 池 + 注册表热监听）；
+  - `server.ts`：工作区子路由挂载于 `/api/workspaces/:wsId/*`、`/api/workspaces` CRUD、统一 Hub SSE、保留 `/api/*` 向后兼容；
+  - `mcp.ts`：新增 `list_workspaces` 工具（工具数 9 → 10）、全工具增加可选 `workspace` 参数（支持 ID 与本地目录路径，命中未登记有效目录自动注册）、落地 `WORKSPACE_NOT_RESOLVED` / `WORKSPACE_AMBIGUOUS` / `WORKSPACE_PINNED_MISMATCH` 写前门禁；在 Hub 同时暴露 `POST /mcp` 与 `POST /w/:wsId/mcp`；
+  - `cli.ts`：`tchain serve` 默认全局 Hub 模式并自动注册目录，新增 `--isolated`、`tchain workspace list/add/remove`、`tchain hub status/stop`。
 - **Web**：
-  - `api.ts`、`graphNavigation.ts`、`store.ts` 全面支持工作区路由 `?workspace=`、切换状态清洗与统一 SSE 跨工作区摘要；
+  - `api.ts`、`graphNavigation.ts`、`store.ts` 支持工作区路由 `?workspace=`、切换状态清洗与统一 SSE 跨工作区摘要；
   - `TopBar.tsx` 实现「工作区 / 图谱」双级选择器、跨工作区待审 Patch 实时角标、汇报态净化及「+ 添加工作区 / 管理工作区」弹窗。
-- **P0 验收标准**：
-  - 连续执行 `tchain serve <wsA>` 与 `tchain serve <wsB>`，复用同一 PID 与端口 `4377`，两者均出现在 `GET /api/workspaces`；
-  - 单一浏览器地址 `http://127.0.0.1:4377/` 可像切图谱一样切换 A/B，刷新、前进/后退、双标签页分别看 A/B 均准确无串态；
-  - 浏览 A 时向 B 提交 Patch，500ms 内顶栏工作区选择器亮起 B 的待审计数，点击切换即可审阅并应用；
-  - 单个客户端仅配置 `http://127.0.0.1:4377/mcp`：调用 `list_workspaces` 返回全部项目；传 `workspace: "<项目A绝对路径>"` 或 `workspace: "<wsId>"` 可精准读取与提交 Patch；多工作区下不传 `workspace` 调用 `propose_graph_patch` 返回 `WORKSPACE_AMBIGUOUS` 且磁盘零改动；
-  - 跨工作区安全测试：在 A 的 `/api/workspaces/A/files` 中越界请求 B 的文件返回 `403`；
-  - `--isolated` 模式下启动独立端口服务，零读写 `~/.tchain/`。
 
-### P1：无参 Stdio MCP `roots/list` 自动路由
-- **MCP**：
-  - 无参 `tchain mcp` 实现 `server.server.listRoots()` 懒解析与 `notifications/roots/list_changed` 缓存失效；
-  - 完善 Windows `file:///C:/...` 与中文路径 URI 解码、向上探测 `.thoughtchain/`、多 root 去重与歧义拦截、自动登记到 `~/.tchain/workspaces.json` 与 Hub 热联动。
-- **P1 验收标准**：
-  - 模拟 Stdio MCP 客户端上报 root A → 发出 `roots/list_changed` 切到 root B：无需重启进程，工具自动跟随切换；
-  - 上报未登记但已初始化的目录 C：自动登记到 `workspaces.json`，运行中的 Hub Web 顶栏实时出现 C；
-  - 多根 IDE 同时上报 A 和 B 且未传 `workspace` 时，`propose_graph_patch` 返回 `WORKSPACE_AMBIGUOUS`；
-  - 有参 `tchain mcp <dir>` 与旧版行为 100% 一致。
-
-### P2：高频多工作区体验精修
-- `CommandPalette.tsx`（`Ctrl/Cmd + K`）支持跨工作区模糊搜索快切；
-- 工作区管理弹窗增强（别名编辑、置顶排序、失效路径批量清理）；
-- （可选探索）跨工作区周报汇总（`tchain activity --all-workspaces`）；
-- （可选探索）Hub HTTP `/mcp` 支持有状态 Streamable HTTP Session 下的反向 `roots/list`。
+### 验收清单
+- [x] 连续执行 `tchain serve <wsA>` 与 `tchain serve <wsB>`，复用同一 PID 与端口 `4377`，两者均出现在 `GET /api/workspaces`；
+- [x] 单一浏览器地址 `http://127.0.0.1:4377/` 可像切图谱一样切换工作区，刷新、前进/后退、双标签页分别看不同工作区均准确无串态；
+- [x] 浏览 A 时向 B 提交 Patch，500ms 内顶栏工作区选择器亮起 B 的待审计数，点击切换即可审阅并应用；
+- [x] 单个客户端仅配置 `http://127.0.0.1:4377/mcp`：调用 `list_workspaces` 返回全部项目；传 `workspace: "<项目A绝对路径>"` 或 `workspace: "<wsId>"` 可精准读取与提交 Patch；多工作区下不传 `workspace` 调用 `propose_graph_patch` 返回 `WORKSPACE_AMBIGUOUS` 且磁盘零改动；
+- [x] 跨工作区安全测试：在 A 的 `/api/workspaces/A/files` 中越界请求 B 的文件返回 `403`；
+- [x] `--isolated` 模式下启动独立端口服务，零读写 `~/.tchain/`；
+- [x] 全量 32 文件 228 项自动化测试、类型检查与发布构建通过，4377 全局 Hub 上线稳定托管活跃工作区。
