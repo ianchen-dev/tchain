@@ -32,8 +32,18 @@ import { useWorkbenchStore } from "../store.js";
 import { copyTextToClipboard } from "../utils/clipboard.js";
 import { formatFullLocalTime, formatRelativeTime } from "../utils/time.js";
 import { MarkdownPreview } from "./MarkdownPreview.js";
+import { MetricsEditor, type MetricFocusRequest } from "./MetricsEditor.js";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
 import { LinkedGraphInspector } from "./LinkedGraphInspector.js";
+import {
+  buildMetricsPatch,
+  createEmptyMetricDraft,
+  hasMetricsChanged,
+  metricsToDrafts,
+  moveMetricDraft,
+  type MetricDraft,
+  type MetricRowError
+} from "../utils/metrics.js";
 
 const STATUS_ORDER: Array<{ id: Status; key: string }> = [
   { id: "todo", key: "1" },
@@ -88,10 +98,25 @@ export function InspectorDrawer() {
   const [draftStatusNote, setDraftStatusNote] = useState("");
   const [draftDescription, setDraftDescription] = useState("");
   const [draftConclusion, setDraftConclusion] = useState("");
+  const [draftMetrics, setDraftMetrics] = useState<MetricDraft[]>([]);
+  const [metricErrors, setMetricErrors] = useState<Record<string, MetricRowError>>({});
+  const [metricFocusRequest, setMetricFocusRequest] = useState<MetricFocusRequest | null>(null);
   const [copiedContext, setCopiedContext] = useState(false);
   const [revealingPath, setRevealingPath] = useState<string | null>(null);
 
   const statusNoteRef = useRef<HTMLTextAreaElement | null>(null);
+  const metricKeySeqRef = useRef(0);
+  const metricFocusNonceRef = useRef(0);
+
+  const nextMetricKey = () => {
+    metricKeySeqRef.current += 1;
+    return `metric-${metricKeySeqRef.current}`;
+  };
+
+  const requestMetricFocus = (key: string, field: "label" | "value") => {
+    metricFocusNonceRef.current += 1;
+    setMetricFocusRequest({ nonce: metricFocusNonceRef.current, key, field });
+  };
 
   useEffect(() => {
     if (!node) return;
@@ -100,6 +125,9 @@ export function InspectorDrawer() {
     setDraftStatusNote(node.statusNote ?? "");
     setDraftDescription(node.description ?? "");
     setDraftConclusion(node.conclusion ?? "");
+    setDraftMetrics(metricsToDrafts(node.metrics, nextMetricKey));
+    setMetricErrors({});
+    setMetricFocusRequest(null);
     setCopiedContext(false);
   }, [node?.id, graphHash]);
 
@@ -161,6 +189,8 @@ export function InspectorDrawer() {
   const statusMeta = STATUS_META[effStatus];
   const typeMeta = node ? NODE_TYPE_META[node.type] : null;
 
+  const metricsChanged = node ? hasMetricsChanged(draftMetrics, node.metrics) : false;
+
   const isDirty =
     node !== null &&
     node !== undefined &&
@@ -168,7 +198,48 @@ export function InspectorDrawer() {
       draftType !== node.type ||
       draftStatusNote !== (node.statusNote ?? "") ||
       draftDescription !== (node.description ?? "") ||
-      draftConclusion !== (node.conclusion ?? ""));
+      draftConclusion !== (node.conclusion ?? "") ||
+      metricsChanged);
+
+  const handleAddMetric = () => {
+    const draft = createEmptyMetricDraft(nextMetricKey);
+    setDraftMetrics((prev) => [...prev, draft]);
+    requestMetricFocus(draft.key, "label");
+  };
+
+  const handleChangeMetric = (
+    key: string,
+    patch: Partial<Pick<MetricDraft, "label" | "value" | "tone">>
+  ) => {
+    setDraftMetrics((prev) =>
+      prev.map((item) => (item.key === key ? { ...item, ...patch } : item))
+    );
+    setMetricErrors((prev) => {
+      const existing = prev[key];
+      if (!existing) return prev;
+      const nextRow: MetricRowError = { ...existing };
+      if (patch.label !== undefined && patch.label.trim().length > 0) delete nextRow.label;
+      if (patch.value !== undefined && patch.value.trim().length > 0) delete nextRow.value;
+      const next = { ...prev };
+      if (!nextRow.label && !nextRow.value) delete next[key];
+      else next[key] = nextRow;
+      return next;
+    });
+  };
+
+  const handleMoveMetric = (index: number, delta: -1 | 1) => {
+    setDraftMetrics((prev) => moveMetricDraft(prev, index, delta));
+  };
+
+  const handleRemoveMetric = (key: string) => {
+    setDraftMetrics((prev) => prev.filter((item) => item.key !== key));
+    setMetricErrors((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
 
   const handleSaveFields = async () => {
     if (!node || !canEdit || !isDirty) return;
@@ -177,6 +248,20 @@ export function InspectorDrawer() {
       showToast("error", "节点标题不能为空");
       return;
     }
+
+    const metricsPatch = buildMetricsPatch(draftMetrics, node.metrics);
+    if (!metricsPatch.valid) {
+      setMetricErrors(metricsPatch.validation.errors);
+      showToast("error", metricsPatch.validation.firstErrorMessage ?? "量化指标填写不完整");
+      if (metricsPatch.validation.firstErrorKey && metricsPatch.validation.firstErrorField) {
+        requestMetricFocus(
+          metricsPatch.validation.firstErrorKey,
+          metricsPatch.validation.firstErrorField
+        );
+      }
+      return;
+    }
+    setMetricErrors({});
 
     const setObj: NodePatchSet = {};
     const unset: MutableNodeField[] = [];
@@ -199,6 +284,11 @@ export function InspectorDrawer() {
     applyOptionalStr("statusNote", draftStatusNote, node.statusNote);
     applyOptionalStr("description", draftDescription, node.description);
     applyOptionalStr("conclusion", draftConclusion, node.conclusion);
+
+    if (metricsPatch.changed) {
+      if (metricsPatch.unset) unset.push("metrics");
+      else if (metricsPatch.set) setObj.metrics = metricsPatch.set;
+    }
 
     if (Object.keys(setObj).length === 0 && unset.length === 0) return;
 
@@ -560,6 +650,18 @@ export function InspectorDrawer() {
                   />
                 </div>
 
+                <MetricsEditor
+                  drafts={draftMetrics}
+                  errors={metricErrors}
+                  disabled={mutating}
+                  focusRequest={metricFocusRequest}
+                  onAdd={handleAddMetric}
+                  onChange={handleChangeMetric}
+                  onMove={handleMoveMetric}
+                  onRemove={handleRemoveMetric}
+                  onSaveShortcut={() => void handleSaveFields()}
+                />
+
                 {isDirty && (
                   <div className="tc-edit-save-bar">
                     <button
@@ -580,6 +682,9 @@ export function InspectorDrawer() {
                         setDraftStatusNote(node.statusNote ?? "");
                         setDraftDescription(node.description ?? "");
                         setDraftConclusion(node.conclusion ?? "");
+                        setDraftMetrics(metricsToDrafts(node.metrics, nextMetricKey));
+                        setMetricErrors({});
+                        setMetricFocusRequest(null);
                       }}
                     >
                       重置
@@ -619,24 +724,24 @@ export function InspectorDrawer() {
                     <p className="tc-insp-text">{normalizeMultilineText(node.description)}</p>
                   </div>
                 )}
-              </>
-            )}
 
-            {node.metrics && node.metrics.length > 0 && (
-              <div className="tc-insp-section">
-                <div className="tc-insp-section-label">量化指标</div>
-                <div className="tc-insp-metrics-grid">
-                  {node.metrics.map((m, idx) => (
-                    <div
-                      key={idx}
-                      className={`tc-insp-metric-card tc-metric-${m.tone ?? "neutral"}`}
-                    >
-                      <div className="tc-insp-metric-label">{m.label}</div>
-                      <div className="tc-insp-metric-val">{m.value}</div>
+                {node.metrics && node.metrics.length > 0 && (
+                  <div className="tc-insp-section">
+                    <div className="tc-insp-section-label">量化指标</div>
+                    <div className="tc-insp-metrics-grid">
+                      {node.metrics.map((m, idx) => (
+                        <div
+                          key={idx}
+                          className={`tc-insp-metric-card tc-metric-${m.tone ?? "neutral"}`}
+                        >
+                          <div className="tc-insp-metric-label">{m.label}</div>
+                          <div className="tc-insp-metric-val">{m.value}</div>
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </div>
+                  </div>
+                )}
+              </>
             )}
 
             {node.attachments && node.attachments.length > 0 && (
