@@ -17,6 +17,7 @@ import {
   applySelectedPatchOps,
   computePatchPreviewHighlights,
   computeTaskLanes,
+  deriveGraph,
   edgeKey,
   projectGraph,
   type EdgeKind,
@@ -28,13 +29,14 @@ import {
   type TaskLanesResult
 } from "@tchain/core";
 import { GitPullRequest, Info, Trash2, X } from "lucide-react";
+import { reviewNodeIds } from "../reviewNavigation.js";
 import { runElkLayout, type LayoutResult } from "../layout/layoutClient.js";
 import {
   computeSwimlaneLayout,
   getSwimlaneCollapsedKey,
   type SwimlaneLayoutResult
 } from "../layout/swimlaneLayout.js";
-import { useWorkbenchStore } from "../store.js";
+import { useWorkbenchStore, type ReviewFocusMode } from "../store.js";
 import { CapsuleNode } from "./CapsuleNode.js";
 import { ContainerNode } from "./ContainerNode.js";
 import { ElkEdge } from "./ElkEdge.js";
@@ -61,6 +63,12 @@ const edgeTypes = {
   elk: ElkEdge
 };
 
+const REVIEW_FOCUS_OPTIONS: Array<{ id: ReviewFocusMode; label: string; title: string }> = [
+  { id: "hide", label: "仅变更", title: "只保留本次提案涉及的节点与连线，隐匿其余内容" },
+  { id: "dim", label: "降噪", title: "保留全图，仅淡化与提案无关的节点与连线" },
+  { id: "off", label: "全图", title: "显示完整图谱，不做焦点处理" }
+];
+
 const EDGE_KIND_OPTIONS: Array<{ id: EdgeKind; label: string }> = [
   { id: "flow", label: "主推进 (flow)" },
   { id: "depends_on", label: "前置依赖 (depends_on)" },
@@ -83,6 +91,8 @@ export function WorkbenchCanvas() {
   const taskLaneLegendCollapsed = useWorkbenchStore((s) => s.taskLaneLegendCollapsed);
 
   const reviewTarget = useWorkbenchStore((s) => s.reviewTarget);
+  const reviewFocusMode = useWorkbenchStore((s) => s.reviewFocusMode);
+  const setReviewFocusMode = useWorkbenchStore((s) => s.setReviewFocusMode);
   const pendingPatches = useWorkbenchStore((s) => s.pendingPatches);
   const pendingExternalChange = useWorkbenchStore((s) => s.pendingExternalChange);
   const reviewSelectedIndices = useWorkbenchStore((s) => s.reviewSelectedIndices);
@@ -125,16 +135,17 @@ export function WorkbenchCanvas() {
   const canEdit = view !== "report" && reviewTarget === null;
 
   // Compute effective preview graph & diff highlights when in Review Mode (PRD §7.6)
-  const { displayGraph, previewHighlights, reviewLabel } = useMemo<{
+  const { displayGraph, previewHighlights, reviewLabel, reviewChangedIds } = useMemo<{
     displayGraph: Graph | null;
     previewHighlights: PatchPreviewHighlights | null;
     reviewLabel: string | null;
+    reviewChangedIds: string[];
   }>(() => {
     if (!graph) {
-      return { displayGraph: null, previewHighlights: null, reviewLabel: null };
+      return { displayGraph: null, previewHighlights: null, reviewLabel: null, reviewChangedIds: [] };
     }
     if (!reviewTarget) {
-      return { displayGraph: graph, previewHighlights: null, reviewLabel: null };
+      return { displayGraph: graph, previewHighlights: null, reviewLabel: null, reviewChangedIds: [] };
     }
 
     if (reviewTarget.kind === "external" && pendingExternalChange) {
@@ -146,7 +157,8 @@ export function WorkbenchCanvas() {
       return {
         displayGraph: pendingExternalChange.nextGraph,
         previewHighlights: highlights,
-        reviewLabel: `正在预览外部修改（${pendingExternalChange.file}）`
+        reviewLabel: `正在预览外部修改（${pendingExternalChange.file}）`,
+        reviewChangedIds: reviewNodeIds(graph, pendingExternalChange.nextGraph, pendingExternalChange.ops)
       };
     }
 
@@ -157,7 +169,8 @@ export function WorkbenchCanvas() {
           return {
             displayGraph: graph,
             previewHighlights: null,
-            reviewLabel: `正在审查 AI 提案「${item.patch.title}」（未勾选任何变更）`
+            reviewLabel: `正在审查 AI 提案「${item.patch.title}」（未勾选任何变更）`,
+            reviewChangedIds: []
           };
         }
         try {
@@ -167,20 +180,42 @@ export function WorkbenchCanvas() {
           return {
             displayGraph: applied.graph,
             previewHighlights: highlights,
-            reviewLabel: `正在预览 AI 提案「${item.patch.title}」（绿色虚线 = 新增，琥珀光晕 = 修改）`
+            reviewLabel: `正在预览 AI 提案「${item.patch.title}」（绿色虚线 = 新增，琥珀光晕 = 修改）`,
+            reviewChangedIds: reviewNodeIds(graph, applied.graph, selectedOps)
           };
         } catch {
           return {
             displayGraph: graph,
             previewHighlights: null,
-            reviewLabel: `正在审查 AI 提案「${item.patch.title}」（当前勾选存在校验错误）`
+            reviewLabel: `正在审查 AI 提案「${item.patch.title}」（当前勾选存在校验错误）`,
+            reviewChangedIds: []
           };
         }
       }
     }
 
-    return { displayGraph: graph, previewHighlights: null, reviewLabel: null };
+    return { displayGraph: graph, previewHighlights: null, reviewLabel: null, reviewChangedIds: [] };
   }, [graph, reviewTarget, pendingPatches, pendingExternalChange, reviewSelectedIndices]);
+
+  // Review focus: reuse the focus-view treatment so only the proposal's changes stand out.
+  const reviewFocusActive = reviewFocusMode !== "off" && reviewChangedIds.length > 0;
+  const previewFocus = useMemo(
+    () =>
+      reviewFocusActive
+        ? { nodeIds: reviewChangedIds, hideOthers: reviewFocusMode === "hide" && !swimlaneMode }
+        : undefined,
+    [reviewFocusActive, reviewChangedIds, reviewFocusMode, swimlaneMode]
+  );
+  // Swimlane layout ignores projection visibility, so it can only dim (never hide) unrelated cards.
+  const swimlaneReviewBright = useMemo(() => {
+    if (!swimlaneMode || !reviewFocusActive || !displayGraph) return null;
+    const derived = deriveGraph(displayGraph);
+    const bright = new Set<string>(reviewChangedIds);
+    for (const id of reviewChangedIds) {
+      for (const anc of derived.ancestorsMap.get(id) ?? []) bright.add(anc);
+    }
+    return bright;
+  }, [swimlaneMode, reviewFocusActive, displayGraph, reviewChangedIds]);
 
   const renderGraph: RenderGraph | null = useMemo(() => {
     if (!displayGraph) return null;
@@ -191,9 +226,10 @@ export function WorkbenchCanvas() {
       showDiscarded,
       showParked,
       focusHideDimmed,
+      ...(previewFocus ? { previewFocus } : {}),
       revealNodeIds: fitViewTarget?.nonce === fitViewNonce ? fitViewTarget.nodeIds : []
     });
-  }, [displayGraph, view, drillRoot, collapsed, showDiscarded, showParked, focusHideDimmed, fitViewTarget, fitViewNonce]);
+  }, [displayGraph, view, drillRoot, collapsed, showDiscarded, showParked, focusHideDimmed, previewFocus, fitViewTarget, fitViewNonce]);
 
   const taskLanesResult: TaskLanesResult | null = useMemo(() => {
     if (!displayGraph) return null;
@@ -426,6 +462,14 @@ export function WorkbenchCanvas() {
     [swimlaneMode, taskLanesResult, laneByIndex, focusedLaneIndex]
   );
 
+  const withSwimlaneReviewDim = useCallback(
+    <T extends { dimmed: boolean }>(id: string, renderNode: T): T =>
+      swimlaneReviewBright && !swimlaneReviewBright.has(id)
+        ? { ...renderNode, dimmed: true }
+        : renderNode,
+    [swimlaneReviewBright]
+  );
+
   const rfNodes: RfNode[] = useMemo(() => {
     if (!activeLayout) return [];
     const out: RfNode[] = [];
@@ -504,7 +548,7 @@ export function WorkbenchCanvas() {
           draggable: false,
           selectable: true,
           data: {
-            renderNode: pn.renderNode,
+            renderNode: withSwimlaneReviewDim(pn.id, pn.renderNode),
             view,
             connectable: canEdit,
             layoutHash: activeLayout.renderHash,
@@ -556,6 +600,7 @@ export function WorkbenchCanvas() {
         continue;
       }
       const laneProps = resolveLaneHighlight(pn.id);
+      const thoughtRenderNode = withSwimlaneReviewDim(pn.id, pn.renderNode!);
       out.push({
         id: pn.id,
         type: "thought",
@@ -568,7 +613,7 @@ export function WorkbenchCanvas() {
         draggable: false,
         selectable: true,
         data: {
-          renderNode: pn.renderNode!,
+          renderNode: thoughtRenderNode,
           view,
           selected: selectedNodeId === pn.id,
           connectable: canEdit && !swimlaneMode,
@@ -600,6 +645,7 @@ export function WorkbenchCanvas() {
     handleMeasureHeight,
     previewHighlights,
     resolveLaneHighlight,
+    withSwimlaneReviewDim,
     toggleCollapse,
     drillInto,
     handleOpenFirstAttachment,
@@ -612,7 +658,7 @@ export function WorkbenchCanvas() {
     const nodeDimMap = new Map<string, boolean>(
       activeLayout.nodes
         .filter((n) => n.renderNode)
-        .map((n) => [n.id, Boolean(n.renderNode?.dimmed)])
+        .map((n) => [n.id, withSwimlaneReviewDim(n.id, n.renderNode!).dimmed])
     );
 
     return activeLayout.edges.map((pe) => {
@@ -634,7 +680,7 @@ export function WorkbenchCanvas() {
         );
 
       const endpointDimmed =
-        view === "focus" &&
+        (view === "focus" || reviewFocusActive) &&
         (nodeDimMap.get(re.source) === true || nodeDimMap.get(re.target) === true);
 
       const crossLayerDimmed =
@@ -698,7 +744,9 @@ export function WorkbenchCanvas() {
     dimCrossHierarchyEdges,
     swimlaneMode,
     taskLanesResult,
-    focusedLaneIndex
+    focusedLaneIndex,
+    reviewFocusActive,
+    withSwimlaneReviewDim
   ]);
 
   return (
@@ -795,7 +843,22 @@ export function WorkbenchCanvas() {
       {reviewLabel && (
         <div className="tc-canvas-notice tc-canvas-notice-review">
           <GitPullRequest size={14} />
-          <span>{reviewLabel}</span>
+          <span className="tc-canvas-notice-text">{reviewLabel}</span>
+          {reviewChangedIds.length > 0 && (
+            <div className="tc-review-focus-group" role="group" aria-label="审阅焦点模式">
+              {REVIEW_FOCUS_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`tc-review-focus-btn ${reviewFocusMode === opt.id ? "tc-review-focus-active" : ""}`}
+                  title={opt.title}
+                  onClick={() => setReviewFocusMode(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

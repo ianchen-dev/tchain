@@ -77,6 +77,9 @@ export type ReviewTarget =
   | { kind: "external" }
   | null;
 
+/** 审阅预览的焦点模式：仅显示变更（隐匿无关）/ 降噪（无关节点淡化）/ 关闭（全图）。 */
+export type ReviewFocusMode = "hide" | "dim" | "off";
+
 export interface ToastNotice {
   id: number;
   kind: "info" | "success" | "error";
@@ -150,6 +153,7 @@ interface WorkbenchState {
   pendingPatches: PendingPatchItem[];
   pendingExternalChange: PendingExternalChange | null;
   reviewTarget: ReviewTarget;
+  reviewFocusMode: ReviewFocusMode;
   reviewSelectedIndices: number[];
   historyOpen: boolean;
   historyEntries: HistoryEntry[];
@@ -271,6 +275,7 @@ interface WorkbenchState {
   setShowDiscarded: (show: boolean) => void;
   setShowParked: (show: boolean) => void;
   setFocusHideDimmed: (hide: boolean) => void;
+  setReviewFocusMode: (mode: ReviewFocusMode) => void;
   setDimCrossHierarchyEdges: (dim: boolean) => void;
   setSwimlaneMode: (enabled: boolean) => void;
   toggleTaskLaneFilter: (laneIndex: number) => void;
@@ -400,6 +405,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   pendingPatches: [],
   pendingExternalChange: null,
   reviewTarget: null,
+  reviewFocusMode: "hide",
   reviewSelectedIndices: [],
   historyOpen: false,
   historyEntries: [],
@@ -1801,6 +1807,33 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   setShowDiscarded: (show) => set({ showDiscarded: show }),
   setShowParked: (show) => set({ showParked: show }),
   setFocusHideDimmed: (hide) => set({ focusHideDimmed: hide }),
+  setReviewFocusMode: (mode) =>
+    set((state) => {
+      if (state.reviewFocusMode === mode) return {};
+      // Layout changes with the visible set, so re-fit to the changed nodes of the current review.
+      let ids: string[] = [];
+      if (state.graph && state.reviewTarget) {
+        let preview = state.graph;
+        let ops: Op[] = [];
+        if (state.reviewTarget.kind === "external" && state.pendingExternalChange) {
+          preview = state.pendingExternalChange.nextGraph;
+          ops = state.pendingExternalChange.ops;
+        } else if (state.reviewTarget.kind === "patch") {
+          const patchId = state.reviewTarget.patchId;
+          const item = state.pendingPatches.find((p) => p.patch.id === patchId);
+          if (item) {
+            preview = patchPreviewGraph(state.graph, item.patch, state.reviewSelectedIndices);
+            ops = state.reviewSelectedIndices.map((i) => item.patch.ops[i]!);
+          }
+        }
+        ids = reviewNodeIds(state.graph, preview, ops);
+      }
+      return {
+        reviewFocusMode: mode,
+        fitViewTarget: ids.length > 0 ? { nonce: state.fitViewNonce + 1, nodeIds: ids } : null,
+        fitViewNonce: state.fitViewNonce + 1
+      };
+    }),
   setDimCrossHierarchyEdges: (dim) => set({ dimCrossHierarchyEdges: dim }),
   setSwimlaneMode: (enabled) =>
     set((state) => ({

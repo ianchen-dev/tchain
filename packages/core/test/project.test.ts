@@ -240,6 +240,55 @@ describe("projectGraph() — 0 号样板 & 投影流水线", () => {
     expect(hiddenIds.has("K6")).toBe(false);
   });
 
+  it("review previewFocus keeps only changed nodes bright and optionally hides everything else", () => {
+    // H7 -> K1 is a real flow edge; H9 -> K5 is unrelated to the changed set.
+    const dim = projectGraph(sample, {
+      view: "workspace",
+      showDiscarded: true,
+      showParked: true,
+      previewFocus: { nodeIds: ["H7", "K1"], hideOthers: false }
+    });
+    const dimById = new Map(dim.nodes.map((n) => [n.id, n]));
+    expect(dim.nodes.length).toBe(sample.nodes.length);
+    expect(dimById.get("H7")?.dimmed).toBe(false);
+    expect(dimById.get("K1")?.dimmed).toBe(false);
+    expect(dimById.get("H4")?.dimmed).toBe(false); // ancestor of H7
+    expect(dimById.get("H9")?.dimmed).toBe(true);
+    expect(dimById.get("K2")?.dimmed).toBe(true);
+
+    const hide = projectGraph(sample, {
+      view: "workspace",
+      showDiscarded: false,
+      showParked: false,
+      previewFocus: { nodeIds: ["H7", "K1"], hideOthers: true }
+    });
+    const hideIds = new Set(hide.nodes.map((n) => n.id));
+    expect(hideIds.has("H7")).toBe(true);
+    expect(hideIds.has("K1")).toBe(true);
+    expect(hideIds.has("H4")).toBe(true);
+    expect(hideIds.has("H2")).toBe(true);
+    expect(hideIds.has("H9")).toBe(false);
+    expect(hideIds.has("K2")).toBe(false);
+    expect(hide.nodes.every((n) => !n.dimmed)).toBe(true);
+    expect(hide.capsules).toEqual([]);
+    // Only edges touching a changed node survive; no bypass edges bridging hidden nodes.
+    expect(hide.edges.length).toBeGreaterThan(0);
+    for (const e of hide.edges) {
+      expect(e.bypassedCount).toBe(0);
+      expect(
+        e.originalEdges.some((o) => ["H7", "K1"].includes(o.source) || ["H7", "K1"].includes(o.target))
+      ).toBe(true);
+    }
+    expect(hide.edges.some((e) => e.source === "H7" && e.target === "K1")).toBe(true);
+
+    // Unknown ids are ignored, falling back to the regular projection.
+    const ignored = projectGraph(sample, {
+      view: "workspace",
+      previewFocus: { nodeIds: ["__missing__"], hideOthers: true }
+    });
+    expect(ignored.nodes.length).toBe(sample.nodes.length);
+  });
+
   it("projects Executive Report View cleanly with edgeBypass and full drill-down", () => {
     const defaultCollapsed = getDefaultCollapsed(sample, "report");
     expect(defaultCollapsed).toEqual(expect.arrayContaining(["H2", "K"]));

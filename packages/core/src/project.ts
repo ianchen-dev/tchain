@@ -7,6 +7,17 @@ export type ViewMode = "workspace" | "focus" | "report";
 
 export type FocusRole = "active" | "path" | "next" | "none";
 
+/**
+ * Review-time focus (patch / external-change preview). Reuses the focus-view treatment:
+ * `nodeIds` stay bright (with their ancestor containers), everything else is either dimmed
+ * (`hideOthers: false`) or removed together with unrelated edges / capsules (`hideOthers: true`).
+ * Works in any view mode and takes precedence over the regular focus-view dimming.
+ */
+export interface PreviewFocus {
+  nodeIds: readonly string[];
+  hideOthers: boolean;
+}
+
 export interface ViewState {
   view: ViewMode;
   drillRoot?: string | null;
@@ -15,6 +26,7 @@ export interface ViewState {
   showParked?: boolean;
   focusHideDimmed?: boolean;
   focusOverride?: readonly string[];
+  previewFocus?: PreviewFocus;
   /** Transient navigation anchors that must remain visible in the current view. */
   revealNodeIds?: readonly string[];
 }
@@ -285,6 +297,19 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
     }
   }
 
+  // Review-time focus: changed nodes (+ ancestors) are the only bright nodes.
+  const previewFocusIds = new Set<string>(
+    (viewState.previewFocus?.nodeIds ?? []).filter((id) => derived.nodeMap.has(id))
+  );
+  const previewActive = previewFocusIds.size > 0;
+  const previewHide = previewActive && Boolean(viewState.previewFocus?.hideOthers);
+  const previewNonDimmedSet = new Set<string>(previewFocusIds);
+  for (const pid of previewFocusIds) {
+    for (const anc of derived.ancestorsMap.get(pid) ?? []) {
+      previewNonDimmedSet.add(anc);
+    }
+  }
+
   // Step 1: Identify nodes excluded by discarded / parked subtree filters.
   // A container explicitly or effectively marked discarded/parked hides its whole subtree
   // (unless we have explicitly drilled into that container or one of its descendants).
@@ -329,7 +354,9 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
       continue;
     }
 
-    if (view === "workspace") {
+    if (previewHide) {
+      if (previewNonDimmedSet.has(node.id)) visibleBeforeClose.add(node.id);
+    } else if (view === "workspace") {
       visibleBeforeClose.add(node.id);
     } else if (view === "focus") {
       if (!focusHideDimmed || focusNonDimmedSet.has(node.id)) {
@@ -361,8 +388,10 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
 
   // Nodes hidden strictly by view predicate (e.g., task in report mode, dimmed in focus-hide)
   // are eligible for edgeBypass. Parked/discarded hidden nodes are NOT bypassed through.
+  // Review focus hides unrelated nodes outright, so no bridging edges are synthesised across them.
   const bypassableHidden = new Set<string>();
   for (const node of graph.nodes) {
+    if (previewHide) break;
     if (!visibleBeforeCollapse.has(node.id) && !hiddenByStatusReason.has(node.id)) {
       bypassableHidden.add(node.id);
     }
@@ -539,7 +568,9 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
     else if (nextSet.has(node.id)) focusRole = "next";
     else if (pathSet.has(node.id)) focusRole = "path";
 
-    const dimmed = view === "focus" && !focusNonDimmedSet.has(node.id);
+    const dimmed = previewActive
+      ? !previewNonDimmedSet.has(node.id)
+      : view === "focus" && !focusNonDimmedSet.has(node.id);
 
     renderedNodes.push({
       id: node.id,
@@ -671,6 +702,7 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
   const hiddenRootToCapsuleId = new Map<string, string>();
 
   for (const node of graph.nodes) {
+    if (previewHide) break;
     const bucket = topHiddenStatusRoots.get(node.id);
     if (!bucket) continue;
 
@@ -734,6 +766,7 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
 
   // Attach subtle incoming fork edges from rendered siblings to capsules (e.g., D1 -> [已排除 2 项])
   for (const edge of graph.edges) {
+    if (previewHide) break;
     if (edge.kind === "revises") continue;
     const capsuleId = hiddenRootToCapsuleId.get(edge.target);
     if (!capsuleId) continue;
@@ -813,10 +846,26 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
     }
   }
 
+  // Review focus (hide): keep only edges that touch a changed node, and drop orphaned stubs.
+  let keptEdges = Array.from(dedupeMap.values());
+  if (previewHide) {
+    keptEdges = keptEdges.filter((e) =>
+      e.originalEdges.some(
+        (o) => previewFocusIds.has(o.source) || previewFocusIds.has(o.target)
+      )
+    );
+    const usedStubIds = new Set<string>();
+    for (const e of keptEdges) {
+      usedStubIds.add(e.source);
+      usedStubIds.add(e.target);
+    }
+    for (const stubId of [...externalStubMap.keys()]) {
+      if (!usedStubIds.has(stubId)) externalStubMap.delete(stubId);
+    }
+  }
+
   // Deterministic edge ordering
-  const renderedEdges = Array.from(dedupeMap.values()).sort((a, b) =>
-    a.id.localeCompare(b.id)
-  );
+  const renderedEdges = keptEdges.sort((a, b) => a.id.localeCompare(b.id));
   const externalStubs = Array.from(externalStubMap.values()).sort((a, b) =>
     a.id.localeCompare(b.id)
   );

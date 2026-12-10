@@ -428,6 +428,14 @@ tchain rollback <graph> <rev>
   - 修改节点：琥珀色光晕，支持查看状态跃迁（`todo → done`）与字段变更对比；
   - 新增边：高亮连线；
   - 审阅期间画布自动锁定为只读（`canEdit = false`），防止预览态误编辑。
+- **审阅焦点（Review Focus，复用「焦点态」降噪效果）**：仅靠绿色 / 琥珀色标记在繁杂图谱中不够醒目，因此审阅 / 外部变更预览期间默认只突出本次变更，并可在画布顶部提示条右侧即时切换：
+  - **焦点集合**：由 `reviewNodeIds(base, preview, selectedOps)` 得出——新增 / 修改 / 删除节点（被删节点回退为最近存活祖先或邻接节点）与新增 / 删除连线的两端；其祖先容器同样保持高亮，避免变更节点被淡化的容器包裹。随勾选 / 取消勾选实时重算；
+  - **仅变更（`hide`，默认）**：除焦点集合及其祖先容器外的节点全部隐匿；仅保留至少一端属于焦点集合的连线；**不再合成跨越被隐匿节点的旁路（bypass）连线**，同时不展示搁置 / 排除胶囊；因隐匿而失去连线的外部桩节点一并清理；
+  - **降噪（`dim`）**：保留全图，无关节点与相关连线以焦点态同款 `opacity: 0.2` 淡化；
+  - **全图（`off`）**：不做焦点处理，恢复仅有绿 / 琥珀标记的旧表现；
+  - **泳道模式**：泳道布局独立于投影可见性，`hide` 退化为 `dim`（无关卡片淡化，不隐藏）；
+  - **与既有开关的关系**：审阅焦点优先于焦点态自身的降噪 / 完全隐藏开关，且适用于工作态 / 焦点态（汇报态在审阅时会自动切回工作态）；模式在会话内保持，切换时画布自动重新定位到变更区域；关闭审阅后焦点处理随之解除（审阅期间由智能揭示导致的钻入 / 折叠调整沿用 §8.3 既有规则）；
+  - **Core 支持**：`projectGraph` 的 `ViewState.previewFocus?: { nodeIds; hideOthers }`（不存在的 id 被忽略；未提供时行为与此前完全一致），`RenderNode.dimmed` 在该模式下表示「不在焦点集合（含祖先）」。
 - **智能揭示与视口定位（`revealReviewNodes` + `reviewNodeIds`）**：
   - 打开审阅、切换提案或勾选/取消某条操作时，自动计算涉及的变更节点集合：
     - 若当前处于汇报态，自动切回工作态；
@@ -462,7 +470,8 @@ tchain rollback <graph> <rev>
 | **Web** | `packages/web/src/components/PatchReviewDrawer.tsx` | AI 提案审查抽屉与外部变更审查抽屉 |
 | **Web** | `packages/web/src/components/HistoryDrawer.tsx` | 版本历史快照、对比当前与一键回退入口 |
 | **Web** | `packages/web/src/components/TopBar.tsx` | 顶栏待审徽章、提案横幅与外部变更横幅（汇报态隐藏） |
-| **Web** | `packages/web/src/components/WorkbenchCanvas.tsx` | 审阅预览图计算、Diff 高亮与视口自动居中 |
+| **Core** | `packages/core/src/project.ts` | `ViewState.previewFocus`：审阅焦点（仅变更 / 降噪）的投影实现 |
+| **Web** | `packages/web/src/components/WorkbenchCanvas.tsx` | 审阅预览图计算、Diff 高亮、审阅焦点模式切换条与视口自动居中 |
 | **Web** | `packages/web/src/reviewNavigation.ts` | `patchPreviewGraph`、`resolveReviewNodeIds`、`reviewNodeIds`、`revealReviewNodes` |
 | **Web** | `packages/web/src/store.ts` / `api.ts` | 审阅状态管理、依赖勾选、应用/驳回、回退联动刷新与 Toast 反馈 |
 
@@ -472,6 +481,7 @@ tchain rollback <graph> <rev>
 - **归档与 Windows 中文路径回归测试**（`packages/server/test/patchArchive.test.ts`）：验证中文工作区路径下应用后待审文件正确清理、无法重复应用、回退后可恢复再应用，以及模拟 `unlinkSync` `EBUSY` 失败时仍能阻止重复应用并记录 `PATCH_CLEANUP_FAILED`；
 - **版本回退与 Patch 同步专项测试**（`packages/server/test/patchRollback.test.ts`）：完整覆盖 9 组边界场景——单提案回退重审再应用、局部范围回退与无关待审/已驳回保护、跨多提案回退与多次反向回退、部分应用完整恢复与反向保持 `partially_applied`、旧版无关联元数据归档兼容、部分应用→回退→全量重应用→再回退至历史部分态、多图谱隔离、同名提案区分、无效 `rev` 失败零副作用；
 - **Phase 2 端到端集成测试**（`packages/server/test/phase2.test.ts`）：覆盖 HTTP/CLI/MCP 提案全链路、`409 STALE_BASE`、冲突轻量 rebase、外部修改接受/还原，以及通过 HTTP API 完成「提案 → 应用 → 回退返回 Patch API → 再次应用」闭环；
+- **审阅焦点投影测试**（`packages/core/test/project.test.ts`）：覆盖 `previewFocus` 降噪（变更节点与祖先不淡化、其余淡化）、隐匿（无关节点 / 胶囊消失、仅保留触及变更节点的连线、无旁路连线）与未知 id 回退；
 - **审阅画布导航测试**（`packages/web/test/reviewNavigation.test.ts`）：覆盖钻入/折叠/搁置/焦点隐藏场景下的目标自动揭示、新增预览节点定位不污染基线、边两端定位、删除节点回退定位至祖先/邻接节点、多提案切换重定位及全图 Fit 优先级；
 - **最近验收记录（2026-12-02）**：全量 **174 项自动化测试**、TypeScript 类型检查与生产构建全部通过；版本回退将已应用提案恢复至 Patch 区待审并可再次调整应用/驳回的完整流程已由用户实测通过。
 

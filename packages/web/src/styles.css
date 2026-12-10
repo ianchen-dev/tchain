@@ -1844,6 +1844,45 @@ body,
   background: #ecfdf5;
   border-color: #6ee7b7;
   color: #065f46;
+  padding-right: 6px;
+}
+
+.tc-canvas-notice-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Review focus mode switch (仅变更 / 降噪 / 全图) */
+.tc-review-focus-group {
+  flex-shrink: 0;
+  display: inline-flex;
+  margin-left: 6px;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid #a7f3d0;
+}
+
+.tc-review-focus-btn {
+  border: none;
+  background: transparent;
+  color: #047857;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.tc-review-focus-btn:hover {
+  background: #d1fae5;
+}
+
+.tc-review-focus-btn.tc-review-focus-active {
+  background: #10b981;
+  color: #ffffff;
 }
 
 .tc-edge-toolbar {
