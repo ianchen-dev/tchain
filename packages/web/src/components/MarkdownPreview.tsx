@@ -5,7 +5,9 @@ import rehypeHighlight from "rehype-highlight";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
   Code2,
+  Copy,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -18,6 +20,7 @@ import {
   revealWorkspaceFile
 } from "../api.js";
 import { useWorkbenchStore } from "../store.js";
+import { useAttachmentPathCopy } from "../utils/useAttachmentPathCopy.js";
 
 /**
  * Safely converts simple raw HTML `<table>...</table>` blocks (commonly exported from
@@ -173,6 +176,8 @@ export function MarkdownPreview() {
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [revealing, setRevealing] = useState<boolean>(false);
+  const { copiedKey: copiedDocPath, copyPath: handleCopyCurrentDocPath } =
+    useAttachmentPathCopy(showToast, `${activeWorkspaceId ?? ""}:${currentDoc?.path ?? ""}`);
   const renderedMarkdown = useMemo(() => normalizeSimpleHtmlTables(content), [content]);
 
   useEffect(() => {
@@ -210,6 +215,7 @@ export function MarkdownPreview() {
 
   const canBack = previewIndex > 0;
   const canForward = previewIndex < previewHistory.length - 1;
+  const isPathCopied = copiedDocPath === currentDoc.path;
   const vscodeUrl = workspaceRoot
     ? buildVscodeFileUrl(workspaceRoot, currentDoc.path)
     : null;
@@ -295,6 +301,16 @@ export function MarkdownPreview() {
               <span>IDE 打开</span>
             </a>
           )}
+          <button
+            type="button"
+            className={`tc-tool-btn tc-tool-sm ${isPathCopied ? "tc-tool-active" : ""}`}
+            title={`复制文件路径：${currentDoc.path}`}
+            aria-label="复制文件路径"
+            onClick={() => void handleCopyCurrentDocPath(currentDoc.path)}
+          >
+            {isPathCopied ? <Check size={13} /> : <Copy size={13} />}
+            <span>{isPathCopied ? "已复制" : "复制路径"}</span>
+          </button>
           <button
             type="button"
             className="tc-icon-btn"

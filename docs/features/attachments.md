@@ -50,6 +50,13 @@
 - 通过 `vscode://file/<absPath>` URL scheme 实现，客户端直接唤起本地已注册的 VS Code 协议处理器；
 - 入口覆盖 Inspector 附件列表项右侧操作区与 `MarkdownPreview` 顶部操作栏（「IDE 打开」）。
 
+### 3.3.1 附件卡片垂直操作栏与复制文件路径
+
+- 入口覆盖：
+  1. **右侧 Inspector 抽屉「关联证据文档」列表**：每条本地附件（`att.path`）右侧提供纵向紧凑操作列（`tc-attach-actions`），依次包含「在浏览器新标签页中打开」「在资源管理器中打开」「在 VS Code 中打开」和「复制文件路径」4 个图标按钮（外链 `att.url` 不显示）；
+  2. **证据预览面板（`MarkdownPreview`）顶部操作栏**：提供「复制路径」按钮，与「浏览器打开」「资源管理器」「IDE 打开」并列；
+- 复制内容统一为工作区相对 POSIX 路径（如 `docs/features/attachments.md`），成功时按钮短暂切换为已复制状态（2 秒）并弹出 Toast `已复制文件路径：<路径>`，剪贴板不可用时弹出权限错误提示。
+
 ### 3.4 在系统资源管理器中打开（Reveal in Explorer）
 
 #### 3.4.1 交互入口与反馈

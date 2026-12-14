@@ -735,8 +735,10 @@ body,
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 24px;
   height: 24px;
+  padding: 0;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
@@ -744,9 +746,21 @@ body,
   cursor: pointer;
 }
 
+.tc-icon-btn svg {
+  flex-shrink: 0;
+  display: block;
+}
+
 .tc-icon-btn:hover:not(:disabled) {
   background: var(--bg-subtle);
   color: var(--text-primary);
+}
+
+.tc-icon-btn.tc-icon-btn-copied,
+.tc-icon-btn.tc-icon-btn-copied:hover:not(:disabled) {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: #bfdbfe;
 }
 
 .tc-icon-btn:disabled {
@@ -1298,7 +1312,7 @@ body,
 .tc-attach-item {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   padding: 6px 8px;
@@ -1354,6 +1368,27 @@ body,
   color: var(--text-secondary);
 }
 
+.tc-attach-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-evenly;
+  align-self: stretch;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tc-attach-actions .tc-icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.tc-attach-actions .tc-icon-btn:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.12);
+  color: var(--brand);
+}
+
 .tc-rel-group {
   display: flex;
   flex-direction: column;
@@ -1406,8 +1441,8 @@ body,
 
 /* ── Markdown Evidence Reader Pane ───────────────────────────────────────── */
 .tc-md-pane {
-  width: 600px;
-  max-width: 52vw;
+  width: 660px;
+  max-width: 54vw;
   height: 100%;
   display: flex;
   flex-direction: column;

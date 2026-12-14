@@ -27,9 +27,10 @@ import {
   Trash2,
   X
 } from "lucide-react";
-import { revealWorkspaceFile } from "../api.js";
+import { buildWorkspaceFileUrl, revealWorkspaceFile } from "../api.js";
 import { useWorkbenchStore } from "../store.js";
 import { copyTextToClipboard } from "../utils/clipboard.js";
+import { useAttachmentPathCopy } from "../utils/useAttachmentPathCopy.js";
 import { formatFullLocalTime, formatRelativeTime } from "../utils/time.js";
 import { MarkdownPreview } from "./MarkdownPreview.js";
 import { MetricsEditor, type MetricFocusRequest } from "./MetricsEditor.js";
@@ -103,6 +104,8 @@ export function InspectorDrawer() {
   const [metricFocusRequest, setMetricFocusRequest] = useState<MetricFocusRequest | null>(null);
   const [copiedContext, setCopiedContext] = useState(false);
   const [revealingPath, setRevealingPath] = useState<string | null>(null);
+  const { copiedKey: copiedAttachKey, copyPath: handleCopyAttachmentPath } =
+    useAttachmentPathCopy(showToast, `${node?.id ?? ""}:${graphHash ?? ""}`);
 
   const statusNoteRef = useRef<HTMLTextAreaElement | null>(null);
   const metricKeySeqRef = useRef(0);
@@ -752,6 +755,8 @@ export function InspectorDrawer() {
                 <div className="tc-attach-list">
                   {node.attachments.map((att, idx) => {
                     if (att.path) {
+                      const copyKey = `${idx}:${att.path}`;
+                      const isCopied = copiedAttachKey === copyKey;
                       return (
                         <div key={idx} className="tc-attach-item">
                           <button
@@ -773,25 +778,47 @@ export function InspectorDrawer() {
                               {att.note && <div className="tc-attach-note">{att.note}</div>}
                             </div>
                           </button>
-                          <button
-                            type="button"
-                            className="tc-icon-btn"
-                            disabled={revealingPath === att.path}
-                            title="在资源管理器中打开"
-                            aria-label="在资源管理器中打开"
-                            onClick={() => void handleRevealAttachment(att.path!)}
-                          >
-                            <FolderOpen size={13} />
-                          </button>
-                          {workspaceRoot && (
+                          <div className="tc-attach-actions">
                             <a
-                              href={buildVscodeUrl(workspaceRoot, att.path)}
+                              href={buildWorkspaceFileUrl(att.path, activeWorkspaceId)}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className="tc-icon-btn"
-                              title="在 VS Code 中打开"
+                              title="在浏览器新标签页中打开"
+                              aria-label="在浏览器新标签页中打开"
                             >
-                              <Code2 size={13} />
+                              <ExternalLink size={14} />
                             </a>
-                          )}
+                            <button
+                              type="button"
+                              className="tc-icon-btn"
+                              disabled={revealingPath === att.path}
+                              title="在资源管理器中打开"
+                              aria-label="在资源管理器中打开"
+                              onClick={() => void handleRevealAttachment(att.path!)}
+                            >
+                              <FolderOpen size={14} />
+                            </button>
+                            {workspaceRoot && (
+                              <a
+                                href={buildVscodeUrl(workspaceRoot, att.path)}
+                                className="tc-icon-btn"
+                                title="在 VS Code 中打开"
+                                aria-label="在 VS Code 中打开"
+                              >
+                                <Code2 size={14} />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              className={`tc-icon-btn ${isCopied ? "tc-icon-btn-copied" : ""}`}
+                              title={isCopied ? "已复制文件路径" : "复制文件路径"}
+                              aria-label="复制文件路径"
+                              onClick={() => void handleCopyAttachmentPath(att.path!, copyKey)}
+                            >
+                              {isCopied ? <Check size={14} /> : <Copy size={14} />}
+                            </button>
+                          </div>
                         </div>
                       );
                     }
