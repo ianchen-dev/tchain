@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import ReactMarkdown from "react-markdown";
 import type { Graph } from "@tchain/core";
 import { ApiRequestError, revealWorkspaceFile } from "../src/api.js";
 import { InspectorDrawer } from "../src/components/InspectorDrawer.js";
-import { MarkdownPreview } from "../src/components/MarkdownPreview.js";
+import {
+  MARKDOWN_REMARK_PLUGINS,
+  MarkdownPreview
+} from "../src/components/MarkdownPreview.js";
 import { useWorkbenchStore } from "../src/store.js";
 import { copyAttachmentPath } from "../src/utils/clipboard.js";
 
@@ -218,5 +222,19 @@ describe("workspace attachment preview", () => {
     expect(wsInspectorHtml).toContain(
       'href="/api/workspaces/finance-news-flash/files?path=docs%2Ffeatures%2Fattachments.md"'
     );
+  });
+
+  it("does not treat single tilde ranges as strikethrough while preserving double-tilde strikethrough", () => {
+    const md =
+      "常规冷启动约 **35~38 分钟**（3,450~3,700 份 / 0.90 GiB；8~12 小时），~~旧方案~~已替换。";
+    const html = renderToStaticMarkup(
+      createElement(ReactMarkdown, { remarkPlugins: MARKDOWN_REMARK_PLUGINS }, md)
+    );
+
+    expect(html).toContain("35~38 分钟");
+    expect(html).toContain("3,450~3,700 份");
+    expect(html).toContain("8~12 小时");
+    expect(html).toContain("<del>旧方案</del>");
+    expect(html.match(/<del>/g)).toHaveLength(1);
   });
 });

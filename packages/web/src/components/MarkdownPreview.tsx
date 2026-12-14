@@ -22,6 +22,10 @@ import {
 import { useWorkbenchStore } from "../store.js";
 import { useAttachmentPathCopy } from "../utils/useAttachmentPathCopy.js";
 
+export const MARKDOWN_REMARK_PLUGINS = [
+  [remarkGfm, { singleTilde: false }]
+] as NonNullable<ComponentPropsWithoutRef<typeof ReactMarkdown>["remarkPlugins"]>;
+
 /**
  * Safely converts simple raw HTML `<table>...</table>` blocks (commonly exported from
  * Feishu/Notion notes) into GFM pipe tables surrounded by blank lines, without enabling
@@ -335,7 +339,7 @@ export function MarkdownPreview() {
         {!loading && !error && !isWorkspaceHtmlFile(currentDoc.path) && (
           <article className="tc-markdown">
             <ReactMarkdown
-              remarkPlugins={[remarkGfm]}
+              remarkPlugins={MARKDOWN_REMARK_PLUGINS}
               rehypePlugins={[rehypeHighlight]}
               components={{
                 a({ href, children, ...rest }) {
