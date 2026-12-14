@@ -42,6 +42,10 @@ export const METRIC_TONE_OPTIONS: Array<{
   { value: "warning", label: "警示" }
 ];
 
+const METRIC_TONE_LABEL: Record<MetricTone, string> = Object.fromEntries(
+  METRIC_TONE_OPTIONS.map((opt) => [opt.value, opt.label])
+) as Record<MetricTone, string>;
+
 export function metricsToDrafts(
   metrics: Metric[] | undefined,
   nextKey: () => string
@@ -153,6 +157,27 @@ export function validateMetricDrafts(drafts: MetricDraft[]): MetricValidationRes
     valid: true,
     metrics,
     errors: {}
+  };
+}
+
+export function formatMetricText(
+  metric: Pick<Metric, "label" | "value" | "tone">
+): string {
+  const label = metric.label.trim();
+  const value = metric.value.trim();
+  const body = label && value ? `${label}: ${value}` : label || value;
+  if (!body) return "";
+  const toneLabel = METRIC_TONE_LABEL[metric.tone ?? "neutral"];
+  return `${toneLabel}|${body}`;
+}
+
+export function formatMetricsList(
+  metrics: ReadonlyArray<Pick<Metric, "label" | "value" | "tone">>
+): { text: string; count: number } {
+  const lines = metrics.map(formatMetricText).filter((line) => line.length > 0);
+  return {
+    text: lines.join("\n"),
+    count: lines.length
   };
 }
 

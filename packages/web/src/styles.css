@@ -251,7 +251,7 @@ body,
   transition: all 130ms ease;
 }
 
-.tc-tool-btn:hover {
+.tc-tool-btn:hover:not(:disabled) {
   background: var(--bg-subtle);
   color: var(--text-primary);
   border-color: var(--border-strong);
@@ -2518,6 +2518,12 @@ body,
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.tc-insp-section-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .tc-status-picker {

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { copyAttachmentPath, type ClipboardToastKind } from "./clipboard.js";
+import { copyWithToast, type ClipboardToastKind } from "./clipboard.js";
 
 /**
  * Manages transient "copied" feedback state (with automatic timer cleanup)
- * when copying workspace-relative attachment file paths.
+ * and dispatches clipboard toast feedback.
  */
-export function useAttachmentPathCopy(
-  showToast: (kind: ClipboardToastKind, message: string) => void,
+export function useCopyFeedback(
+  showToast?: (kind: ClipboardToastKind, message: string) => void,
   resetKey?: string | null
 ) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -26,10 +26,10 @@ export function useAttachmentPathCopy(
 
   useEffect(() => clearTimer, [clearTimer]);
 
-  const copyPath = useCallback(
-    async (filePath: string, key = filePath) => {
-      return copyAttachmentPath(filePath, {
-        showToast,
+  const copyText = useCallback(
+    async (text: string, successMessage: string, key: string) => {
+      return copyWithToast(text, successMessage, {
+        showToast: showToast ?? (() => {}),
         onSuccess: () => {
           clearTimer();
           setCopiedKey(key);
@@ -41,6 +41,25 @@ export function useAttachmentPathCopy(
       });
     },
     [showToast, clearTimer]
+  );
+
+  return { copiedKey, copyText };
+}
+
+/**
+ * Manages transient "copied" feedback state (with automatic timer cleanup)
+ * when copying workspace-relative attachment file paths.
+ */
+export function useAttachmentPathCopy(
+  showToast: (kind: ClipboardToastKind, message: string) => void,
+  resetKey?: string | null
+) {
+  const { copiedKey, copyText } = useCopyFeedback(showToast, resetKey);
+
+  const copyPath = useCallback(
+    (filePath: string, key = filePath) =>
+      copyText(filePath, `已复制文件路径：${filePath}`, key),
+    [copyText]
   );
 
   return { copiedKey, copyPath };

@@ -30,6 +30,24 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
 }
 
 /**
+ * Copies text to the clipboard and dispatches consistent toast feedback.
+ */
+export async function copyWithToast(
+  text: string,
+  successMessage: string,
+  options: CopyAttachmentPathOptions
+): Promise<boolean> {
+  const ok = await copyTextToClipboard(text);
+  if (!ok) {
+    options.showToast("error", "剪贴板写入失败，请检查浏览器权限");
+    return false;
+  }
+  options.onSuccess?.();
+  options.showToast("success", successMessage);
+  return true;
+}
+
+/**
  * Copies a workspace-relative attachment path to the clipboard and
  * dispatches consistent toast feedback.
  */
@@ -37,12 +55,5 @@ export async function copyAttachmentPath(
   filePath: string,
   options: CopyAttachmentPathOptions
 ): Promise<boolean> {
-  const ok = await copyTextToClipboard(filePath);
-  if (!ok) {
-    options.showToast("error", "剪贴板写入失败，请检查浏览器权限");
-    return false;
-  }
-  options.onSuccess?.();
-  options.showToast("success", `已复制文件路径：${filePath}`);
-  return true;
+  return copyWithToast(filePath, `已复制文件路径：${filePath}`, options);
 }

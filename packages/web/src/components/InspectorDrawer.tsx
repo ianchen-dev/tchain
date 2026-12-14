@@ -30,7 +30,7 @@ import {
 import { buildWorkspaceFileUrl, revealWorkspaceFile } from "../api.js";
 import { useWorkbenchStore } from "../store.js";
 import { copyTextToClipboard } from "../utils/clipboard.js";
-import { useAttachmentPathCopy } from "../utils/useAttachmentPathCopy.js";
+import { useAttachmentPathCopy, useCopyFeedback } from "../utils/useAttachmentPathCopy.js";
 import { formatFullLocalTime, formatRelativeTime } from "../utils/time.js";
 import { MarkdownPreview } from "./MarkdownPreview.js";
 import { MetricsEditor, type MetricFocusRequest } from "./MetricsEditor.js";
@@ -39,6 +39,7 @@ import { LinkedGraphInspector } from "./LinkedGraphInspector.js";
 import {
   buildMetricsPatch,
   createEmptyMetricDraft,
+  formatMetricsList,
   hasMetricsChanged,
   metricsToDrafts,
   moveMetricDraft,
@@ -107,6 +108,8 @@ export function InspectorDrawer() {
   const [revealingPath, setRevealingPath] = useState<string | null>(null);
   const { copiedKey: copiedAttachKey, copyPath: handleCopyAttachmentPath } =
     useAttachmentPathCopy(showToast, `${node?.id ?? ""}:${graphHash ?? ""}`);
+  const { copiedKey: copiedMetricKey, copyText: copyMetricText } =
+    useCopyFeedback(showToast, `${node?.id ?? ""}:${graphHash ?? ""}`);
 
   const statusNoteRef = useRef<HTMLTextAreaElement | null>(null);
   const metricKeySeqRef = useRef(0);
@@ -665,11 +668,13 @@ export function InspectorDrawer() {
                   errors={metricErrors}
                   disabled={mutating}
                   focusRequest={metricFocusRequest}
+                  resetKey={`${node.id}:${graphHash ?? ""}`}
                   onAdd={handleAddMetric}
                   onChange={handleChangeMetric}
                   onMove={handleMoveMetric}
                   onRemove={handleRemoveMetric}
                   onSaveShortcut={() => void handleSaveFields()}
+                  onNotify={showToast}
                 />
 
                 {isDirty && (
@@ -735,22 +740,47 @@ export function InspectorDrawer() {
                   </div>
                 )}
 
-                {node.metrics && node.metrics.length > 0 && (
-                  <div className="tc-insp-section">
-                    <div className="tc-insp-section-label">量化指标</div>
-                    <div className="tc-insp-metrics-grid">
-                      {node.metrics.map((m, idx) => (
-                        <div
-                          key={idx}
-                          className={`tc-insp-metric-card tc-metric-${m.tone ?? "neutral"}`}
-                        >
-                          <div className="tc-insp-metric-label">{m.label}</div>
-                          <div className="tc-insp-metric-val">{m.value}</div>
+                {node.metrics && node.metrics.length > 0 && (() => {
+                  const allMetrics = formatMetricsList(node.metrics);
+                  const copiedAll = copiedMetricKey === "all-readonly";
+                  return (
+                    <div className="tc-insp-section">
+                      <div className="tc-insp-section-head">
+                        <div className="tc-insp-section-label">
+                          量化指标 ({node.metrics.length})
                         </div>
-                      ))}
+                        <button
+                          type="button"
+                          className={`tc-tool-btn tc-tool-sm${copiedAll ? " tc-tool-active" : ""}`}
+                          title={copiedAll ? "已复制全部量化指标" : "复制全部量化指标"}
+                          aria-label="复制全部量化指标"
+                          disabled={allMetrics.count === 0}
+                          onClick={() =>
+                            void copyMetricText(
+                              allMetrics.text,
+                              `已复制全部 ${allMetrics.count} 项量化指标`,
+                              "all-readonly"
+                            )
+                          }
+                        >
+                          {copiedAll ? <Check size={12} /> : <Copy size={12} />}
+                          <span>{copiedAll ? "已复制" : "复制全部"}</span>
+                        </button>
+                      </div>
+                      <div className="tc-insp-metrics-grid">
+                        {node.metrics.map((m, idx) => (
+                          <div
+                            key={idx}
+                            className={`tc-insp-metric-card tc-metric-${m.tone ?? "neutral"}`}
+                          >
+                            <div className="tc-insp-metric-label">{m.label}</div>
+                            <div className="tc-insp-metric-val">{m.value}</div>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
               </>
             )}
 

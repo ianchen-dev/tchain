@@ -8,6 +8,8 @@ import { useWorkbenchStore } from "../src/store.js";
 import {
   buildMetricsPatch,
   createEmptyMetricDraft,
+  formatMetricsList,
+  formatMetricText,
   hasMetricsChanged,
   metricsToDrafts,
   moveMetricDraft,
@@ -160,6 +162,27 @@ describe("metrics draft & patch helpers", () => {
     const undoneClear = applyOps(cleared.graph, cleared.inverse);
     expect(undoneClear.graph.nodes.find((n) => n.id === "T2")?.metrics).toEqual(origT2);
   });
+
+  it("formats single and full metric lists cleanly with tone prefix for clipboard copy", () => {
+    expect(
+      formatMetricText({ label: " 50股冷启动 ", value: " 369份 · 554.1 KiB/s ", tone: "positive" })
+    ).toBe("正向|50股冷启动: 369份 · 554.1 KiB/s");
+    expect(formatMetricText({ label: "延迟", value: "  " })).toBe("中性|延迟");
+    expect(formatMetricText({ label: "", value: "12ms", tone: "warning" })).toBe("警示|12ms");
+    expect(formatMetricText({ label: " ", value: " ", tone: "positive" })).toBe("");
+
+    expect(
+      formatMetricsList([
+        { label: "50股冷启动", value: "369份", tone: "positive" },
+        { label: " ", value: "", tone: "neutral" },
+        { label: "接入形态", value: "固定隧道 HTTP CONNECT" },
+        { label: "待验收", value: "24h档自动刷新", tone: "warning" }
+      ])
+    ).toEqual({
+      text: "正向|50股冷启动: 369份\n中性|接入形态: 固定隧道 HTTP CONNECT\n警示|待验收: 24h档自动刷新",
+      count: 3
+    });
+  });
 });
 
 describe("MetricsEditor & InspectorDrawer rendering", () => {
@@ -181,9 +204,10 @@ describe("MetricsEditor & InspectorDrawer rendering", () => {
     expect(html).toContain("量化指标");
     expect(html).toContain("添加指标");
     expect(html).toContain("暂无量化指标");
+    expect(html).not.toContain("复制全部");
   });
 
-  it("renders read-only metric cards in report mode without add/edit controls", () => {
+  it("renders read-only metric cards and copy-all button in report mode without add/edit controls", () => {
     vi.spyOn(React, "useSyncExternalStore").mockImplementation((_subscribe, getSnapshot) =>
       getSnapshot()
     );
@@ -198,7 +222,8 @@ describe("MetricsEditor & InspectorDrawer rendering", () => {
     });
 
     const html = renderToStaticMarkup(createElement(InspectorDrawer));
-    expect(html).toContain("量化指标");
+    expect(html).toContain("量化指标 (2)");
+    expect(html).toContain("复制全部");
     expect(html).toContain("tc-insp-metrics-grid");
     expect(html).toContain("延迟");
     expect(html).toContain("12ms");
@@ -206,7 +231,7 @@ describe("MetricsEditor & InspectorDrawer rendering", () => {
     expect(html).not.toContain("添加指标");
   });
 
-  it("renders metric rows with tone pills, reorder buttons, and error state", () => {
+  it("renders metric rows with copy-all, per-row copy button left of delete, tone pills, reorder buttons, and error state", () => {
     const html = renderToStaticMarkup(
       createElement(MetricsEditor, {
         drafts: [
@@ -224,12 +249,35 @@ describe("MetricsEditor & InspectorDrawer rendering", () => {
     );
 
     expect(html).toContain("量化指标 (2)");
+    expect(html).toContain("复制全部");
     expect(html).toContain('value="延迟"');
     expect(html).toContain('value="12ms"');
     expect(html).toContain("tc-metric-positive");
     expect(html).toContain("tc-metric-warning");
     expect(html).toContain("tc-input-error");
     expect(html).toContain("上移第 1 项指标");
+    expect(html).toContain("复制第 1 项指标");
+    expect(html).toContain("复制第 2 项指标");
     expect(html).toContain("删除第 2 项指标");
+
+    const copyBtnIdx = html.indexOf('aria-label="复制第 1 项指标"');
+    const delBtnIdx = html.indexOf('aria-label="删除第 1 项指标"');
+    expect(copyBtnIdx).toBeGreaterThan(-1);
+    expect(delBtnIdx).toBeGreaterThan(copyBtnIdx);
+
+    const emptyRowHtml = renderToStaticMarkup(
+      createElement(MetricsEditor, {
+        drafts: [{ key: "k1", label: "", value: "", tone: "neutral" }],
+        errors: {},
+        focusRequest: null,
+        onAdd: () => {},
+        onChange: () => {},
+        onMove: () => {},
+        onRemove: () => {},
+        onSaveShortcut: () => {}
+      })
+    );
+    expect(emptyRowHtml).toMatch(/aria-label="复制全部量化指标"[^>]*disabled/);
+    expect(emptyRowHtml).toMatch(/aria-label="复制第 1 项指标"[^>]*disabled/);
   });
 });
