@@ -2,26 +2,46 @@ import { useMemo } from "react";
 import {
   applySelectedPatchOps,
   normalizeMultilineText,
+  type Graph,
   type Op,
   type PatchOp
 } from "@tchain/core";
 import {
   AlertTriangle,
   Check,
+  ChevronRight,
   FileWarning,
   GitPullRequest,
   Link2,
+  LocateFixed,
   RotateCcw,
   ShieldAlert,
   Trash2,
   X
 } from "lucide-react";
 import { useWorkbenchStore } from "../store.js";
+import { patchPreviewGraph } from "../reviewNavigation.js";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
 import { formatFullLocalTime, formatRelativeTime, formatShortLocalTime } from "../utils/time.js";
+import {
+  buildCompactTextDiffSnippet,
+  diffAttachments,
+  diffMetrics,
+  formatLinkedGraphValue,
+  isLongTextField,
+  summarizeAttachmentsDiff,
+  summarizeMetricsDiff
+} from "../utils/patchDiff.js";
+import { OP_FIELD_LABELS, PatchOpDetailPane } from "./PatchOpDetailPane.js";
 
-function formatVal(val: unknown): string {
+function formatShortScalar(field: string, val: unknown): string {
   if (val === null || val === undefined) return "空";
+  if (field === "report" && typeof val === "boolean") {
+    return val ? "汇报可见" : "汇报隐藏";
+  }
+  if (field === "linkedGraph") {
+    return formatLinkedGraphValue(val);
+  }
   if (typeof val === "string") {
     if (val in STATUS_META) {
       return STATUS_META[val as keyof typeof STATUS_META].shortLabel;
@@ -35,23 +55,6 @@ function formatVal(val: unknown): string {
   if (Array.isArray(val)) return `${val.length} 项`;
   return JSON.stringify(val);
 }
-
-const FIELD_LABELS: Record<string, string> = {
-  title: "标题",
-  type: "类型",
-  status: "状态",
-  statusNote: "状态备注",
-  description: "任务说明",
-  conclusion: "核心结论",
-  parentId: "所属容器",
-  metrics: "量化指标",
-  attachments: "关联文档",
-  report: "汇报可见",
-  createdAt: "创建时间",
-  updatedAt: "更新时间",
-  statusChangedAt: "状态变更时间",
-  after: "排序位置"
-};
 
 export function describeOpHeading(op: Op | PatchOp): {
   badge: string;
@@ -99,8 +102,112 @@ export function describeOpHeading(op: Op | PatchOp): {
   };
 }
 
-function OpDiffDetails({ op }: { op: PatchOp }) {
+function CompactTextDiffRow({
+  fieldLabel,
+  before,
+  after
+}: {
+  fieldLabel: string;
+  before: unknown;
+  after: unknown;
+}) {
+  const snippet = useMemo(
+    () => buildCompactTextDiffSnippet(before, after),
+    [before, after]
+  );
+
+  return (
+    <div className="tc-op-diff-block">
+      <div className="tc-op-diff-block-head">
+        <span className="tc-op-field">{fieldLabel}</span>
+        <span className="tc-op-diff-meta">
+          {snippet.stats.addedChars > 0 && (
+            <span className="tc-diff-stat-add">+{snippet.stats.addedChars}</span>
+          )}
+          {snippet.stats.removedChars > 0 && (
+            <span className="tc-diff-stat-del">-{snippet.stats.removedChars}</span>
+          )}
+          {snippet.truncated && <span className="tc-op-diff-more">点击查看全文</span>}
+        </span>
+      </div>
+      <div className="tc-op-snippet">
+        {snippet.segments.length === 0 ? (
+          <span className="tc-op-snippet-empty">空</span>
+        ) : (
+          snippet.segments.map((seg, i) =>
+            seg.kind === "remove" ? (
+              <del key={i} className="tc-diff-inline-del">
+                {seg.text}
+              </del>
+            ) : seg.kind === "add" ? (
+              <ins key={i} className="tc-diff-inline-add">
+                {seg.text}
+              </ins>
+            ) : (
+              <span key={i} className="tc-op-snippet-eq">
+                {seg.text}
+              </span>
+            )
+          )
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CompactStructuredSummaryRow({
+  fieldLabel,
+  summary
+}: {
+  fieldLabel: string;
+  summary: {
+    added: number;
+    modified: number;
+    removed: number;
+    unchanged: number;
+    highlights: string[];
+  };
+}) {
+  const totalChanged = summary.added + summary.modified + summary.removed;
+  const counts: string[] = [];
+  if (summary.added > 0) counts.push(`+${summary.added}`);
+  if (summary.modified > 0) counts.push(`~${summary.modified}`);
+  if (summary.removed > 0) counts.push(`-${summary.removed}`);
+
+  return (
+    <div className="tc-op-diff-block">
+      <div className="tc-op-diff-block-head">
+        <span className="tc-op-field">{fieldLabel}</span>
+        <span className="tc-op-diff-meta">
+          {counts.length > 0 ? (
+            <span className="tc-op-struct-counts">{counts.join(" / ")} 项变更</span>
+          ) : (
+            <span className="tc-op-struct-counts">顺序调整</span>
+          )}
+        </span>
+      </div>
+      {summary.highlights.length > 0 && (
+        <div className="tc-op-struct-highlights">
+          {summary.highlights.map((line, i) => (
+            <div key={i} className="tc-op-struct-line">
+              {line}
+            </div>
+          ))}
+          {totalChanged > summary.highlights.length && (
+            <div className="tc-op-struct-more">
+              …另 {totalChanged - summary.highlights.length} 项，点击查看详情
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OpDiffDetails({ op, graph }: { op: PatchOp; graph: Graph | null }) {
   if (op.op === "add_node") {
+    const conclusion = op.node.conclusion ? normalizeMultilineText(op.node.conclusion) : "";
+    const description = op.node.description ? normalizeMultilineText(op.node.description) : "";
     return (
       <div className="tc-op-details">
         <div>
@@ -115,12 +222,22 @@ function OpDiffDetails({ op }: { op: PatchOp }) {
               {" · "}归属：<code>{op.node.parentId}</code>
             </>
           )}
+          {op.node.metrics && op.node.metrics.length > 0 && (
+            <>
+              {" · "}指标：<strong>{op.node.metrics.length} 项</strong>
+            </>
+          )}
+          {op.node.attachments && op.node.attachments.length > 0 && (
+            <>
+              {" · "}文档：<strong>{op.node.attachments.length} 篇</strong>
+            </>
+          )}
         </div>
-        {op.node.conclusion && (
-          <div className="tc-op-subline">结论：{normalizeMultilineText(op.node.conclusion)}</div>
+        {conclusion && (
+          <div className="tc-op-subline tc-op-subline-clamp">结论：{conclusion}</div>
         )}
-        {op.node.description && (
-          <div className="tc-op-subline">说明：{normalizeMultilineText(op.node.description)}</div>
+        {description && (
+          <div className="tc-op-subline tc-op-subline-clamp">说明：{description}</div>
         )}
       </div>
     );
@@ -129,22 +246,64 @@ function OpDiffDetails({ op }: { op: PatchOp }) {
   if (op.op === "update_node") {
     const rows: Array<{ field: string; before: unknown; after: unknown }> = [];
     const before = op.before ?? {};
+    const curNode = graph?.nodes.find((n) => n.id === op.id) as
+      | Record<string, unknown>
+      | undefined;
     for (const [k, v] of Object.entries(op.set ?? {})) {
-      rows.push({ field: k, before: before[k], after: v });
+      const hasBefore = Object.prototype.hasOwnProperty.call(before, k);
+      rows.push({ field: k, before: hasBefore ? before[k] : (curNode?.[k] ?? null), after: v });
     }
     for (const field of op.unset ?? []) {
-      rows.push({ field, before: before[field], after: null });
+      const hasBefore = Object.prototype.hasOwnProperty.call(before, field);
+      rows.push({
+        field,
+        before: hasBefore ? before[field] : (curNode?.[field] ?? null),
+        after: null
+      });
     }
     return (
       <div className="tc-op-details">
-        {rows.map((r) => (
-          <div key={r.field} className="tc-op-diff-row">
-            <span className="tc-op-field">{FIELD_LABELS[r.field] ?? r.field}</span>
-            <span className="tc-op-before">{formatVal(r.before)}</span>
-            <span className="tc-op-arrow">→</span>
-            <span className="tc-op-after">{formatVal(r.after)}</span>
-          </div>
-        ))}
+        {rows.map((r) => {
+          const fieldLabel = OP_FIELD_LABELS[r.field] ?? r.field;
+          if (r.field === "metrics") {
+            const summary = summarizeMetricsDiff(diffMetrics(r.before, r.after));
+            return (
+              <CompactStructuredSummaryRow
+                key={r.field}
+                fieldLabel={fieldLabel}
+                summary={summary}
+              />
+            );
+          }
+          if (r.field === "attachments") {
+            const summary = summarizeAttachmentsDiff(diffAttachments(r.before, r.after));
+            return (
+              <CompactStructuredSummaryRow
+                key={r.field}
+                fieldLabel={fieldLabel}
+                summary={summary}
+              />
+            );
+          }
+          if (r.field !== "linkedGraph" && isLongTextField(r.field, r.before, r.after)) {
+            return (
+              <CompactTextDiffRow
+                key={r.field}
+                fieldLabel={fieldLabel}
+                before={r.before}
+                after={r.after}
+              />
+            );
+          }
+          return (
+            <div key={r.field} className="tc-op-diff-row">
+              <span className="tc-op-field">{fieldLabel}</span>
+              <span className="tc-op-before">{formatShortScalar(r.field, r.before)}</span>
+              <span className="tc-op-arrow">→</span>
+              <span className="tc-op-after">{formatShortScalar(r.field, r.after)}</span>
+            </div>
+          );
+        })}
       </div>
     );
   }
@@ -169,10 +328,15 @@ export function PatchReviewDrawer() {
   const pendingPatches = useWorkbenchStore((s) => s.pendingPatches);
   const pendingExternalChange = useWorkbenchStore((s) => s.pendingExternalChange);
   const reviewSelectedIndices = useWorkbenchStore((s) => s.reviewSelectedIndices);
+  const reviewDetailOpIndex = useWorkbenchStore((s) => s.reviewDetailOpIndex);
+  const reviewDetailFullscreen = useWorkbenchStore((s) => s.reviewDetailFullscreen);
   const mutating = useWorkbenchStore((s) => s.mutating);
 
   const openPatchReview = useWorkbenchStore((s) => s.openPatchReview);
   const closeReview = useWorkbenchStore((s) => s.closeReview);
+  const openReviewOpDetail = useWorkbenchStore((s) => s.openReviewOpDetail);
+  const closeReviewOpDetail = useWorkbenchStore((s) => s.closeReviewOpDetail);
+  const toggleReviewDetailFullscreen = useWorkbenchStore((s) => s.toggleReviewDetailFullscreen);
   const toggleReviewOp = useWorkbenchStore((s) => s.toggleReviewOp);
   const selectAllReviewOps = useWorkbenchStore((s) => s.selectAllReviewOps);
   const applyActivePatch = useWorkbenchStore((s) => s.applyActivePatch);
@@ -180,6 +344,7 @@ export function PatchReviewDrawer() {
   const acceptExternalChange = useWorkbenchStore((s) => s.acceptExternalChange);
   const revertExternalChange = useWorkbenchStore((s) => s.revertExternalChange);
   const jumpToNode = useWorkbenchStore((s) => s.jumpToNode);
+  const selectNode = useWorkbenchStore((s) => s.selectNode);
 
   const activePatchItem = useMemo(() => {
     if (reviewTarget?.kind !== "patch") return null;
@@ -196,14 +361,62 @@ export function PatchReviewDrawer() {
     }
   }, [graph, activePatchItem, reviewSelectedIndices]);
 
+  const previewGraph = useMemo(() => {
+    if (!graph) return null;
+    if (reviewTarget?.kind === "external" && pendingExternalChange) {
+      return pendingExternalChange.nextGraph;
+    }
+    if (reviewTarget?.kind === "patch" && activePatchItem) {
+      return patchPreviewGraph(graph, activePatchItem.patch, reviewSelectedIndices);
+    }
+    return graph;
+  }, [graph, reviewTarget, pendingExternalChange, activePatchItem, reviewSelectedIndices]);
+
   if (!reviewTarget) return null;
+
+  const handleOpenDetail = (idx: number, targetNodeId?: string) => {
+    openReviewOpDetail(idx);
+    if (targetNodeId) {
+      selectNode(targetNodeId);
+    }
+  };
 
   // ── External Direct Edit Review ──────────────────────────────────────────
   if (reviewTarget.kind === "external") {
     if (!pendingExternalChange) return null;
+    const extOps = pendingExternalChange.ops;
+    const activeDetailOp =
+      reviewDetailOpIndex !== null ? (extOps[reviewDetailOpIndex] ?? null) : null;
+    const activeDetailHead = activeDetailOp ? describeOpHeading(activeDetailOp) : null;
+
     return (
-      <aside className="tc-right-dock tc-review-dock" aria-label="外部变更审查">
-        <div className="tc-inspector">
+      <aside
+        className={`tc-right-dock tc-review-dock ${activeDetailOp ? "tc-review-dock-wide" : ""} ${
+          activeDetailOp && reviewDetailFullscreen ? "tc-right-dock-fullscreen" : ""
+        }`.trim()}
+        aria-label="外部变更审查"
+      >
+        {activeDetailOp && activeDetailHead && reviewDetailOpIndex !== null && (
+          <PatchOpDetailPane
+            ops={extOps}
+            index={reviewDetailOpIndex}
+            op={activeDetailOp}
+            heading={activeDetailHead}
+            graph={graph}
+            previewGraph={previewGraph}
+            mode="external"
+            fullscreen={reviewDetailFullscreen}
+            onToggleFullscreen={toggleReviewDetailFullscreen}
+            onNavigateIndex={(nextIdx) => {
+              const nextOp = extOps[nextIdx];
+              if (nextOp) handleOpenDetail(nextIdx, describeOpHeading(nextOp).targetNodeId);
+            }}
+            onJumpToNode={jumpToNode}
+            onClose={closeReviewOpDetail}
+          />
+        )}
+
+        <div className="tc-inspector tc-review-inspector">
           <div className="tc-inspector-header tc-review-header-ext">
             <div className="tc-inspector-badges">
               <FileWarning size={15} />
@@ -238,27 +451,48 @@ export function PatchReviewDrawer() {
             )}
 
             <div className="tc-insp-section-label">
-              差异操作清单 ({pendingExternalChange.ops.length} 项)
+              差异操作清单 ({extOps.length} 项 · 点击任意项查看变更详情)
             </div>
 
             <div className="tc-op-list">
-              {pendingExternalChange.ops.length === 0 ? (
+              {extOps.length === 0 ? (
                 <div className="tc-op-empty">仅顶层元数据发生变更，无节点/边结构变化。</div>
               ) : (
-                pendingExternalChange.ops.map((op, idx) => {
+                extOps.map((op, idx) => {
                   const head = describeOpHeading(op);
+                  const isActiveDetail = reviewDetailOpIndex === idx;
                   return (
                     <div
                       key={idx}
-                      className="tc-op-item tc-op-checked"
-                      onClick={() => head.targetNodeId && jumpToNode(head.targetNodeId)}
+                      className={`tc-op-item tc-op-checked tc-op-clickable ${
+                        isActiveDetail ? "tc-op-item-active" : ""
+                      }`}
+                      onClick={() => handleOpenDetail(idx, head.targetNodeId)}
                     >
                       <div className="tc-op-top">
                         <span className="tc-op-idx">#{idx + 1}</span>
                         <span className={`tc-op-badge ${head.badgeClass}`}>{head.badge}</span>
                         <span className="tc-op-title">{head.title}</span>
+                        {head.targetNodeId && (
+                          <button
+                            type="button"
+                            className="tc-op-locate-btn"
+                            title="在画布中定位该节点"
+                            aria-label={`定位 ${head.targetNodeId}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              jumpToNode(head.targetNodeId!);
+                            }}
+                          >
+                            <LocateFixed size={13} />
+                          </button>
+                        )}
+                        <span className="tc-op-detail-cue" aria-hidden="true">
+                          {isActiveDetail ? "查看中" : "详情"}
+                          <ChevronRight size={12} />
+                        </span>
                       </div>
-                      <OpDiffDetails op={op} />
+                      <OpDiffDetails op={op} graph={graph} />
                     </div>
                   );
                 })
@@ -305,9 +539,44 @@ export function PatchReviewDrawer() {
   ];
   const targetText = targets.slice(0, 3).join("、");
 
+  const activeDetailOp =
+    reviewDetailOpIndex !== null ? (patch.ops[reviewDetailOpIndex] ?? null) : null;
+  const activeDetailHead = activeDetailOp ? describeOpHeading(activeDetailOp) : null;
+  const activeDetailEval =
+    reviewDetailOpIndex !== null ? evaluation?.ops[reviewDetailOpIndex] : undefined;
+
   return (
-    <aside className="tc-right-dock tc-review-dock" aria-label="AI 变更提案审查">
-      <div className="tc-inspector">
+    <aside
+      className={`tc-right-dock tc-review-dock ${activeDetailOp ? "tc-review-dock-wide" : ""} ${
+        activeDetailOp && reviewDetailFullscreen ? "tc-right-dock-fullscreen" : ""
+      }`.trim()}
+      aria-label="AI 变更提案审查"
+    >
+      {activeDetailOp && activeDetailHead && reviewDetailOpIndex !== null && (
+        <PatchOpDetailPane
+          ops={patch.ops}
+          index={reviewDetailOpIndex}
+          op={activeDetailOp}
+          heading={activeDetailHead}
+          graph={graph}
+          previewGraph={previewGraph}
+          mode="patch"
+          checked={selectedSet.has(reviewDetailOpIndex)}
+          onToggleChecked={(next) => toggleReviewOp(reviewDetailOpIndex, next)}
+          conflicted={activeDetailEval?.conflicted}
+          conflictReason={activeDetailEval?.conflictReason}
+          fullscreen={reviewDetailFullscreen}
+          onToggleFullscreen={toggleReviewDetailFullscreen}
+          onNavigateIndex={(nextIdx) => {
+            const nextOp = patch.ops[nextIdx];
+            if (nextOp) handleOpenDetail(nextIdx, describeOpHeading(nextOp).targetNodeId);
+          }}
+          onJumpToNode={jumpToNode}
+          onClose={closeReviewOpDetail}
+        />
+      )}
+
+      <div className="tc-inspector tc-review-inspector">
         <div className="tc-inspector-header tc-review-header-patch">
           <div className="tc-inspector-badges">
             <GitPullRequest size={15} />
@@ -424,7 +693,9 @@ export function PatchReviewDrawer() {
               </button>
             </div>
           </div>
-          <div className="tc-review-dep-hint">勾选/取消自动联动依赖项</div>
+          <div className="tc-review-dep-hint">
+            勾选/取消自动联动依赖项 · 点击任意项查看完整变更详情
+          </div>
 
           <div className="tc-op-list">
             {patch.ops.map((op, idx) => {
@@ -433,32 +704,59 @@ export function PatchReviewDrawer() {
               const checked = selectedSet.has(idx);
               const head = describeOpHeading(op);
               const deps = op.deps ?? [];
+              const isActiveDetail = reviewDetailOpIndex === idx;
 
               return (
                 <div
                   key={idx}
-                  className={`tc-op-item ${checked ? "tc-op-checked" : "tc-op-unchecked"} ${
-                    conflicted ? "tc-op-conflicted" : ""
+                  className={`tc-op-item tc-op-clickable ${
+                    checked ? "tc-op-checked" : "tc-op-unchecked"
+                  } ${conflicted ? "tc-op-conflicted" : ""} ${
+                    isActiveDetail ? "tc-op-item-active" : ""
                   }`}
+                  onClick={() => handleOpenDetail(idx, head.targetNodeId)}
                 >
                   <div className="tc-op-top">
-                    <label className="tc-op-check-label">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => toggleReviewOp(idx, e.target.checked)}
-                      />
-                      <span className="tc-op-idx">#{idx + 1}</span>
-                    </label>
+                    <input
+                      type="checkbox"
+                      className="tc-op-checkbox"
+                      checked={checked}
+                      aria-label={`选择操作 #${idx + 1} ${head.title}`}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => toggleReviewOp(idx, e.target.checked)}
+                    />
+                    <span className="tc-op-idx">#{idx + 1}</span>
                     <span className={`tc-op-badge ${head.badgeClass}`}>{head.badge}</span>
                     <button
                       type="button"
                       className="tc-op-title-btn"
-                      onClick={() => head.targetNodeId && jumpToNode(head.targetNodeId)}
+                      title={`${head.title}（点击查看完整变更详情）`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenDetail(idx, head.targetNodeId);
+                      }}
                     >
                       {head.title}
                     </button>
                     {conflicted && <span className="tc-conflict-pill">冲突</span>}
+                    {head.targetNodeId && (
+                      <button
+                        type="button"
+                        className="tc-op-locate-btn"
+                        title="在画布中定位该节点"
+                        aria-label={`在画布中定位 ${head.targetNodeId}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          jumpToNode(head.targetNodeId!);
+                        }}
+                      >
+                        <LocateFixed size={13} />
+                      </button>
+                    )}
+                    <span className="tc-op-detail-cue" aria-hidden="true">
+                      {isActiveDetail ? "查看中" : "详情"}
+                      <ChevronRight size={12} />
+                    </span>
                   </div>
 
                   {deps.length > 0 && (
@@ -472,7 +770,7 @@ export function PatchReviewDrawer() {
                     <div className="tc-op-conflict-reason">{evOp.conflictReason}</div>
                   )}
 
-                  <OpDiffDetails op={op} />
+                  <OpDiffDetails op={op} graph={graph} />
                 </div>
               );
             })}

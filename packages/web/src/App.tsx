@@ -235,6 +235,10 @@ export function App() {
           st.setPreviewFullscreen(false);
         } else if (st.previewIndex >= 0) {
           st.closePreviewDoc();
+        } else if (st.reviewDetailOpIndex !== null && st.reviewDetailFullscreen) {
+          st.setReviewDetailFullscreen(false);
+        } else if (st.reviewDetailOpIndex !== null) {
+          st.closeReviewOpDetail();
         } else if (st.reviewTarget) {
           st.closeReview();
         } else if (st.historyOpen) {
@@ -252,7 +256,10 @@ export function App() {
       if (inInput) return;
 
       const st = useWorkbenchStore.getState();
-      if (st.previewIndex >= 0 && st.previewFullscreen) {
+      if (
+        (st.previewIndex >= 0 && st.previewFullscreen) ||
+        (st.reviewDetailOpIndex !== null && st.reviewDetailFullscreen)
+      ) {
         return;
       }
       if (e.altKey && e.key === "ArrowLeft" && st.graphNavStack.length > 0) {

@@ -1,7 +1,7 @@
 # 变更提案（Patch）审查与生命周期管理功能规范
 
-> **文档状态**：§1–§10 已实现并验收通过（P0 / P1 均完成，201 项测试、类型检查与生产构建通过；多提案审阅、批量清理与标签页标题经浏览器实测通过）。验收记录见 [多待审提案治理验收](../testing/patch-governance-2026-12-02/README.md)。  
-> **更新日期**：2026-12-02  
+> **文档状态**：§1–§10 已实现并验收通过（含审阅焦点模式与【变更详情】分栏全量 Diff 升级，39 文件 280 项测试、类型检查、生产构建及浏览器实测通过）。验收记录见 [多待审提案治理验收](../testing/patch-governance-2026-12-02/README.md)。  
+> **更新日期**：2026-12-14  
 > **关联主文档**：[思维链决策工作台-PRD.md](../思维链决策工作台-PRD.md)（v1.7）  
 > **相关规范**：[周报自动生成（Activity）](./weekly-report.md) ｜ [多图谱与跨图跳转引用（Linked Graph）](./multi-graph.md) ｜ [执行排期辅助与外挂剧本（Execution Plan Brief）](./execution-plan.md)
 
@@ -408,17 +408,28 @@ tchain rollback <graph> <rev>
 - **顶栏待审徽章**：当 `pendingPatches.length > 0` 时展示 `待审 N`，点击直接打开右侧审阅抽屉；
 - **顶部通知横幅**：未处于审阅态时展示最新待审提案标题、操作摘要徽章（如 `+2 节点 / 1 状态变更`）、冲突计数与「审查变更」主按钮；存在多份待审提案时附带 `共 N 份待审` 胶囊。
 
-### 8.2 右侧审阅抽屉（`PatchReviewDrawer.tsx`）
+### 8.2 右侧审阅抽屉与【变更详情】分栏（`PatchReviewDrawer.tsx` + `PatchOpDetailPane.tsx`）
 
-- **多提案切换**：存在多份待审提案时顶部展示 Tab 栏，一键切换不同提案并重新触发画布定位；
+- **多提案切换**：存在多份待审提案时顶部展示 Tab 栏，一键切换不同提案并重新触发画布定位（同时复位已展开的变更详情面板）；
 - **状态与风险横幅**：
   - 基线已推进但无冲突：温和提示可安全应用；
   - 存在冲突：警示框标明冲突数量，冲突项标红「冲突」徽章并展示详细 `conflictReason`，默认取消勾选；
   - 当前手动调整后的勾选子集若在客户端实时 `applySelectedPatchOps` 预校验失败，立即显示红色错误框并**禁用「应用勾选变更」按钮**；
-- **操作清单与快捷勾选**：
+- **操作清单、聚焦摘要与快捷勾选**：
   - 支持「全选（有冲突时文案明确提示 `全选（含冲突项）`）」与「取消全选」；
-  - 每条操作展示序号 `#N`、类型徽章（`+ 节点 / ~ 修改 / - 级联删 / - 拆散删 / + 连线 / - 删边`）、前置依赖标签（`依赖：#1、#2`）与字段级前后对比（`原值 → 新值`）；
-  - 勾选/取消复选框调用 `toggleOpSelection` 自动联动上下游依赖；点击操作标题跳转定位画布对应节点；
+  - 每条操作展示复选框、序号 `#N`、类型徽章（`+ 节点 / ~ 修改 / - 级联删 / - 拆散删 / + 连线 / - 删边`）、独立画布定位按钮（`LocateFixed`）、前置依赖标签（`依赖：#1、#2`）与智能差异预览：
+    - 标量/枚举字段保留紧凑的 `原值 → 新值` 胶囊；
+    - 长文本字段（`description`、`conclusion`、`statusNote` 及长 `title`）基于行对齐 Diff 自动聚焦首个实际变更片段（保留前后省略号与红删绿增高亮，并显示与详情面板严格一致的 `+新增 / -删除` 字符统计），避免相同前缀导致的盲截断；
+    - 结构化数组字段（`metrics`、`attachments`）展示语义化变更摘要（如 `+2 / ~2 / -2 项变更` 与具体变更项高亮），`linkedGraph` 以可读格式展示；
+  - **交互解耦**：勾选框仅负责调用 `toggleOpSelection` 联动上下游依赖；点击 `#N`、标题、摘要或卡片空白处直接打开左侧**【变更详情】分栏**（同时高亮当前审阅卡片并选中对应画布节点）；点击卡片或详情顶栏的「定位节点」按钮调用 `jumpToNode` 缩放居中画布节点；
+- **【变更详情】左侧分栏面板（`PatchOpDetailPane.tsx`，AI 提案与外部修改审查共用）**：
+  - 紧贴审阅抽屉左侧停靠展示（支持一键切换**全屏**阅读），保持操作列表常驻以便连续点击逐条核对；
+  - **头部与工具栏**：展示 `#N`、操作类型与目标节点 `ID · 标题`，内置 `上一项 / 下一项` 翻页器、画布定位按钮、全屏切换、关闭按钮、与列表联动的勾选开关，以及可点击跳转的上游 `依赖` / 下游依赖者芯片；
+  - **全量无截断 Diff 展示**：
+    - 文本字段支持**「行内对比」**（修订流式红删绿增，单段中文长文本阅读连贯）与**「左右对照」**（双栏逐行对齐 + 词/字符级高亮）一键切换，附字数统计与「复制新值」按钮；
+    - `metrics` 按标签逐项展示 `+ 新增 / ~ 修改（含色调变化）/ - 删除 / = 未变`；`attachments` 按路径/URL 逐项展示标题、路径与备注行内差异；
+    - `add_node` 展示新节点完整字段、说明、结论、指标与文档快照；`remove_node` 展示被删节点完整快照及级联删除波及的子节点与关联边清单；`add_edge` / `remove_edge` 展示起终点标题及连线类型变化；
+  - **键盘分层退出**：按 `Esc` 优先退出详情全屏 → 关闭【变更详情】分栏 → 退出 Patch 审查；切换提案、关闭审查、应用/驳回或切回汇报态时自动复位详情态；
 - **底部操作**：`应用勾选变更 (已选/总数)` 与 `驳回提案`，完成后刷新待审列表与历史抽屉并弹出明确 Toast（含应用条数与自动留存的 `rev-NNNN` 快照编号）。
 
 ### 8.3 画布实时 Diff 预览与智能定位（`WorkbenchCanvas.tsx` + `reviewNavigation.ts`）
@@ -467,7 +478,9 @@ tchain rollback <graph> <rev>
 | **Server** | `packages/server/src/mcp.ts` | 唯一写入提案工具 `propose_graph_patch` |
 | **Server** | `packages/server/src/server.ts` | Patch / Rollback / External HTTP 路由与 SSE 广播 |
 | **Server** | `packages/server/src/cli.ts` | `tchain patch *`、`tchain history`、`tchain rollback` 子命令 |
-| **Web** | `packages/web/src/components/PatchReviewDrawer.tsx` | AI 提案审查抽屉与外部变更审查抽屉 |
+| **Web** | `packages/web/src/components/PatchReviewDrawer.tsx` | AI 提案审查抽屉与外部变更审查抽屉（含聚焦摘要卡片、勾选/详情/定位交互解耦） |
+| **Web** | `packages/web/src/components/PatchOpDetailPane.tsx` | 左侧停靠式【变更详情】分栏（行内/左右全量 Diff、结构化字段对比、翻页、依赖跳转与全屏） |
+| **Web** | `packages/web/src/utils/patchDiff.ts` | 行级 + 词/字符级文本 Diff、聚焦摘要生成与 `metrics` / `attachments` 结构化差异纯函数 |
 | **Web** | `packages/web/src/components/HistoryDrawer.tsx` | 版本历史快照、对比当前与一键回退入口 |
 | **Web** | `packages/web/src/components/TopBar.tsx` | 顶栏待审徽章、提案横幅与外部变更横幅（汇报态隐藏） |
 | **Core** | `packages/core/src/project.ts` | `ViewState.previewFocus`：审阅焦点（仅变更 / 降噪）的投影实现 |
@@ -483,7 +496,8 @@ tchain rollback <graph> <rev>
 - **Phase 2 端到端集成测试**（`packages/server/test/phase2.test.ts`）：覆盖 HTTP/CLI/MCP 提案全链路、`409 STALE_BASE`、冲突轻量 rebase、外部修改接受/还原，以及通过 HTTP API 完成「提案 → 应用 → 回退返回 Patch API → 再次应用」闭环；
 - **审阅焦点投影测试**（`packages/core/test/project.test.ts`）：覆盖 `previewFocus` 降噪（变更节点与祖先不淡化、其余淡化）、隐匿（无关节点 / 胶囊消失、仅保留触及变更节点的连线、无旁路连线）与未知 id 回退；
 - **审阅画布导航测试**（`packages/web/test/reviewNavigation.test.ts`）：覆盖钻入/折叠/搁置/焦点隐藏场景下的目标自动揭示、新增预览节点定位不污染基线、边两端定位、删除节点回退定位至祖先/邻接节点、多提案切换重定位及全图 Fit 优先级；
-- **最近验收记录（2026-12-02）**：全量 **174 项自动化测试**、TypeScript 类型检查与生产构建全部通过；版本回退将已应用提案恢复至 Patch 区待审并可再次调整应用/驳回的完整流程已由用户实测通过。
+- **审阅差异算法与详情面板状态测试**（`packages/web/test/patchDiff.test.ts`）：覆盖共享长前缀聚焦摘要、多行统一/左右 Diff、长文本摘要与详情字数统计一致性、转义换行与大文本防退化、`metrics`/`attachments` 结构化对比，以及 `reviewDetailOpIndex` 与全屏态生命周期复位；
+- **最近验收记录（2026-12-14）**：全量 **39 个测试文件 280 项自动化测试**、TypeScript 类型检查与生产构建（`9ec836584864`）通过；已在真实多操作待审提案中完成卡片聚焦预览、点击弹出【变更详情】、`行内对比 / 左右对照` 切换、结构化指标对比、翻页与 `Esc` 分层退出浏览器实测。
 
 ---
 

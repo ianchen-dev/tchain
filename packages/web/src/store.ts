@@ -155,6 +155,8 @@ interface WorkbenchState {
   reviewTarget: ReviewTarget;
   reviewFocusMode: ReviewFocusMode;
   reviewSelectedIndices: number[];
+  reviewDetailOpIndex: number | null;
+  reviewDetailFullscreen: boolean;
   historyOpen: boolean;
   historyEntries: HistoryEntry[];
   historyLoading: boolean;
@@ -250,6 +252,10 @@ interface WorkbenchState {
   openPatchReview: (patchId?: string) => void;
   openExternalReview: () => void;
   closeReview: () => void;
+  openReviewOpDetail: (index: number) => void;
+  closeReviewOpDetail: () => void;
+  setReviewDetailFullscreen: (fullscreen: boolean) => void;
+  toggleReviewDetailFullscreen: () => void;
   toggleReviewOp: (index: number, checked: boolean) => void;
   selectAllReviewOps: (checked: boolean) => void;
   applyActivePatch: () => Promise<void>;
@@ -366,6 +372,8 @@ function emptyWorkspaceTransientState() {
     pendingExternalChange: null as PendingExternalChange | null,
     reviewTarget: null as ReviewTarget,
     reviewSelectedIndices: [] as number[],
+    reviewDetailOpIndex: null as number | null,
+    reviewDetailFullscreen: false,
     historyOpen: false,
     historyEntries: [] as HistoryEntry[],
     historyLoading: false,
@@ -411,6 +419,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   reviewTarget: null,
   reviewFocusMode: "hide",
   reviewSelectedIndices: [],
+  reviewDetailOpIndex: null,
+  reviewDetailFullscreen: false,
   historyOpen: false,
   historyEntries: [],
   historyLoading: false,
@@ -801,6 +811,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         pendingPatches: patchesRes.patches,
         reviewTarget: null,
         reviewSelectedIndices: [],
+        reviewDetailOpIndex: null,
+        reviewDetailFullscreen: false,
         historyOpen: false,
         historyEntries: [],
         undoStack: [],
@@ -1020,17 +1032,37 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
         let nextReview = state.reviewTarget;
         let nextSelectedIndices = state.reviewSelectedIndices;
-        if (nextReview?.kind === "external" && !detail.pendingExternalChange) {
-          nextReview = null;
-          nextSelectedIndices = [];
+        let nextDetailIndex = state.reviewDetailOpIndex;
+        let nextDetailFullscreen = state.reviewDetailFullscreen;
+        if (nextReview?.kind === "external") {
+          if (!detail.pendingExternalChange) {
+            nextReview = null;
+            nextSelectedIndices = [];
+            nextDetailIndex = null;
+            nextDetailFullscreen = false;
+          } else if (
+            nextDetailIndex !== null &&
+            nextDetailIndex >= detail.pendingExternalChange.ops.length
+          ) {
+            nextDetailIndex = null;
+            nextDetailFullscreen = false;
+          }
         } else if (nextReview?.kind === "patch") {
           const targetPatchId = nextReview.patchId;
           const found = patchesRes.patches.find((p) => p.patch.id === targetPatchId);
           if (!found) {
             nextReview = null;
             nextSelectedIndices = [];
-          } else if (found.evaluation && detail.hash !== state.graphHash) {
-            nextSelectedIndices = found.evaluation.defaultSelectedIndices;
+            nextDetailIndex = null;
+            nextDetailFullscreen = false;
+          } else {
+            if (found.evaluation && detail.hash !== state.graphHash) {
+              nextSelectedIndices = found.evaluation.defaultSelectedIndices;
+            }
+            if (nextDetailIndex !== null && nextDetailIndex >= found.patch.ops.length) {
+              nextDetailIndex = null;
+              nextDetailFullscreen = false;
+            }
           }
         }
 
@@ -1045,6 +1077,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           pendingPatches: patchesRes.patches,
           reviewTarget: nextReview,
           reviewSelectedIndices: nextSelectedIndices,
+          reviewDetailOpIndex: nextDetailIndex,
+          reviewDetailFullscreen: nextDetailFullscreen,
           drillRoot: nextDrill,
           planDoc: detail.planDoc ?? state.planDoc
         };
@@ -1075,18 +1109,27 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       set((state) => {
         let nextReview = state.reviewTarget;
         let nextSelected = state.reviewSelectedIndices;
+        let nextDetailIndex = state.reviewDetailOpIndex;
+        let nextDetailFullscreen = state.reviewDetailFullscreen;
         if (nextReview?.kind === "patch") {
           const targetPatchId = nextReview.patchId;
           const found = res.patches.find((p) => p.patch.id === targetPatchId);
           if (!found) {
             nextReview = null;
             nextSelected = [];
+            nextDetailIndex = null;
+            nextDetailFullscreen = false;
+          } else if (nextDetailIndex !== null && nextDetailIndex >= found.patch.ops.length) {
+            nextDetailIndex = null;
+            nextDetailFullscreen = false;
           }
         }
         return {
           pendingPatches: res.patches,
           reviewTarget: nextReview,
-          reviewSelectedIndices: nextSelected
+          reviewSelectedIndices: nextSelected,
+          reviewDetailOpIndex: nextDetailIndex,
+          reviewDetailFullscreen: nextDetailFullscreen
         };
       });
     } catch {
@@ -1347,6 +1390,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       ...navigation,
       reviewTarget: { kind: "patch", patchId: target.patch.id },
       reviewSelectedIndices: defaultIndices,
+      reviewDetailOpIndex: null,
+      reviewDetailFullscreen: false,
       historyOpen: false,
       selectedNodeId: null,
       selectedEdge: null,
@@ -1370,6 +1415,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       ...navigation,
       reviewTarget: { kind: "external" },
       reviewSelectedIndices: pendingExternalChange.ops.map((_, i) => i),
+      reviewDetailOpIndex: null,
+      reviewDetailFullscreen: false,
       historyOpen: false,
       selectedNodeId: null,
       selectedEdge: null,
@@ -1382,8 +1429,42 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({
       reviewTarget: null,
       reviewSelectedIndices: [],
+      reviewDetailOpIndex: null,
+      reviewDetailFullscreen: false,
       fitViewTarget: null
     }),
+
+  openReviewOpDetail: (index) =>
+    set((state) => {
+      if (!state.reviewTarget || index < 0) return {};
+      let opCount = 0;
+      if (state.reviewTarget.kind === "external") {
+        opCount = state.pendingExternalChange?.ops.length ?? 0;
+      } else {
+        const patchId = state.reviewTarget.patchId;
+        const item = state.pendingPatches.find((p) => p.patch.id === patchId);
+        opCount = item?.patch.ops.length ?? 0;
+      }
+      if (index >= opCount) return {};
+      return { reviewDetailOpIndex: index };
+    }),
+
+  closeReviewOpDetail: () =>
+    set({
+      reviewDetailOpIndex: null,
+      reviewDetailFullscreen: false
+    }),
+
+  setReviewDetailFullscreen: (fullscreen) =>
+    set((state) => ({
+      reviewDetailFullscreen: state.reviewDetailOpIndex !== null ? fullscreen : false
+    })),
+
+  toggleReviewDetailFullscreen: () =>
+    set((state) => ({
+      reviewDetailFullscreen:
+        state.reviewDetailOpIndex !== null ? !state.reviewDetailFullscreen : false
+    })),
 
   toggleReviewOp: (index, checked) => {
     const { reviewTarget, pendingPatches, reviewSelectedIndices } = get();
@@ -1472,6 +1553,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         lastError: null,
         reviewTarget: null,
         reviewSelectedIndices: [],
+        reviewDetailOpIndex: null,
+        reviewDetailFullscreen: false,
         undoStack: [
           ...state.undoStack.slice(-49),
           {
@@ -1508,7 +1591,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ mutating: true });
     try {
       await rejectPatchApi(activeGraphId, item.patch.id, activeWorkspaceId);
-      set({ reviewTarget: null, reviewSelectedIndices: [], mutating: false });
+      set({
+        reviewTarget: null,
+        reviewSelectedIndices: [],
+        reviewDetailOpIndex: null,
+        reviewDetailFullscreen: false,
+        mutating: false
+      });
       await get().refreshPatches();
       get().showToast("info", `已驳回提案「${item.patch.title}」并归档`);
     } catch (err) {
@@ -1552,6 +1641,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         pendingExternalChange: null,
         reviewTarget: null,
         reviewSelectedIndices: [],
+        reviewDetailOpIndex: null,
+        reviewDetailFullscreen: false,
         mutating: false,
         fitViewNonce: state.fitViewNonce + 1
       }));
@@ -1581,6 +1672,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         pendingExternalChange: null,
         reviewTarget: null,
         reviewSelectedIndices: [],
+        reviewDetailOpIndex: null,
+        reviewDetailFullscreen: false,
         mutating: false
       });
       await get().refreshPatches();
@@ -1596,6 +1689,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       historyOpen: true,
       reviewTarget: null,
       reviewSelectedIndices: [],
+      reviewDetailOpIndex: null,
+      reviewDetailFullscreen: false,
       selectedEdge: null
     });
     await get().refreshHistory();
@@ -1662,6 +1757,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         view,
         drillRoot: null,
         reviewTarget: view === "report" ? null : state.reviewTarget,
+        reviewDetailOpIndex: view === "report" ? null : state.reviewDetailOpIndex,
+        reviewDetailFullscreen: view === "report" ? false : state.reviewDetailFullscreen,
         historyOpen: view === "report" ? false : state.historyOpen,
         selectedEdge: view === "report" ? null : state.selectedEdge,
         showDiscarded: view === "report" ? false : state.showDiscarded,
