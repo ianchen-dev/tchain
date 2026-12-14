@@ -757,7 +757,9 @@ body,
 }
 
 .tc-icon-btn.tc-icon-btn-copied,
-.tc-icon-btn.tc-icon-btn-copied:hover:not(:disabled) {
+.tc-icon-btn.tc-icon-btn-copied:hover:not(:disabled),
+.tc-icon-btn.tc-icon-btn-active,
+.tc-icon-btn.tc-icon-btn-active:hover:not(:disabled) {
   background: var(--brand-soft);
   color: var(--brand);
   border-color: #bfdbfe;

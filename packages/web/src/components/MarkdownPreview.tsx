@@ -297,52 +297,54 @@ export function MarkdownPreview() {
             href={buildWorkspaceFileUrl(currentDoc.path, activeWorkspaceId)}
             target="_blank"
             rel="noopener noreferrer"
-            className="tc-tool-btn tc-tool-sm"
+            className="tc-icon-btn"
             title="在浏览器新标签页中打开"
+            aria-label="在浏览器新标签页中打开"
           >
-            <ExternalLink size={13} />
-            <span>浏览器打开</span>
+            <ExternalLink size={14} />
           </a>
           <button
             type="button"
-            className="tc-tool-btn tc-tool-sm"
+            className="tc-icon-btn"
             disabled={revealing}
             title="在系统资源管理器中定位该文件"
+            aria-label="在系统资源管理器中定位该文件"
             onClick={() => void handleRevealCurrentDoc()}
           >
-            <FolderOpen size={13} />
-            <span>资源管理器</span>
+            <FolderOpen size={14} />
           </button>
           {vscodeUrl && (
             <a
               href={vscodeUrl}
-              className="tc-tool-btn tc-tool-sm"
+              className="tc-icon-btn"
               title="通过 vscode:// 协议在本地 IDE 中打开"
+              aria-label="通过 vscode:// 协议在本地 IDE 中打开"
             >
-              <Code2 size={13} />
-              <span>IDE 打开</span>
+              <Code2 size={14} />
             </a>
           )}
           <button
             type="button"
-            className={`tc-tool-btn tc-tool-sm ${isPathCopied ? "tc-tool-active" : ""}`}
-            title={`复制文件路径：${currentDoc.path}`}
+            className={`tc-icon-btn ${isPathCopied ? "tc-icon-btn-copied" : ""}`.trim()}
+            title={
+              isPathCopied
+                ? `已复制文件路径：${currentDoc.path}`
+                : `复制文件路径：${currentDoc.path}`
+            }
             aria-label="复制文件路径"
             onClick={() => void handleCopyCurrentDocPath(currentDoc.path)}
           >
-            {isPathCopied ? <Check size={13} /> : <Copy size={13} />}
-            <span>{isPathCopied ? "已复制" : "复制路径"}</span>
+            {isPathCopied ? <Check size={14} /> : <Copy size={14} />}
           </button>
           <button
             type="button"
-            className={`tc-tool-btn tc-tool-sm ${previewFullscreen ? "tc-tool-active" : ""}`}
+            className={`tc-icon-btn ${previewFullscreen ? "tc-icon-btn-active" : ""}`.trim()}
             title={previewFullscreen ? "退出全屏查看 (Esc)" : "全屏查看"}
             aria-label={previewFullscreen ? "退出全屏查看" : "全屏查看"}
             aria-pressed={previewFullscreen}
             onClick={togglePreviewFullscreen}
           >
-            {previewFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-            <span>{previewFullscreen ? "退出全屏" : "全屏"}</span>
+            {previewFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
           <button
             type="button"

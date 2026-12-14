@@ -190,7 +190,6 @@ describe("workspace attachment preview", () => {
     const copyBtnMatches = inspectorHtml.match(/aria-label="复制文件路径"/g) ?? [];
     // One in MarkdownPreview header + one for the local file attachment (none for att.url)
     expect(copyBtnMatches).toHaveLength(2);
-    expect(inspectorHtml).toContain("复制路径");
 
     // Vertical action column in Inspector attachment item includes browser-open, explorer, IDE, copy-path
     const attachActionCols = inspectorHtml.match(/class="tc-attach-actions"/g) ?? [];
@@ -203,15 +202,21 @@ describe("workspace attachment preview", () => {
     expect(inspectorHtml).toContain('aria-label="在 VS Code 中打开"');
 
     const previewHtml = renderToStaticMarkup(createElement(MarkdownPreview));
+    expect(previewHtml).toContain('aria-label="在浏览器新标签页中打开"');
+    expect(previewHtml).toContain('aria-label="在系统资源管理器中定位该文件"');
+    expect(previewHtml).toContain('aria-label="通过 vscode:// 协议在本地 IDE 中打开"');
     expect(previewHtml).toContain('aria-label="复制文件路径"');
     expect(previewHtml).toContain('title="复制文件路径：docs/features/attachments.md"');
-    expect(previewHtml).toContain("复制路径");
+    expect(previewHtml).toContain('aria-label="全屏查看"');
+    expect(previewHtml).not.toMatch(
+      />(?:浏览器打开|资源管理器|IDE 打开|复制路径|已复制|全屏|退出全屏)</
+    );
 
     // Also keeps preview copy button accessible while review drawer is active
     useWorkbenchStore.setState({ reviewTarget: { kind: "patch", patchId: "p1" } });
     const reviewPreviewHtml = renderToStaticMarkup(createElement(InspectorDrawer));
     expect(reviewPreviewHtml).toContain('aria-label="复制文件路径"');
-    expect(reviewPreviewHtml).toContain("复制路径");
+    expect(reviewPreviewHtml).not.toContain(">复制路径<");
 
     // Workspace-scoped browser-open URL on attachment card
     useWorkbenchStore.setState({
@@ -339,7 +344,8 @@ describe("workspace attachment preview", () => {
     expect(fullscreenHtml).toContain('aria-label="退出全屏查看"');
     expect(fullscreenHtml).toContain('aria-pressed="true"');
     expect(fullscreenHtml).toContain('title="退出全屏查看 (Esc)"');
-    expect(fullscreenHtml).toContain("退出全屏");
+    expect(fullscreenHtml).toContain("tc-icon-btn-active");
+    expect(fullscreenHtml).not.toContain(">退出全屏<");
     expect(fullscreenHtml).toContain('title="关闭预览"');
 
     // Fullscreen overlay classes are also applied while review drawer is active
