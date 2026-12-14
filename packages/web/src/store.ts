@@ -185,6 +185,7 @@ interface WorkbenchState {
   hoveredNodeId: string | null;
   previewHistory: PreviewDocState[];
   previewIndex: number;
+  previewFullscreen: boolean;
   previewReloadNonce: number;
   planDoc: PlanDocStatus | null;
   commandPaletteOpen: boolean;
@@ -290,6 +291,8 @@ interface WorkbenchState {
 
   openPreviewDoc: (doc: PreviewDocState) => void;
   navigatePreview: (delta: -1 | 1) => void;
+  setPreviewFullscreen: (fullscreen: boolean) => void;
+  togglePreviewFullscreen: () => void;
   closePreviewDoc: () => void;
 
   setCommandPaletteOpen: (open: boolean) => void;
@@ -375,6 +378,7 @@ function emptyWorkspaceTransientState() {
     confirmDeleteNodeId: null as string | null,
     previewHistory: [] as PreviewDocState[],
     previewIndex: -1,
+    previewFullscreen: false,
     planDoc: null as PlanDocStatus | null,
     fitViewTarget: null as { nonce: number; nodeIds: string[] } | null,
     swimlaneCollapsed: [] as string[],
@@ -439,6 +443,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   hoveredNodeId: null,
   previewHistory: [],
   previewIndex: -1,
+  previewFullscreen: false,
   previewReloadNonce: 0,
   planDoc: null,
   commandPaletteOpen: false,
@@ -809,6 +814,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         confirmDeleteNodeId: null,
         previewHistory: [],
         previewIndex: -1,
+        previewFullscreen: false,
         planDoc: detail.planDoc ?? null,
         collapsedByView: {
           workspace: resolveViewCollapsed("workspace"),
@@ -1679,6 +1685,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (!derived.isContainer.has(nodeId)) return {};
       return {
         drillRoot: nodeId,
+        previewFullscreen: false,
         swimlaneCollapsed: state.swimlaneCollapsed.filter((id) => id !== nodeId),
         activeTaskLaneIndex: null,
         hoveredTaskLaneIndex: null,
@@ -1893,7 +1900,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   jumpToNode: (nodeId) =>
     set((state) => {
-      if (!state.graph) return { selectedNodeId: nodeId };
+      if (!state.graph) return { selectedNodeId: nodeId, previewFullscreen: false };
       let preview = state.graph;
       if (state.reviewTarget?.kind === "external" && state.pendingExternalChange) {
         preview = state.pendingExternalChange.nextGraph;
@@ -1910,7 +1917,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         ...revealReviewNodes(preview, ids, state),
         selectedNodeId: ids[0]!,
         selectedEdge: null,
-        confirmDeleteNodeId: null
+        confirmDeleteNodeId: null,
+        previewFullscreen: false
       };
     }),
 
@@ -1943,7 +1951,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       return { previewIndex: nextIdx };
     }),
 
-  closePreviewDoc: () => set({ previewHistory: [], previewIndex: -1 }),
+  setPreviewFullscreen: (fullscreen) =>
+    set((state) => ({
+      previewFullscreen: state.previewIndex >= 0 ? fullscreen : false
+    })),
+
+  togglePreviewFullscreen: () =>
+    set((state) => ({
+      previewFullscreen: state.previewIndex >= 0 ? !state.previewFullscreen : false
+    })),
+
+  closePreviewDoc: () => set({ previewHistory: [], previewIndex: -1, previewFullscreen: false }),
 
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   setLayoutStats: (ms, cacheHit) =>

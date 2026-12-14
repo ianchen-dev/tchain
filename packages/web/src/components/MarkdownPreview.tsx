@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ComponentPropsWithoutRef } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
@@ -11,6 +11,8 @@ import {
   ExternalLink,
   FileText,
   FolderOpen,
+  Maximize2,
+  Minimize2,
   X
 } from "lucide-react";
 import {
@@ -169,13 +171,16 @@ export function MarkdownPreview() {
   const workspaceRoot = useWorkbenchStore((s) => s.workspaceRoot);
   const previewHistory = useWorkbenchStore((s) => s.previewHistory);
   const previewIndex = useWorkbenchStore((s) => s.previewIndex);
+  const previewFullscreen = useWorkbenchStore((s) => s.previewFullscreen);
   const previewReloadNonce = useWorkbenchStore((s) => s.previewReloadNonce);
   const openPreviewDoc = useWorkbenchStore((s) => s.openPreviewDoc);
   const navigatePreview = useWorkbenchStore((s) => s.navigatePreview);
+  const togglePreviewFullscreen = useWorkbenchStore((s) => s.togglePreviewFullscreen);
   const closePreviewDoc = useWorkbenchStore((s) => s.closePreviewDoc);
   const showToast = useWorkbenchStore((s) => s.showToast);
 
   const currentDoc = previewIndex >= 0 ? previewHistory[previewIndex] : null;
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const [content, setContent] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -183,6 +188,13 @@ export function MarkdownPreview() {
   const { copiedKey: copiedDocPath, copyPath: handleCopyCurrentDocPath } =
     useAttachmentPathCopy(showToast, `${activeWorkspaceId ?? ""}:${currentDoc?.path ?? ""}`);
   const renderedMarkdown = useMemo(() => normalizeSimpleHtmlTables(content), [content]);
+
+  useEffect(() => {
+    if (!currentDoc) return;
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
+    }
+  }, [currentDoc?.path, activeWorkspaceId]);
 
   useEffect(() => {
     if (!currentDoc) return;
@@ -242,7 +254,13 @@ export function MarkdownPreview() {
   };
 
   return (
-    <section className="tc-md-pane" aria-label="Markdown 证据预览">
+    <section
+      className={`tc-md-pane ${previewFullscreen ? "tc-md-pane-fullscreen" : ""}`.trim()}
+      aria-label="Markdown 证据预览"
+      role={previewFullscreen ? "dialog" : undefined}
+      aria-modal={previewFullscreen ? true : undefined}
+      data-fullscreen={previewFullscreen ? "true" : "false"}
+    >
       <div className="tc-md-header">
         <div className="tc-md-nav">
           <button
@@ -317,8 +335,20 @@ export function MarkdownPreview() {
           </button>
           <button
             type="button"
+            className={`tc-tool-btn tc-tool-sm ${previewFullscreen ? "tc-tool-active" : ""}`}
+            title={previewFullscreen ? "退出全屏查看 (Esc)" : "全屏查看"}
+            aria-label={previewFullscreen ? "退出全屏查看" : "全屏查看"}
+            aria-pressed={previewFullscreen}
+            onClick={togglePreviewFullscreen}
+          >
+            {previewFullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+            <span>{previewFullscreen ? "退出全屏" : "全屏"}</span>
+          </button>
+          <button
+            type="button"
             className="tc-icon-btn"
-            title="关闭预览 (Esc)"
+            title={previewFullscreen ? "关闭预览" : "关闭预览 (Esc)"}
+            aria-label="关闭预览"
             onClick={closePreviewDoc}
           >
             <X size={15} />
@@ -326,7 +356,7 @@ export function MarkdownPreview() {
         </div>
       </div>
 
-      <div className="tc-md-body">
+      <div ref={bodyRef} className="tc-md-body">
         {loading && <div className="tc-md-state">正在加载文档…</div>}
         {error && (
           <div className="tc-md-state tc-md-state-err">

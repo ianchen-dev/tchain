@@ -237,4 +237,115 @@ describe("workspace attachment preview", () => {
     expect(html).toContain("<del>旧方案</del>");
     expect(html.match(/<del>/g)).toHaveLength(1);
   });
+
+  it("manages fullscreen preview state transitions and resets cleanly", () => {
+    const open = vi.fn();
+    vi.stubGlobal("window", { open });
+    const graph: Graph = {
+      schemaVersion: 1,
+      id: "fullscreen-test",
+      title: "全屏预览状态测试",
+      nodes: [
+        { id: "C1", type: "goal", title: "容器", status: "active" },
+        { id: "N1", type: "task", title: "子节点", parentId: "C1", status: "todo" }
+      ],
+      edges: []
+    };
+    useWorkbenchStore.setState({ graph });
+
+    // Cannot enter fullscreen when no preview doc is open
+    useWorkbenchStore.getState().setPreviewFullscreen(true);
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(false);
+    useWorkbenchStore.getState().togglePreviewFullscreen();
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(false);
+
+    // Open a doc and toggle fullscreen
+    useWorkbenchStore.getState().openPreviewDoc({ path: "docs/first.md", title: "文档一" });
+    useWorkbenchStore.getState().togglePreviewFullscreen();
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(true);
+
+    // Navigating between docs and opening HTML attachments preserves fullscreen
+    useWorkbenchStore.getState().openPreviewDoc({ path: "docs/second.md", title: "文档二" });
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(true);
+    useWorkbenchStore.getState().navigatePreview(-1);
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(true);
+    useWorkbenchStore.getState().openPreviewDoc({ path: "docs/diagram.html" });
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(true);
+
+    // Jumping to a node or drilling into a container exits fullscreen without closing preview
+    useWorkbenchStore.getState().jumpToNode("N1");
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(false);
+    expect(useWorkbenchStore.getState().previewIndex).toBe(0);
+
+    useWorkbenchStore.getState().setPreviewFullscreen(true);
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(true);
+    useWorkbenchStore.getState().drillInto("C1");
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(false);
+    expect(useWorkbenchStore.getState().previewIndex).toBe(0);
+
+    // Closing preview resets fullscreen state
+    useWorkbenchStore.getState().setPreviewFullscreen(true);
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(true);
+    useWorkbenchStore.getState().closePreviewDoc();
+    expect(useWorkbenchStore.getState().previewFullscreen).toBe(false);
+    expect(useWorkbenchStore.getState().previewIndex).toBe(-1);
+  });
+
+  it("renders fullscreen toggle button and fullscreen overlay classes/ARIA attributes", () => {
+    vi.spyOn(React, "useSyncExternalStore").mockImplementation((_subscribe, getSnapshot) =>
+      getSnapshot()
+    );
+    const graph: Graph = {
+      schemaVersion: 1,
+      id: "fullscreen-ui",
+      title: "全屏预览渲染测试",
+      nodes: [
+        {
+          id: "N1",
+          type: "task",
+          title: "带附件节点",
+          status: "active",
+          attachments: [{ path: "docs/features/attachments.md", title: "附件规范" }]
+        }
+      ],
+      edges: []
+    };
+
+    useWorkbenchStore.setState({
+      graph,
+      graphHash: "h1",
+      workspaceRoot: "C:\\aProject\\tchain",
+      selectedNodeId: "N1",
+      previewHistory: [{ path: "docs/features/attachments.md", title: "附件规范" }],
+      previewIndex: 0,
+      previewFullscreen: false
+    });
+
+    const normalHtml = renderToStaticMarkup(createElement(InspectorDrawer));
+    expect(normalHtml).toContain('aria-label="全屏查看"');
+    expect(normalHtml).toContain('aria-pressed="false"');
+    expect(normalHtml).toContain('data-fullscreen="false"');
+    expect(normalHtml).toContain('title="关闭预览 (Esc)"');
+    expect(normalHtml).not.toContain("tc-md-pane-fullscreen");
+    expect(normalHtml).not.toContain("tc-right-dock-fullscreen");
+
+    useWorkbenchStore.setState({ previewFullscreen: true });
+    const fullscreenHtml = renderToStaticMarkup(createElement(InspectorDrawer));
+    expect(fullscreenHtml).toContain("tc-right-dock-fullscreen");
+    expect(fullscreenHtml).toContain("tc-md-pane-fullscreen");
+    expect(fullscreenHtml).toContain('role="dialog"');
+    expect(fullscreenHtml).toContain('aria-modal="true"');
+    expect(fullscreenHtml).toContain('data-fullscreen="true"');
+    expect(fullscreenHtml).toContain('aria-label="退出全屏查看"');
+    expect(fullscreenHtml).toContain('aria-pressed="true"');
+    expect(fullscreenHtml).toContain('title="退出全屏查看 (Esc)"');
+    expect(fullscreenHtml).toContain("退出全屏");
+    expect(fullscreenHtml).toContain('title="关闭预览"');
+
+    // Fullscreen overlay classes are also applied while review drawer is active
+    useWorkbenchStore.setState({ reviewTarget: { kind: "patch", patchId: "p1" } });
+    const reviewFullscreenHtml = renderToStaticMarkup(createElement(InspectorDrawer));
+    expect(reviewFullscreenHtml).toContain("tc-right-dock-fullscreen");
+    expect(reviewFullscreenHtml).toContain("tc-md-pane-fullscreen");
+  });
 });

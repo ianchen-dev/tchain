@@ -72,6 +72,7 @@ export function InspectorDrawer() {
   const view = useWorkbenchStore((s) => s.view);
   const collapsed = useWorkbenchStore((s) => s.collapsedByView[s.view]);
   const previewIndex = useWorkbenchStore((s) => s.previewIndex);
+  const previewFullscreen = useWorkbenchStore((s) => s.previewFullscreen);
   const reviewTarget = useWorkbenchStore((s) => s.reviewTarget);
   const historyOpen = useWorkbenchStore((s) => s.historyOpen);
   const mutating = useWorkbenchStore((s) => s.mutating);
@@ -167,7 +168,9 @@ export function InspectorDrawer() {
   // Yield right dock to PatchReviewDrawer or HistoryDrawer when active
   if (reviewTarget !== null || historyOpen) {
     return hasPreview ? (
-      <aside className="tc-right-dock">
+      <aside
+        className={`tc-right-dock ${previewFullscreen ? "tc-right-dock-fullscreen" : ""}`.trim()}
+      >
         <MarkdownPreview />
       </aside>
     ) : null;
@@ -375,7 +378,11 @@ export function InspectorDrawer() {
   const isConfirmingDelete = Boolean(node && confirmDeleteNodeId === node.id);
 
   return (
-    <aside className={`tc-right-dock ${hasPreview ? "tc-right-dock-wide" : ""}`}>
+    <aside
+      className={`tc-right-dock ${hasPreview ? "tc-right-dock-wide" : ""} ${
+        hasPreview && previewFullscreen ? "tc-right-dock-fullscreen" : ""
+      }`.trim()}
+    >
       {hasPreview && <MarkdownPreview />}
 
       {node && (

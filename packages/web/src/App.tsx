@@ -229,6 +229,10 @@ export function App() {
         const st = useWorkbenchStore.getState();
         if (st.commandPaletteOpen) {
           st.setCommandPaletteOpen(false);
+        } else if (st.workspaceModalMode) {
+          st.setWorkspaceModalMode(null);
+        } else if (st.previewIndex >= 0 && st.previewFullscreen) {
+          st.setPreviewFullscreen(false);
         } else if (st.previewIndex >= 0) {
           st.closePreviewDoc();
         } else if (st.reviewTarget) {
@@ -248,6 +252,9 @@ export function App() {
       if (inInput) return;
 
       const st = useWorkbenchStore.getState();
+      if (st.previewIndex >= 0 && st.previewFullscreen) {
+        return;
+      }
       if (e.altKey && e.key === "ArrowLeft" && st.graphNavStack.length > 0) {
         e.preventDefault();
         void st.returnToGraph();
