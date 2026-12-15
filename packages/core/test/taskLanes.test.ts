@@ -90,7 +90,16 @@ describe("computeTaskLanes", () => {
     // Total lanes: decisions, core, cloud, proxy, crawl-twins, verify(join), ext(indep), done-baseline = 8
     expect(res.lanes).toHaveLength(8);
     expect(res.summary.activeOrPendingLanes).toBe(7);
+    expect(res.summary.parallelLanes).toBe(4);
+    expect(res.summary.waitingLanes).toBe(2);
+    expect(res.summary.joinLanes).toBe(1);
     expect(res.summary.doneLanes).toBe(1);
+    expect(
+      res.summary.parallelLanes +
+        res.summary.waitingLanes +
+        res.summary.joinLanes +
+        res.summary.doneLanes
+    ).toBe(res.summary.totalLanes);
     expect(res.summary.doneLeaves).toBe(2);
 
     const laneOf = (nodeId: string) => {
@@ -115,10 +124,11 @@ describe("computeTaskLanes", () => {
     expect(crawlTwinsLane.blockedByLaneIndices).toContain(coreLane.laneIndex);
     expect(res.nodeToLaneIndex.has("M_CRAWL")).toBe(false);
 
-    // Verification is detected as convergence join lane
+    // Verification is detected as convergence join lane (non-parallelizable)
     const verifyLane = laneOf("V1");
     expect(verifyLane.nodeIds).toEqual(["V1", "V2"]);
     expect(verifyLane.kind).toBe("join");
+    expect(verifyLane.isParallelizable).toBe(false);
     expect(verifyLane.isIndependentBranch).toBe(false);
     expect(verifyLane.blockedByLaneIndices.length).toBeGreaterThanOrEqual(4);
 
@@ -126,6 +136,7 @@ describe("computeTaskLanes", () => {
     const extLane = laneOf("F1");
     expect(extLane.nodeIds).toEqual(["F1", "F2", "F3", "F4"]);
     expect(extLane.kind).toBe("ready");
+    expect(extLane.isParallelizable).toBe(true);
     expect(extLane.isIndependentBranch).toBe(true);
     expect(extLane.unblocksLaneIndices).toEqual([]);
 
@@ -133,12 +144,14 @@ describe("computeTaskLanes", () => {
     const doneLane = laneOf("D_BASE1");
     expect(doneLane.nodeIds).toEqual(["D_BASE1", "D_BASE2"]);
     expect(doneLane.kind).toBe("done");
+    expect(doneLane.isParallelizable).toBe(false);
     expect(doneLane.laneIndex).toBe(res.lanes.length);
 
     // Unfinished decisions grouped cleanly
     const decLane = laneOf("D_OPEN1");
     expect(decLane.nodeIds).toEqual(["D_OPEN1", "D_OPEN2"]);
     expect(decLane.kind).toBe("active");
+    expect(decLane.isParallelizable).toBe(true);
   });
 
   it("cuts cross-stream joins on flat containerless DAGs while preserving local diamonds", () => {
@@ -245,5 +258,62 @@ describe("computeTaskLanes", () => {
       expect(res.leafToColumnIndex.get(l0Id)).toBe(l0Stage!.columnIndex);
     }
     expect(l0Stage!.launchableCount).toBe(5);
+  });
+
+  it("excludes convergence join lanes from parallelLanes even when launchable leaf count equals unfinished lane count, and detects join lanes with done prefixes", () => {
+    const graph: Graph = {
+      schemaVersion: 1,
+      id: "join-not-parallel",
+      title: "Join Lane Not Parallel",
+      nodes: [
+        { id: "ROOT", type: "goal", title: "Root" },
+        { id: "ARCH", parentId: "ROOT", type: "option", title: "架构定案", status: "done" },
+        // Lane 1: 1 ready leaf
+        { id: "M_COMPAT", parentId: "ROOT", type: "task", title: "主流程" },
+        { id: "K1", parentId: "M_COMPAT", type: "task", title: "K1", status: "todo" },
+        { id: "K2", parentId: "M_COMPAT", type: "task", title: "K2", status: "todo" },
+        // Lane 2: 2 twin ready leaves (same external pred ARCH & external succs K2/V1) -> 1 lane, 2 ready leaves
+        { id: "M_CRAWL", parentId: "ROOT", type: "task", title: "采集器" },
+        { id: "C_A", parentId: "M_CRAWL", type: "task", title: "C_A", status: "todo" },
+        { id: "C_B", parentId: "M_CRAWL", type: "task", title: "C_B", status: "todo" },
+        // Lane 3: 1 ready leaf
+        { id: "M_FIN", parentId: "ROOT", type: "task", title: "财报线" },
+        { id: "F1", parentId: "M_FIN", type: "task", title: "F1", status: "todo" },
+        { id: "F2", parentId: "M_FIN", type: "task", title: "F2", status: "todo" },
+        // Lane 4: Convergence join lane with a done prefix node
+        { id: "M_VERIFY", parentId: "ROOT", type: "task", title: "联调与双路验收" },
+        { id: "V0", parentId: "M_VERIFY", type: "task", title: "V0 预备", status: "done" },
+        { id: "V1", parentId: "M_VERIFY", type: "task", title: "V1 离线回归", status: "todo" },
+        { id: "V2", parentId: "M_VERIFY", type: "milestone", title: "V2 双路结案", status: "todo" }
+      ],
+      edges: [
+        { source: "ARCH", target: "C_A", kind: "depends_on" },
+        { source: "ARCH", target: "C_B", kind: "depends_on" },
+        { source: "K1", target: "K2", kind: "depends_on" },
+        { source: "C_A", target: "K2", kind: "depends_on" },
+        { source: "C_B", target: "K2", kind: "depends_on" },
+        { source: "F1", target: "F2", kind: "depends_on" },
+        { source: "V0", target: "V1", kind: "flow" },
+        { source: "K2", target: "V1", kind: "depends_on" },
+        { source: "C_A", target: "V1", kind: "depends_on" },
+        { source: "C_B", target: "V1", kind: "depends_on" },
+        { source: "V1", target: "V2", kind: "depends_on" },
+        { source: "F2", target: "V2", kind: "depends_on" }
+      ]
+    };
+
+    const res = computeTaskLanes(graph);
+    // 4 unfinished lanes total, 4 launchable leaves (K1, C_A, C_B, F1),
+    // but ONLY 3 parallelizable lanes (M_VERIFY is a join lane and must NOT be counted as parallel!)
+    expect(res.summary.activeOrPendingLanes).toBe(4);
+    expect(res.summary.launchableNowCount).toBe(4);
+    expect(res.summary.parallelLanes).toBe(3);
+    expect(res.summary.joinLanes).toBe(1);
+    expect(res.summary.waitingLanes).toBe(0);
+
+    const verifyLane = res.lanes.find((l) => l.containerId === "M_VERIFY")!;
+    expect(verifyLane.kind).toBe("join");
+    expect(verifyLane.isParallelizable).toBe(false);
+    expect(verifyLane.blockedByLaneIndices).toHaveLength(3);
   });
 });

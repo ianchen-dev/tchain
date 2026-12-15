@@ -204,7 +204,7 @@ export function TopBar() {
             title={
               swimlaneMode
                 ? "退出泳道排布，恢复自由拓扑视图"
-                : "切换为横向泳道排布：行=独立任务线，列=拓扑波次（已完成 / L0 → Ln），支持悬浮图例与模块折叠展开"
+                : "切换为横向泳道排布：行=任务线/汇合收口泳道，列=拓扑波次（已完成 / L0 → Ln），支持悬浮图例与模块折叠展开"
             }
             onClick={() => setSwimlaneMode(!swimlaneMode)}
           >

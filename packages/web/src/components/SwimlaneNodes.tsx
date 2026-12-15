@@ -21,14 +21,32 @@ export interface SwimlaneStageNodeData extends Record<string, unknown> {
   headerHeight: number;
 }
 
+function formatRowWaitLanes(indices: number[]): string {
+  if (indices.length === 0) return "上游";
+  if (indices.length <= 2) {
+    return indices.map((i) => `#${i}`).join("/");
+  }
+  return `${indices
+    .slice(0, 2)
+    .map((i) => `#${i}`)
+    .join("/")}等${indices.length}线`;
+}
+
 function formatRowStatus(lane: TaskLaneItem): { text: string; tone: string } {
+  const launchableInLane = lane.counts.active + lane.counts.ready;
   switch (lane.kind) {
     case "done":
       return { text: "已完结", tone: "done" };
     case "active":
-      return { text: "进行中", tone: "active" };
+      return {
+        text: launchableInLane >= 2 ? `进行中 · ${launchableInLane} 项` : "进行中",
+        tone: "active"
+      };
     case "ready":
-      return { text: "可立即开工", tone: "ready" };
+      return {
+        text: lane.counts.ready >= 2 ? `可立即开工 · ${lane.counts.ready} 项` : "可立即开工",
+        tone: "ready"
+      };
     case "blocked":
       return { text: "阻塞中", tone: "blocked" };
     case "join":
@@ -36,9 +54,7 @@ function formatRowStatus(lane: TaskLaneItem): { text: string; tone: string } {
     case "waiting": {
       const waits =
         lane.blockedByLaneIndices.length > 0
-          ? `等 ${lane.blockedByLaneIndices.slice(0, 2).map((i) => `#${i}`).join("/")}${
-              lane.blockedByLaneIndices.length > 2 ? "…" : ""
-            }`
+          ? `等 ${formatRowWaitLanes(lane.blockedByLaneIndices)}`
           : "待上游";
       return { text: waits, tone: "waiting" };
     }
@@ -71,7 +87,9 @@ export const SwimlaneRowNode = memo(function SwimlaneRowNode(props: NodeProps) {
     <div
       className={`tc-swimlane-row ${selected ? "tc-swimlane-row-selected" : ""} ${
         dimmed ? "tc-swimlane-row-dimmed" : ""
-      } ${lane.kind === "done" ? "tc-swimlane-row-done" : ""}`}
+      } ${lane.kind === "done" ? "tc-swimlane-row-done" : ""} ${
+        lane.kind === "join" ? "tc-swimlane-row-join" : ""
+      }`}
       style={{
         width: "100%",
         height: "100%",
@@ -100,9 +118,17 @@ export const SwimlaneRowNode = memo(function SwimlaneRowNode(props: NodeProps) {
         }}
         onMouseEnter={() => onHoverLane(lane.laneIndex)}
         onMouseLeave={() => onHoverLane(null)}
-        title={`任务线 #${lane.laneIndex}：${lane.title}\n点击${
-          selected ? "显示全部泳道" : "独显该泳道"
-        }`}
+        title={
+          lane.kind === "join"
+            ? `汇合收口泳道 #${lane.laneIndex}：${lane.title}\n不可并行（等待 ${
+                lane.blockedByLaneIndices.length > 0
+                  ? lane.blockedByLaneIndices.map((i) => `#${i}`).join("、")
+                  : "上游"
+              } 完成）\n点击${selected ? "显示全部泳道" : "独显该泳道"}`
+            : `任务线 #${lane.laneIndex}：${lane.title}\n点击${
+                selected ? "显示全部泳道" : "独显该泳道"
+              }`
+        }
       >
         <div className="tc-swimlane-row-top">
           <span
@@ -113,6 +139,9 @@ export const SwimlaneRowNode = memo(function SwimlaneRowNode(props: NodeProps) {
             {lane.kind === "done" && <Check size={9} strokeWidth={3} />}
           </span>
           <span className={`tc-lane-tag tc-lane-tag-${status.tone}`}>{status.text}</span>
+          {lane.kind === "join" && (
+            <span className="tc-lane-tag tc-lane-tag-nonparallel">不可并行</span>
+          )}
           {lane.isIndependentBranch && (
             <span className="tc-lane-tag tc-lane-tag-indep">独立</span>
           )}
@@ -137,6 +166,9 @@ export const SwimlaneRowNode = memo(function SwimlaneRowNode(props: NodeProps) {
         <div className="tc-swimlane-row-stats">
           <strong>{lane.counts.total} 项</strong>
           {countsParts.length > 0 && <span>· {countsParts.join(" / ")}</span>}
+          {lane.kind === "join" && lane.blockedByLaneIndices.length > 0 && (
+            <span>· 等 {formatRowWaitLanes(lane.blockedByLaneIndices)}</span>
+          )}
         </div>
       </div>
 
@@ -162,7 +194,7 @@ export const SwimlaneStageNode = memo(function SwimlaneStageNode(props: NodeProp
         <div className="tc-swimlane-stage-title">{stage.label}</div>
         <div className="tc-swimlane-stage-sub">
           {isL0
-            ? `${stage.launchableCount} 项立即可并行`
+            ? `${stage.launchableCount} 项任务可并行`
             : isDone
               ? `${stage.nodeCount} 项已完成`
               : `${stage.nodeCount} 项任务`}

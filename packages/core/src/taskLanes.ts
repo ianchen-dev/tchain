@@ -31,6 +31,8 @@ export interface TaskLaneItem {
   containerId?: string;
   /** Operational state classification */
   kind: TaskLaneKind;
+  /** True when this lane currently has active or ready tasks and can run in parallel now (excludes join/waiting/blocked/done) */
+  isParallelizable: boolean;
   /** True when this lane has unfinished work, is not a multi-lane join gate, and blocks no other unfinished lane */
   isIndependentBranch: boolean;
   /** True when at least one unfinished node in this lane lies on a primary critical path */
@@ -56,6 +58,12 @@ export interface TaskLaneItem {
 export interface TaskLanesSummary {
   totalLanes: number;
   activeOrPendingLanes: number;
+  /** Number of lanes currently actionable in parallel (kind === "active" | "ready") */
+  parallelLanes: number;
+  /** Number of convergence/closing lanes waiting for >=2 upstream lanes (kind === "join") */
+  joinLanes: number;
+  /** Number of non-join lanes currently waiting on upstream or blocked (kind === "waiting" | "blocked") */
+  waitingLanes: number;
   doneLanes: number;
   launchableNowCount: number;
   peakParallelWidth: number;
@@ -411,6 +419,9 @@ export function computeTaskLanes(
       summary: {
         totalLanes: 0,
         activeOrPendingLanes: 0,
+        parallelLanes: 0,
+        joinLanes: 0,
+        waitingLanes: 0,
         doneLanes: 0,
         launchableNowCount: 0,
         peakParallelWidth: 0,
@@ -448,6 +459,9 @@ export function computeTaskLanes(
       summary: {
         totalLanes: 0,
         activeOrPendingLanes: 0,
+        parallelLanes: 0,
+        joinLanes: 0,
+        waitingLanes: 0,
         doneLanes: 0,
         launchableNowCount: 0,
         peakParallelWidth: 0,
@@ -772,6 +786,7 @@ export function computeTaskLanes(
     blockedByDrafts: Set<number>;
     unblocksDrafts: Set<number>;
     kind: TaskLaneKind;
+    isParallelizable: boolean;
     isIndependentBranch: boolean;
   }
 
@@ -866,9 +881,20 @@ export function computeTaskLanes(
     const blockedByDrafts = new Set<number>();
     const entryBlockedByDrafts = new Set<number>();
     const unblocksDrafts = new Set<number>();
-    const entrySet = new Set(entryNodeIds);
+    const unfinishedInLaneSet = new Set(unfinishedInLane);
+    const unfinishedEntrySet = new Set<string>();
     for (const id of unfinishedInLane) {
-      const isEntry = entrySet.has(id);
+      let hasLocalUnfinishedPred = false;
+      for (const p of unfinishedDag.inducedPreds.get(id) ?? []) {
+        if (unfinishedInLaneSet.has(p)) {
+          hasLocalUnfinishedPred = true;
+          break;
+        }
+      }
+      if (!hasLocalUnfinishedPred) unfinishedEntrySet.add(id);
+    }
+    for (const id of unfinishedInLane) {
+      const isEntry = unfinishedEntrySet.has(id);
       for (const p of unfinishedDag.inducedPreds.get(id) ?? []) {
         const pDraft = leafToDraftIdx.get(p);
         if (pDraft !== undefined && pDraft !== draftIdx) {
@@ -890,7 +916,8 @@ export function computeTaskLanes(
     if (counts.unfinished === 0) {
       kind = "done";
     } else if (
-      entryBlockedByDrafts.size >= 2 &&
+      (entryBlockedByDrafts.size >= 2 ||
+        (blockedByDrafts.size >= 2 && unblocksDrafts.size === 0)) &&
       counts.active === 0 &&
       counts.ready === 0
     ) {
@@ -904,6 +931,8 @@ export function computeTaskLanes(
     } else {
       kind = "waiting";
     }
+
+    const isParallelizable = kind === "active" || kind === "ready";
 
     const isIndependentBranch =
       counts.unfinished > 0 &&
@@ -924,6 +953,7 @@ export function computeTaskLanes(
       blockedByDrafts,
       unblocksDrafts,
       kind,
+      isParallelizable,
       isIndependentBranch
     };
   });
@@ -1016,6 +1046,7 @@ export function computeTaskLanes(
       title: item.draft.title,
       ...(item.draft.containerId ? { containerId: item.draft.containerId } : {}),
       kind: item.kind,
+      isParallelizable: item.isParallelizable,
       isIndependentBranch,
       onCriticalPath: item.onCriticalPath,
       nodeIds: item.nodeIds,
@@ -1179,6 +1210,11 @@ export function computeTaskLanes(
 
   // 11. Build summary
   const doneLanes = lanes.filter((l) => l.kind === "done").length;
+  const parallelLanes = lanes.filter((l) => l.isParallelizable).length;
+  const joinLanes = lanes.filter((l) => l.kind === "join").length;
+  const waitingLanes = lanes.filter(
+    (l) => l.kind === "waiting" || l.kind === "blocked"
+  ).length;
   const doneLeaves = doneLeafIds.length;
 
   return {
@@ -1192,6 +1228,9 @@ export function computeTaskLanes(
     summary: {
       totalLanes: lanes.length,
       activeOrPendingLanes: lanes.length - doneLanes,
+      parallelLanes,
+      joinLanes,
+      waitingLanes,
       doneLanes,
       launchableNowCount: unfinishedDag.counts.active + unfinishedDag.counts.ready,
       peakParallelWidth,
