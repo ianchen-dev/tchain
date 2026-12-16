@@ -1,7 +1,8 @@
 # tchain「AI 上下文复制 & MCP 变更协作」优化需求文档
 
-- **文档版本**：v1.0
+- **文档版本**：v1.1（已实施，commit `2e0363b`）
 - **创建日期**：2026-12-14
+- **更新日期**：2026-12-16
 - **涉及仓库**：`tchain`（`packages/core` / `packages/web` / `packages/server`）
 - **需求来源**：真实项目（`finance-news-flash` / `announcement-source-replacement` 节点 `Q6` 决策变更）中，用户通过工作台向带 `tchain-mcp` 的 AI Agent 发起图谱变更与文档同步的端到端复盘。
 
@@ -259,24 +260,29 @@ flowchart TD
 
 ---
 
-## 六、实施范围与验收标准
+## 六、实施范围、落地决策与验收状态
+
+### 落地细节补充
+
+- **双模式默认选项与持久化**：Web 端 Split Button 首次默认选中 **`full-collapsed`（复制完整 AI 上下文 · 6 段简报，默认折叠远端附件备注）**，与旧版主按钮保持行为兼容；用户任选模式后写入 `localStorage`（键名 `tchain:inspector-context-copy-mode`），后续主按钮一键复用上次选择。
+- **HTTP 接口一致性**：除 MCP `get_node_context` 与 Web 前端外，HTTP `GET /api/graphs/:id/context`（`packages/server/src/server.ts`）亦同步透传 `workspaceId`。
+- **MCP 工具总数**：由 10 个扩展至 **11 个**（`list_workspaces` + 9 个只读发现/编译工具 + 1 个提案写入工具 `propose_graph_patch`），仍严格不暴露直接写图工具。
 
 ### 涉及模块与文件
 
 | 模块 | 文件 | 变更内容 |
 | :--- | :--- | :--- |
-| `@tchain/core` | `packages/core/src/context.ts` | R1 元信息头、R2 轻量锚点编译函数、R3 子树对外边计算与渲染、R4 `distance` 字段与远端附件折叠 |
-| `@tchain/core` | `packages/core/src/index.ts` | 导出新增类型与轻量锚点编译函数 |
-| `@tchain/web` | `packages/web/src/components/InspectorDrawer.tsx`（及配套样式） | R2 双模式 Split Button（主操作 + 下拉菜单 + 模式记忆）、R4 传入 `workspaceId` 与 `collapseRemoteEvidence: true` |
-| `@tchain/server` | `packages/server/src/mcp.ts` & `instructions.md` | R5a 新增 `get_nodes` 工具；R5b `search_nodes` 支持 `graphId` 可选；`get_node_context` 透传 `workspaceId`；同步更新 MCP 使用指引 |
-| 测试 | `packages/core` / `packages/server` 单测 | 覆盖容器子树对外边、远端附件折叠、轻量锚点输出、`get_nodes` 批量/字段裁剪/`notFoundIds`、`search_nodes` 跨图与精确 ID 排序 |
+| `@tchain/core` | [`packages/core/src/context.ts`](../../packages/core/src/context.ts) | R1 元信息头、R2 `compileNodeAnchor` 轻量锚点编译器、R3 `computeSubtreeExternalEdges` 子树对外边计算与渲染、R4 `distance` 字段与 `collapseRemoteEvidence` 远端附件折叠 |
+| `@tchain/web` | [`packages/web/src/utils/contextCopy.ts`](../../packages/web/src/utils/contextCopy.ts)、[`InspectorDrawer.tsx`](../../packages/web/src/components/InspectorDrawer.tsx)、[`styles.css`](../../packages/web/src/styles.css) | R2 三模式 Split Button（主操作 + 下拉菜单 + `localStorage` 模式记忆）、R4 透传 `workspaceId` 与默认 `collapseRemoteEvidence: true` |
+| `@tchain/server` | [`packages/server/src/mcp.ts`](../../packages/server/src/mcp.ts)、[`server.ts`](../../packages/server/src/server.ts) | R5a 新增 `get_nodes` 批量读取工具；R5b `search_nodes` 支持 `graphId` 可选与精确 ID 置顶；`get_node_context` 与 HTTP `/graphs/:id/context` 透传 `workspaceId`；更新 `TCHAIN_MCP_INSTRUCTIONS` |
+| 测试 | [`packages/core/test/context.test.ts`](../../packages/core/test/context.test.ts)、[`packages/web/test/contextCopy.test.ts`](../../packages/web/test/contextCopy.test.ts)、[`packages/server/test/mcpContextTools.test.ts`](../../packages/server/test/mcpContextTools.test.ts) 等 | 覆盖容器子树对外边、远端附件折叠、轻量锚点输出、双模式持久化、`get_nodes` 批量/字段裁剪/`notFoundIds`/`pendingPatches`、`search_nodes` 跨图与精确 ID 排序（42 个测试文件、294 条用例全部通过） |
 
 ### 验收标准（Definition of Done）
 
-1. **R1**：在 Web 端点击复制后，剪贴板前 3 行包含精确的 `workspace`、`graphId`、`nodeId`、`type`、`status`。
-2. **R2**：节点详情面板支持一键复制默认模式，且可通过下拉菜单切换「完整上下文（折叠远端附件）」「完整上下文（展开全部附件）」「轻量 MCP 锚点」；轻量锚点对典型决策节点的输出控制在 ~400 tokens 以内。
-3. **R3**：对含跨容器依赖边的容器节点（如 `Q6`）编译上下文或锚点时，`⑤` 段准确列出 `Q6_1 → Q_COMPAT_1` 等子树对外出入边；叶节点与无跨边容器不输出空小节。
-4. **R4**：开启 `collapseRemoteEvidence: true` 时，`distance <= 1` 附件保留完整 `note`，`distance >= 2` 附件折叠为无 `note` 的紧凑索引列表；关闭时与旧输出完全一致。
-5. **R5**：
-   - 调用 `get_nodes(graphId, nodeIds)` 可单次返回最多 50 个节点的精确原始字段、派生状态、出入边及子树对外边，缺失 ID 显式归入 `notFoundIds`；
-   - 省略 `graphId` 调用 `search_nodes(query="Q6")` 可跨工作区全部有效图谱返回结果，精确匹配 `id` 的条目置顶，且传入 `graphId` 时保持原契约 100% 向后兼容。
+- [x] **R1**：在 Web 端点击复制后，剪贴板前 3 行包含精确的 `workspace`、`graphId`、`nodeId`、`type`、`status`（状态继承时显式注明 `inherited from ...`）。
+- [x] **R2**：节点详情面板支持一键复制默认模式，且可通过下拉菜单切换「完整上下文（折叠远端附件）」「完整上下文（展开全部附件）」「轻量 MCP 锚点」并持久化至 `localStorage`；轻量锚点对典型决策节点的输出控制在 ~400 tokens 以内。
+- [x] **R3**：对含跨容器依赖边的容器节点（如 `Q6`）编译上下文或锚点时，`⑤` 段准确列出 `Q6_1 → Q_COMPAT_1` 等子树对外出入边；叶节点与无跨边容器不输出空小节。
+- [x] **R4**：开启 `collapseRemoteEvidence: true` 时，`distance <= 1` 附件保留完整 `note`，`distance >= 2` 附件折叠为无 `note` 的紧凑索引列表（超 10 条截断提示）；关闭时与旧输出完全一致。
+- [x] **R5**：
+  - 调用 `get_nodes(graphId, nodeIds)` 可单次返回最多 50 个节点的精确原始字段、派生状态、出入边及子树对外边，支持 `fields` 子集与 `includeEdges`，缺失 ID 显式归入 `notFoundIds` 并附带命中的 `pendingPatches` 摘要；
+  - 省略 `graphId` 调用 `search_nodes(query="Q6")` 可跨工作区全部有效图谱返回结果，精确匹配 `id` 的条目置顶，且传入 `graphId` 时保持原契约 100% 向后兼容。

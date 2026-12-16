@@ -311,9 +311,11 @@ export interface GraphNavEntry {
    - Markdown 输出中：
      - 在「⑤ 当前任务与邻接节点」的目标节点详情下，若存在 `linkedGraph`，增加一行明确引导：
        `- 关联子图谱：\`<graphId>\`（锚点：\`<nodeId>\`）— 可调用 \`get_graph_overview("<graphId>")\` 或 \`get_node_context("<graphId>", "<nodeId>")\` 获取子图详情`（无 `nodeId` 时省略锚点与后半句）；
-     - 决策来路、邻接节点或子节点存在 `linkedGraph` 时，行内附注 `[子图谱: <graphId>]`（有 `nodeId` 时为 `[子图谱: <graphId>#<nodeId>]`）。
+     - 决策来路、邻接节点或子节点存在 `linkedGraph` 时，行内附注 `[子图谱: <graphId>]`（有 `nodeId` 时为 `[子图谱: <graphId>#<nodeId>]`）；
+   - 轻量 MCP 锚点编译函数 `compileNodeAnchor` 同步保留上述 `linkedGraph` 字段与行内标注（详见 [AI 上下文复制 & MCP 变更协作优化](./ai-context-and-mcp.md)）。
 2. **MCP 工具（`packages/server/src/mcp.ts`）**：
    - `get_graph_overview` 输出节点概览时保留 `linkedGraph` 字段（如有），便于 Agent 在浏览主图时发现可下钻的子图谱；
+   - `get_nodes` 批量读取原始节点时完整返回 `linkedGraph` 原始字段（支持在 `fields` 中显式筛选）；
    - `propose_graph_patch` 自动支持通过 `add_node` / `update_node` 设置或清除 `linkedGraph`，并执行 §7.3 的工作区级 `resolveLinkedGraph` 校验返回对应 warning；
    - `list_graphs` 同步返回新增的 `derivedStatus` 与 `lastUpdatedAt`。
 

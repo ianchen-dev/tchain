@@ -1,7 +1,7 @@
 # 思维链决策工作台（ThoughtChain Workbench）产品需求文档（PRD）
 
-> **文档状态**：v1.9（新增「多工作区统一枢纽与单 MCP 路由（Multi-Workspace Hub & Unified MCP）」独立功能规范并从主 PRD 抽离服务实例与 MCP 路由细则）  
-> **更新日期**：2026-12-06  
+> **文档状态**：v1.10（新增「AI 上下文复制 & MCP 变更协作优化」独立功能规范：机读定位元信息、前端双模式 Split Button 轻量 MCP 锚点、容器子树对外边摘要、远端附件折叠、MCP `get_nodes` 批量读原值与跨图 `search_nodes`）  
+> **更新日期**：2026-12-16  
 > **参考样板**：`新需求-思维链图.md`（业务仓库 `finance-news-flash/docs/feature/个股公告分析管道/全市场公告采集解析与多空分析/新需求-思维链图.md`）  
 > **0 号样板图**：[fixtures/announcement-pipeline.tgraph.json](../fixtures/announcement-pipeline.tgraph.json)  
 > **目标平台**：PC 桌面端浏览器（个人本机使用 + 现场投屏汇报）+ CLI / MCP 协议
@@ -19,6 +19,7 @@
 | v1.7 | 新增独立功能规范 [变更提案（Patch）审查与生命周期管理](./features/patch.md)：系统收拢 Patch 数据模型、依赖联动勾选、轻量 Rebase 冲突检测、归档可靠性与 Windows 中文路径加固、审阅画布智能定位，以及**版本回退与 Patch 状态同步**机制（回退至提案应用前版本时自动恢复至 Patch 区待审，覆盖部分应用、多提案与反向回退） |
 | v1.8 | 新增独立功能规范 [任务与架构解耦诊断（Task Decoupling Brief）](./features/task-decoupling.md)：零 `.tgraph.json` Schema 变更，以“卡点风险性质”为分水岭明确与排期工具的边界及联动；补全结构诊断第四象限确定性编译器 `compileDecouplingBrief` / `compileWorkspaceDecouplingBrief`（反事实瓶颈边增益、容器级大坝边、单点门神与支流画像）、自描述 MCP `get_decoupling_brief` + `decouple_tasks` Prompt（强制“先提案审阅、再提 Patch”两阶段协作）、CLI `tchain decouple-brief`、HTTP API 与 Web 顶栏「AI 素材」第三枚轻 Tab |
 | v1.9 | 新增独立功能规范 [多工作区统一枢纽与单 MCP 路由（Multi-Workspace Hub & Unified MCP）](./features/multi-workspace.md)（已实施，commit `7d1a2af`）：零 `.tgraph.json` Schema 变更，将多工作区服务管理与单 MCP 路由细则从主 PRD 抽离独立维护；收敛为单一全局本地 Hub（默认 `4377`）+ Web 顶栏「工作区 / 图谱」双级切换与跨工作区待审 Patch 实时提醒；提供全局共享 HTTP `/mcp`（按 `workspace` ID/路径精确路由 + `list_workspaces` + 写前防歧义门禁）与同端口硬绑定 `/w/:wsId/mcp`，保留 `--isolated` 开发自举隔离模式 |
+| v1.10 | 新增独立功能规范 [AI 上下文复制 & MCP 变更协作优化](./features/ai-context-and-mcp.md)（已实施，commit `2e0363b`）：零 `.tgraph.json` Schema 变更，为上下文 Markdown 顶部注入机读定位行（`workspace`/`graphId`/`nodeId`/`type`/`status`）；`⑤` 段补齐容器子树对外边摘要；`⑥` 段保留证据距离并支持远端附件折叠；新增 `compileNodeAnchor` 与前端节点详情双模式 Split Button（完整上下文折叠/全量 + 轻量 MCP 锚点，`localStorage` 记忆）；MCP 扩展至 11 个工具（新增 `get_nodes` 批量读原始字段与边，`search_nodes` 支持省略 `graphId` 跨全工作区检索且精确 ID 置顶） |
 
 ---
 
@@ -446,7 +447,8 @@ flowchart LR
 | `canonicalize(graph)` / `hash(graph)` | 规范化序列化与 `sha256` |
 | `project(graph, viewState)` | 投影流水线（§6.1） |
 | `focus(graph)` | 焦点集合（§6.3） |
-| `compileContext(graph, nodeId, opts)` | 上下文编译器（§7.5） |
+| `compileContext(graph, nodeId, opts)` | 6 段上下文编译器（含机读元信息头、容器子树对外边摘要、远端附件距离与折叠，详见 §7.5 与 [AI 上下文复制 & MCP 变更协作](./features/ai-context-and-mcp.md)） |
+| `compileNodeAnchor(graph, nodeId, opts)` / `computeSubtreeExternalEdges(derived, nodeId)` | 面向 MCP Agent 的轻量节点锚点编译器与容器跨边界对外边汇总（详见 [AI 上下文复制 & MCP 变更协作](./features/ai-context-and-mcp.md)） |
 | `compileActivity(graph, opts)` / `compileWorkspaceActivity(graphs, opts)` | 时间窗活动简报与周报素材编译（详见 [周报自动生成](./features/weekly-report.md)） |
 
 ### 7.2 原子操作集合（5 种）
@@ -522,29 +524,32 @@ flowchart LR
 
 ### 7.5 MCP Server 工具清单
 
-> **部署形态与多工作区路由索引**：单一全局 Hub 进程管理、共享 HTTP MCP（`/mcp` 与 `/w/:wsId/mcp`）、新增 `list_workspaces` 工具、全工具可选 `workspace` 参数（支持 ID 与本地路径）、写前防歧义门禁以及 `--isolated` 隔离模式等完整规范已抽离至独立文档 [多工作区统一枢纽与单 MCP 路由（Multi-Workspace Hub & Unified MCP）](./features/multi-workspace.md)。
+> **部署形态、多工作区路由与上下文协同索引**：单一全局 Hub 进程管理、共享 HTTP MCP（`/mcp` 与 `/w/:wsId/mcp`）、`list_workspaces` 工具、全工具可选 `workspace` 参数（支持 ID 与本地路径）、写前防歧义门禁以及 `--isolated` 隔离模式见 [多工作区统一枢纽与单 MCP 路由](./features/multi-workspace.md)；上下文机读元信息头、容器子树对外边、远端附件折叠、轻量 MCP 锚点以及 `get_nodes` / 跨图 `search_nodes` 详见 [AI 上下文复制 & MCP 变更协作优化](./features/ai-context-and-mcp.md)。
 
-工具入参 Schema 直接复用 `core` 中的 Zod 定义；工具描述中明确写出“**修改图谱请调用 `propose_graph_patch`，不要直接编辑 `.tgraph.json`**”。
+工具入参 Schema 直接复用 `core` 中的 Zod 定义；工具描述中明确写出“**修改图谱请调用 `propose_graph_patch`，不要直接编辑 `.tgraph.json`**”。当前共暴露 **11 个工具**（1 个工作区发现 + 9 个只读图谱/编译工具 + 1 个提案写入工具）。
 
 #### 只读工具（Context Discovery）
 
 1. `list_graphs()`：所有图谱的元数据、当前哈希、派生汇总状态（`derivedStatus`）、最近更新时间（`lastUpdatedAt`）与焦点节点列表。
 2. `get_graph_overview(graphId, maxDepth?)`：顶层结构、关键决策、进行中分支、已搁置路线概览（节点含 `linkedGraph` 时一并透出）。
-3. `get_node_context(graphId, nodeId, format = "md", maxTokens?)`：**上下文编译器**。默认输出 Markdown，比 JSON 更省 token，固定包含 6 段：
+3. `get_node_context(graphId, nodeId, format = "md", maxTokens?)`：**上下文编译器**。默认输出 Markdown，首行下方附带机读定位元信息（`workspace` / `graphId` / `nodeId` / `type` / `status`），固定包含 6 段：
    - ① **全局目标**：所属的 `goal` 节点及其当前状态；
    - ② **决策来路**：包含链 + 上游 `decision` / `milestone` 节点及其 `conclusion`；
    - ③ **避坑约束**：同级及上游有效状态为 `discarded` 的方案及其否决原因；
    - ④ **可恢复路线**：同级及上游有效状态为 `parked` 的路线及其搁置原因和恢复条件；
-   - ⑤ **当前任务与邻接节点**：节点详情、指标、前置依赖、直接下游（节点含 `linkedGraph` 时附带跨图查询指引）；
-   - ⑥ **关联证据路径**：相关节点挂载的文件相对路径，方便 Agent 直接读取。
+   - ⑤ **当前任务与邻接节点**：节点详情、指标、前置依赖、直接下游、**容器子树对外边摘要**（节点含 `linkedGraph` 时附带跨图查询指引）；
+   - ⑥ **关联证据路径**：按与目标节点距离排序的附件路径（含 `distance`，Web 端默认开启远端附件备注折叠），方便 Agent 直接读取。
 
    超出 `maxTokens` 时，按 ⑥ → ④ → ② 的顺序裁剪远端内容。
-4. `search_nodes(graphId, query, status?)`：按关键词或状态检索节点。
-5. `get_graph_activity(graphId?, since = "7d", until?, format = "md", maxTokens?, includeNext = true)`：时间窗活动简报与周报素材编译；省略 `graphId` 时汇总工作区全部图谱（详见 [周报自动生成](./features/weekly-report.md)）。
+4. `get_nodes(graphId, nodeIds[], fields?, includeEdges = true)`：**批量原始节点读取器**（单次最多 50 个节点）。返回纯 JSON 的节点精确原始字段（支持 `fields` 子集过滤）、`graphHash`、派生状态、直接出入边与容器子树对外边、`notFoundIds` 及命中的待审 Patch 摘要，专用于构造 `propose_graph_patch` 前批量核对多节点原值（详见 [AI 上下文复制 & MCP 变更协作优化](./features/ai-context-and-mcp.md)）。
+5. `search_nodes(graphId?, query, status?)`：按关键词或状态检索节点；省略 `graphId` 时自动扫描工作区全部有效图谱并将精确匹配节点 `id`（大小写不敏感）的结果排在最前。
+6. `get_graph_activity(graphId?, since = "7d", until?, format = "md", maxTokens?, includeNext = true)`：时间窗活动简报与周报素材编译；省略 `graphId` 时汇总工作区全部图谱（详见 [周报自动生成](./features/weekly-report.md)）。
+
+（其余扩展只读工具：`list_workspaces`、`get_planning_brief`、`get_decoupling_brief`、`list_pending_patches`，分别见各自独立功能规范。）
 
 #### 写入提案工具（Patch-Only Mutation）
 
-6. `propose_graph_patch(graphId, title, rationale, ops[])`：
+7. `propose_graph_patch(graphId, title, rationale, ops[])`：
    - 操作集合见 §7.2；节点时间戳（`createdAt` / `updatedAt` / `statusChangedAt`）由系统在用户审查应用时自动维护，Agent 无需在提案 `ops` 中手填；
    - 服务端立即执行完整校验（§5.7）。不合法时返回结构化错误，Agent 可以据此自行修正；合法时写入 `patches/`，并返回 `patchId` 与警告列表；
    - **不提供任何直接写图的 MCP 工具**。

@@ -169,6 +169,7 @@ export const WorkspaceRegistrySchema = z.object({
    - 返回：`{ ok: true, mode, activeWorkspace, hubUrl, workspaces: [{ id, name, root, exists, graphCount, pendingPatchCount, pinned, lastOpenedAt }] }`。
 2. **现有 9 工具统一增加可选参数 `workspace?: string`**：
    - 覆盖：`list_graphs`、`get_graph_overview`、`get_node_context`、`search_nodes`、`get_graph_activity`、`get_planning_brief`、`get_decoupling_brief`、`list_pending_patches`、`propose_graph_patch`；
+   - （后续扩展见 [AI 上下文复制 & MCP 变更协作优化](./ai-context-and-mcp.md)：新增批量读取工具 `get_nodes` 且 `search_nodes` 支持省略 `graphId` 跨全工作区检索，全局 MCP 工具总数增至 **11 个**，均沿用同一 `workspace` 参数与路由规则。）
    - 参数描述：`可选：目标工作区 ID（来自 list_workspaces）或当前项目目录本地路径（如 C:/aProject/my-repo）；省略时在固定路由或单工作区下自动识别`。
    - **返回显式回显工作区身份**：所有 JSON 返回顶层均包含 `workspaceId` 与 `workspaceRoot`；Markdown 文本输出首行元信息注明当前工作区，防止人机双方误判目标仓库。
 3. **结构化错误码**（供 Agent 自修正）：
