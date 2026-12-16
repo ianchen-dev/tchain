@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -62,6 +62,17 @@ const nodeTypes = {
 const edgeTypes = {
   elk: ElkEdge
 };
+
+function captureSwimlanePan(event: PointerEvent<HTMLDivElement>) {
+  if (event.pointerType !== "mouse" || event.button !== 0 || event.shiftKey) return;
+  const target = event.target;
+  if (!(target instanceof Element) || !target.closest(".react-flow__pane")) return;
+  if (target.closest("button, .nopan, .react-flow__handle")) return;
+
+  // Keep hover on the original target while panning. Crossing cards or the legend
+  // otherwise rebuilds the highlights for the whole graph. Up/cancel releases capture.
+  target.setPointerCapture(event.pointerId);
+}
 
 const REVIEW_FOCUS_OPTIONS: Array<{ id: ReviewFocusMode; label: string; title: string }> = [
   { id: "hide", label: "仅变更", title: "只保留本次提案涉及的节点与连线，隐匿其余内容" },
@@ -944,6 +955,8 @@ export function WorkbenchCanvas() {
       )}
 
       <ReactFlow
+        className={swimlaneMode ? "tc-swimlane-flow" : undefined}
+        onPointerDown={swimlaneMode ? captureSwimlanePan : undefined}
         nodes={rfNodes}
         edges={rfEdges}
         nodeTypes={nodeTypes}

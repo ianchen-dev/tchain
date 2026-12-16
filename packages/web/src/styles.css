@@ -4889,6 +4889,17 @@ body,
   overflow: hidden;
 }
 
+/* Keep one composited board ready before the first drag. The Z offset has no
+   perspective and leaves React Flow's inline pan/zoom transform untouched. */
+.tc-swimlane-flow .react-flow__viewport {
+  translate: 0 0 1px;
+}
+
+/* Reuse the raster only during a drag so text stays sharp after zooming. */
+.tc-swimlane-flow .react-flow__pane.dragging .react-flow__viewport {
+  will-change: transform;
+}
+
 .tc-swimlane-stage {
   display: flex;
   flex-direction: column;
