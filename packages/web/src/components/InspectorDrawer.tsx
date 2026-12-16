@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   deriveGraph,
   normalizeMultilineText,
@@ -43,7 +43,9 @@ import { formatFullLocalTime, formatRelativeTime } from "../utils/time.js";
 import { MarkdownPreview } from "./MarkdownPreview.js";
 import { MetricsEditor, type MetricFocusRequest } from "./MetricsEditor.js";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
+import { StatusIcon } from "./StatusIcon.js";
 import { LinkedGraphInspector } from "./LinkedGraphInspector.js";
+import { buildRelationGroupSummary, type RelationGroupSummary } from "../utils/relations.js";
 import {
   buildMetricsPatch,
   createEmptyMetricDraft,
@@ -65,6 +67,129 @@ const STATUS_ORDER: Array<{ id: Status; key: string }> = [
 ];
 
 const TYPE_OPTIONS: NodeType[] = ["goal", "decision", "option", "task", "milestone"];
+
+const RELATION_SUMMARY_ORDER: Array<{
+  key: Status;
+  label: (count: number, total: number) => string;
+}> = [
+  { key: "blocked", label: (c) => `${c} 阻塞` },
+  { key: "active", label: (c) => `${c} 进行中` },
+  { key: "done", label: (c, total) => (c === total ? "全部完成" : `${c} 完成`) },
+  { key: "todo", label: (c) => `${c} 待办` },
+  { key: "parked", label: (c) => `${c} 搁置` },
+  { key: "discarded", label: (c) => `${c} 否决` }
+];
+
+function RelationGroup({
+  title,
+  icon,
+  summary,
+  canEdit,
+  onJumpToNode,
+  onRemoveEdge
+}: {
+  title: string;
+  icon: ReactNode;
+  summary: RelationGroupSummary;
+  canEdit: boolean;
+  onJumpToNode: (id: string) => void;
+  onRemoveEdge: (source: string, target: string) => void;
+}) {
+  const total = summary.items.length;
+  if (total === 0) return null;
+
+  return (
+    <div className="tc-rel-group">
+      <div className="tc-rel-sub">
+        <span className="tc-rel-sub-label">
+          {icon} {title} ({total})
+        </span>
+        {total > 1 && (
+          <div className="tc-rel-summary">
+            {RELATION_SUMMARY_ORDER.map(({ key, label }) => {
+              const count = summary.counts[key];
+              if (count <= 0) return null;
+              return (
+                <span key={key} className={`tc-mini-dot ${key}`}>
+                  {label(count, total)}
+                </span>
+              );
+            })}
+          </div>
+        )}
+      </div>
+      <div className="tc-rel-chips">
+        {summary.items.map((item) => {
+          const peerStatusMeta = item.effectiveStatus ? STATUS_META[item.effectiveStatus] : null;
+          const showNote = Boolean(
+            item.statusNote &&
+              (item.effectiveStatus === "blocked" ||
+                item.effectiveStatus === "parked" ||
+                item.effectiveStatus === "discarded")
+          );
+          const tooltip = [
+            `点击跳转到 ${item.peerId} · ${peerStatusMeta ? peerStatusMeta.label : "未知节点"}${
+              item.inheritedFromId ? `（继承自 ${item.inheritedFromId}）` : ""
+            }`,
+            item.statusNote ? `备注：${item.statusNote}` : null
+          ]
+            .filter(Boolean)
+            .join("\n");
+
+          return (
+            <div key={`${item.edge.source}->${item.edge.target}`} className="tc-rel-chip-wrap">
+              <button
+                type="button"
+                className={`tc-rel-chip ${item.effectiveStatus ? `tc-rel-status-${item.effectiveStatus}` : ""}`.trim()}
+                style={
+                  peerStatusMeta
+                    ? ({ ["--rel-accent" as string]: peerStatusMeta.accent })
+                    : undefined
+                }
+                title={tooltip}
+                onClick={() => onJumpToNode(item.peerId)}
+              >
+                <div className="tc-rel-chip-head">
+                  <span className="tc-id-badge">{item.peerId}</span>
+                  {peerStatusMeta && item.effectiveStatus ? (
+                    <span
+                      className="tc-status-pill tc-rel-status-pill"
+                      style={{
+                        background: peerStatusMeta.bg,
+                        color: peerStatusMeta.text,
+                        borderColor: peerStatusMeta.border
+                      }}
+                    >
+                      <StatusIcon status={item.effectiveStatus} />
+                      <span>{peerStatusMeta.shortLabel}</span>
+                    </span>
+                  ) : (
+                    <span className="tc-status-pill tc-rel-status-unknown">未知节点</span>
+                  )}
+                  {item.edge.kind && item.edge.kind !== "flow" && (
+                    <span className="tc-rel-kind">{item.edge.kind}</span>
+                  )}
+                </div>
+                <div className="tc-rel-chip-title">{item.peerNode?.title ?? item.peerId}</div>
+                {showNote && <div className="tc-rel-chip-note">{item.statusNote}</div>}
+              </button>
+              {canEdit && (
+                <button
+                  type="button"
+                  className="tc-rel-del"
+                  title={`删除连线 ${item.edge.source} → ${item.edge.target}`}
+                  onClick={() => onRemoveEdge(item.edge.source, item.edge.target)}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function buildVscodeUrl(workspaceRoot: string, posixPath: string): string {
   const root = workspaceRoot.replace(/\\/g, "/").replace(/\/+$/, "");
@@ -233,6 +358,8 @@ export function InspectorDrawer() {
 
   const incoming = node && derived ? (derived.incomingEdges.get(node.id) ?? []) : [];
   const outgoing = node && derived ? (derived.outgoingEdges.get(node.id) ?? []) : [];
+  const incomingSummary = buildRelationGroupSummary(derived, incoming, "incoming");
+  const outgoingSummary = buildRelationGroupSummary(derived, outgoing, "outgoing");
   const ancestors =
     node && derived ? [...(derived.ancestorsMap.get(node.id) ?? [])].reverse() : [];
 
@@ -976,91 +1103,30 @@ export function InspectorDrawer() {
             {(incoming.length > 0 || outgoing.length > 0) && (
               <div className="tc-insp-section">
                 <div className="tc-insp-section-label">上下游依赖</div>
-                {incoming.length > 0 && (
-                  <div className="tc-rel-group">
-                    <div className="tc-rel-sub">
-                      <ArrowUpLeft size={12} /> 前置输入 ({incoming.length})
-                    </div>
-                    <div className="tc-rel-chips">
-                      {incoming.map((e) => {
-                        const src = derived?.nodeMap.get(e.source);
-                        return (
-                          <div key={`${e.source}->${e.target}`} className="tc-rel-chip-wrap">
-                            <button
-                              type="button"
-                              className="tc-rel-chip"
-                              onClick={() => jumpToNode(e.source)}
-                            >
-                              <span className="tc-id-badge">{e.source}</span>
-                              <span>{src?.title ?? e.source}</span>
-                              {e.kind && e.kind !== "flow" && (
-                                <span className="tc-rel-kind">{e.kind}</span>
-                              )}
-                            </button>
-                            {canEdit && (
-                              <button
-                                type="button"
-                                className="tc-rel-del"
-                                title={`删除连线 ${e.source} → ${e.target}`}
-                                onClick={() =>
-                                  void submitOps(
-                                    [{ op: "remove_edge", source: e.source, target: e.target }],
-                                    { label: `已删除连线 ${e.source} → ${e.target}` }
-                                  )
-                                }
-                              >
-                                <X size={11} />
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {outgoing.length > 0 && (
-                  <div className="tc-rel-group">
-                    <div className="tc-rel-sub">
-                      <ArrowDownRight size={12} /> 后续输出 ({outgoing.length})
-                    </div>
-                    <div className="tc-rel-chips">
-                      {outgoing.map((e) => {
-                        const tgt = derived?.nodeMap.get(e.target);
-                        return (
-                          <div key={`${e.source}->${e.target}`} className="tc-rel-chip-wrap">
-                            <button
-                              type="button"
-                              className="tc-rel-chip"
-                              onClick={() => jumpToNode(e.target)}
-                            >
-                              <span className="tc-id-badge">{e.target}</span>
-                              <span>{tgt?.title ?? e.target}</span>
-                              {e.kind && e.kind !== "flow" && (
-                                <span className="tc-rel-kind">{e.kind}</span>
-                              )}
-                            </button>
-                            {canEdit && (
-                              <button
-                                type="button"
-                                className="tc-rel-del"
-                                title={`删除连线 ${e.source} → ${e.target}`}
-                                onClick={() =>
-                                  void submitOps(
-                                    [{ op: "remove_edge", source: e.source, target: e.target }],
-                                    { label: `已删除连线 ${e.source} → ${e.target}` }
-                                  )
-                                }
-                              >
-                                <X size={11} />
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
+                <RelationGroup
+                  title="前置输入"
+                  icon={<ArrowUpLeft size={12} />}
+                  summary={incomingSummary}
+                  canEdit={canEdit}
+                  onJumpToNode={jumpToNode}
+                  onRemoveEdge={(source, target) =>
+                    void submitOps([{ op: "remove_edge", source, target }], {
+                      label: `已删除连线 ${source} → ${target}`
+                    })
+                  }
+                />
+                <RelationGroup
+                  title="后续输出"
+                  icon={<ArrowDownRight size={12} />}
+                  summary={outgoingSummary}
+                  canEdit={canEdit}
+                  onJumpToNode={jumpToNode}
+                  onRemoveEdge={(source, target) =>
+                    void submitOps([{ op: "remove_edge", source, target }], {
+                      label: `已删除连线 ${source} → ${target}`
+                    })
+                  }
+                />
               </div>
             )}
 

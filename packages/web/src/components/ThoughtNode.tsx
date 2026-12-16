@@ -5,15 +5,10 @@ import {
   Check,
   ChevronDown,
   Maximize2,
-  Paperclip,
-  PauseCircle,
-  Ban,
-  AlertTriangle,
-  CheckCircle2,
-  Circle,
-  Flame
+  Paperclip
 } from "lucide-react";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
+import { StatusIcon } from "./StatusIcon.js";
 import type { NodeLaneHighlight } from "./taskLaneTheme.js";
 import { LinkedGraphPortal } from "./LinkedGraphPortal.js";
 import { useWorkbenchStore } from "../store.js";
@@ -33,23 +28,6 @@ export interface ThoughtNodeData extends Record<string, unknown> {
   onToggleCollapse: (id: string) => void;
   onDrillInto: (id: string) => void;
   onOpenFirstAttachment: (id: string) => void;
-}
-
-function StatusIcon({ status }: { status: RenderNode["effectiveStatus"] }) {
-  switch (status) {
-    case "active":
-      return <Flame size={12} />;
-    case "blocked":
-      return <AlertTriangle size={12} />;
-    case "done":
-      return <CheckCircle2 size={12} />;
-    case "parked":
-      return <PauseCircle size={12} />;
-    case "discarded":
-      return <Ban size={12} />;
-    default:
-      return <Circle size={11} />;
-  }
 }
 
 export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
