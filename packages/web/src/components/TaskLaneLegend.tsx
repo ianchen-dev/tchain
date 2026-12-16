@@ -25,11 +25,21 @@ interface TaskLaneLegendProps {
 
 function formatWaitLanes(indices: number[]): string {
   if (indices.length === 0) return "上游";
-  if (indices.length <= 2) {
+  if (indices.length <= 3) {
     return indices.map((i) => `#${i}`).join("/");
   }
+  let isContiguous = true;
+  for (let i = 1; i < indices.length; i++) {
+    if (indices[i]! !== indices[i - 1]! + 1) {
+      isContiguous = false;
+      break;
+    }
+  }
+  if (isContiguous) {
+    return `#${indices[0]}~#${indices[indices.length - 1]}`;
+  }
   return `${indices
-    .slice(0, 2)
+    .slice(0, 3)
     .map((i) => `#${i}`)
     .join("/")}等${indices.length}线`;
 }
@@ -45,6 +55,12 @@ function formatLaneStatusTag(lane: TaskLaneItem): { text: string; tone: string }
         tone: "active"
       };
     case "ready":
+      if (lane.parallelRole === "head_start") {
+        return {
+          text: lane.counts.ready >= 2 ? `可先起跑 · ${lane.counts.ready} 项` : "可先起跑",
+          tone: "headstart"
+        };
+      }
       return {
         text: lane.counts.ready >= 2 ? `可立即开工 · ${lane.counts.ready} 项` : "可立即开工",
         tone: "ready"
@@ -65,7 +81,8 @@ function formatLaneStatusTag(lane: TaskLaneItem): { text: string; tone: string }
 
 function formatLaneBreakdown(summary: TaskLanesResult["summary"]): string {
   const parts: string[] = [];
-  parts.push(`${summary.parallelLanes} 可并行`);
+  parts.push(`${summary.independentParallelLanes} 独立并行`);
+  if (summary.headStartLanes > 0) parts.push(`${summary.headStartLanes} 先跑中途汇合`);
   if (summary.waitingLanes > 0) parts.push(`${summary.waitingLanes} 待上游`);
   if (summary.joinLanes > 0) parts.push(`${summary.joinLanes} 汇合收口`);
   if (summary.doneLanes > 0) parts.push(`${summary.doneLanes} 已完结`);
@@ -74,15 +91,21 @@ function formatLaneBreakdown(summary: TaskLanesResult["summary"]): string {
 
 function formatLaneTitleTooltip(lane: TaskLaneItem, isSelected: boolean): string {
   const lines = [lane.title];
-  if (lane.kind === "join") {
+  if (lane.parallelRole === "join") {
     const waits =
       lane.blockedByLaneIndices.length > 0
         ? `等待 ${lane.blockedByLaneIndices.map((i) => `#${i}`).join("、")} 完成`
         : "等待上游汇合";
     lines.push(`状态：汇合收口泳道（不可并行，${waits}）`);
-  } else if (lane.isParallelizable) {
+  } else if (lane.parallelRole === "head_start") {
     const launchable = lane.counts.active + lane.counts.ready;
-    lines.push(`状态：可并行任务线（当前 ${launchable} 项可开工/推进）`);
+    const waits = lane.blockedByLaneIndices.map((i) => `#${i}`).join("、");
+    lines.push(
+      `状态：可先起跑·中途汇合线（当前 ${launchable} 项可先开工，但中后段需等待 ${waits} 汇合）`
+    );
+  } else if (lane.parallelRole === "independent") {
+    const launchable = lane.counts.active + lane.counts.ready;
+    lines.push(`状态：真独立并行线（全线无未完成跨泳道前置，当前 ${launchable} 项可开工/推进）`);
   }
   lines.push(`包含节点：${lane.nodeIds.join("、")}`);
   lines.push(`点击${isSelected ? "恢复全部任务线" : "独显该任务线"}`);
@@ -105,30 +128,52 @@ function formatLaneProgress(lane: TaskLaneItem): string {
 interface LaneSection {
   key: string;
   label: string;
-  tone: "parallel" | "waiting" | "join" | "done";
+  tone: "parallel" | "headstart" | "waiting" | "join" | "done";
   lanes: TaskLaneItem[];
 }
 
 function groupLanesByRole(lanes: TaskLaneItem[]): LaneSection[] {
-  const parallel: TaskLaneItem[] = [];
+  const independent: TaskLaneItem[] = [];
+  const headStart: TaskLaneItem[] = [];
   const waiting: TaskLaneItem[] = [];
   const join: TaskLaneItem[] = [];
   const done: TaskLaneItem[] = [];
 
   for (const lane of lanes) {
-    if (lane.isParallelizable) parallel.push(lane);
-    else if (lane.kind === "join") join.push(lane);
-    else if (lane.kind === "done") done.push(lane);
-    else waiting.push(lane);
+    switch (lane.parallelRole) {
+      case "independent":
+        independent.push(lane);
+        break;
+      case "head_start":
+        headStart.push(lane);
+        break;
+      case "join":
+        join.push(lane);
+        break;
+      case "done":
+        done.push(lane);
+        break;
+      case "waiting":
+        waiting.push(lane);
+        break;
+    }
   }
 
   const sections: LaneSection[] = [];
-  if (parallel.length > 0) {
+  if (independent.length > 0) {
     sections.push({
-      key: "parallel",
-      label: `可并行任务线 (${parallel.length})`,
+      key: "independent",
+      label: `真独立并行线 (${independent.length})`,
       tone: "parallel",
-      lanes: parallel
+      lanes: independent
+    });
+  }
+  if (headStart.length > 0) {
+    sections.push({
+      key: "head_start",
+      label: `可先起跑 · 中途汇合 (${headStart.length})`,
+      tone: "headstart",
+      lanes: headStart
     });
   }
   if (waiting.length > 0) {
@@ -142,7 +187,7 @@ function groupLanesByRole(lanes: TaskLaneItem[]): LaneSection[] {
   if (join.length > 0) {
     sections.push({
       key: "join",
-      label: `汇合收口 · 不可并行 (${join.length})`,
+      label: `等待汇合 · 不可并行 (${join.length})`,
       tone: "join",
       lanes: join
     });
@@ -187,7 +232,10 @@ export const TaskLaneLegend = memo(function TaskLaneLegend({
           title={`展开泳道任务线悬浮图例\n${breakdownText}`}
         >
           <Rows3 size={13} />
-          <strong>可并行 {summary.parallelLanes} 线</strong>
+          <strong>
+            {summary.independentParallelLanes} 独立并行
+            {summary.headStartLanes > 0 ? ` (+${summary.headStartLanes} 先跑)` : ""}
+          </strong>
           <span className="tc-lane-hud-sep">·</span>
           <span>{summary.launchableNowCount} 项可开工</span>
           {summary.joinLanes > 0 && (
@@ -259,12 +307,21 @@ export const TaskLaneLegend = memo(function TaskLaneLegend({
         <div className="tc-lane-hud-metrics">
           <div
             className="tc-lane-metric"
-            title="当前可直接推进的并行任务线数量（不含汇合收口、待上游/阻塞与已完结泳道）"
+            title={
+              summary.headStartLanes > 0
+                ? `${summary.independentParallelLanes} 条全线无未完成跨泳道入边的真独立并行线；另有 ${summary.headStartLanes} 条可先起跑但中后段需等待其他泳道汇合`
+                : "全线无未完成跨泳道入边、可直接推进到底的真独立并行任务线数"
+            }
           >
             <span className="tc-lane-metric-num tc-lane-metric-accent">
-              {summary.parallelLanes}
+              {summary.independentParallelLanes}
+              {summary.headStartLanes > 0 && (
+                <span className="tc-lane-metric-plus">+{summary.headStartLanes}</span>
+              )}
             </span>
-            <span className="tc-lane-metric-lbl">可并行任务线</span>
+            <span className="tc-lane-metric-lbl">
+              {summary.headStartLanes > 0 ? "独立线(+先跑)" : "真独立并行线"}
+            </span>
           </div>
           <div
             className="tc-lane-metric"
@@ -311,7 +368,7 @@ export const TaskLaneLegend = memo(function TaskLaneLegend({
                         isDimmed ? "tc-lane-row-dimmed" : ""
                       } ${lane.kind === "done" ? "tc-lane-row-done" : ""} ${
                         lane.kind === "join" ? "tc-lane-row-join" : ""
-                      }`}
+                      } ${lane.parallelRole === "head_start" ? "tc-lane-row-headstart" : ""}`}
                       onMouseEnter={() => onHoverLane(lane.laneIndex)}
                     >
                       <button
@@ -341,6 +398,12 @@ export const TaskLaneLegend = memo(function TaskLaneLegend({
                             <span className={`tc-lane-tag tc-lane-tag-${statusTag.tone}`}>
                               {statusTag.text}
                             </span>
+                            {lane.parallelRole === "head_start" &&
+                              lane.blockedByLaneIndices.length > 0 && (
+                                <span className="tc-lane-tag tc-lane-tag-midwait">
+                                  中途等 {formatWaitLanes(lane.blockedByLaneIndices)}
+                                </span>
+                              )}
                             {lane.kind === "join" && (
                               <span className="tc-lane-tag tc-lane-tag-nonparallel">
                                 {lane.blockedByLaneIndices.length > 0

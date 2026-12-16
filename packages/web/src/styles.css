@@ -4562,6 +4562,13 @@ body,
   color: #059669;
 }
 
+.tc-lane-metric-plus {
+  font-size: 11px;
+  font-weight: 700;
+  color: #d97706;
+  margin-left: 2px;
+}
+
 .tc-lane-metric-lbl {
   font-size: 10px;
   color: var(--text-muted);
@@ -4618,6 +4625,10 @@ body,
   color: #047857;
 }
 
+.tc-lane-group-header-headstart {
+  color: #b45309;
+}
+
 .tc-lane-group-header-waiting {
   color: #b45309;
 }
@@ -4669,6 +4680,11 @@ body,
 .tc-lane-row-join {
   background: rgba(245, 243, 255, 0.55);
   border: 1px dashed #ddd6fe;
+}
+
+.tc-lane-row-headstart {
+  background: rgba(255, 251, 235, 0.52);
+  border: 1px solid #fde68a;
 }
 
 .tc-lane-row-main {
@@ -4757,6 +4773,17 @@ body,
 .tc-lane-tag-ready {
   background: #d1fae5;
   color: #047857;
+}
+
+.tc-lane-tag-headstart {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.tc-lane-tag-midwait {
+  background: #fffbeb;
+  color: #92400e;
+  border: 1px solid #fcd34d;
 }
 
 .tc-lane-tag-blocked {

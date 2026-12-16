@@ -10,6 +10,21 @@ export type TaskLaneKind =
   | "waiting"
   | "done";
 
+/**
+ * Honest parallelism classification for a swimlane:
+ * - "independent": has active/ready work now AND zero unfinished cross-lane incoming dependencies
+ * - "head_start": has active/ready work now, but mid/late tasks depend on other unfinished lanes
+ * - "waiting": non-join lane currently blocked/waiting on upstream (cannot start now)
+ * - "join": multi-lane convergence/closing lane waiting on upstream (cannot start now)
+ * - "done": all eligible leaves completed
+ */
+export type TaskLaneParallelRole =
+  | "independent"
+  | "head_start"
+  | "waiting"
+  | "join"
+  | "done";
+
 export interface TaskLaneCounts {
   total: number;
   done: number;
@@ -31,7 +46,9 @@ export interface TaskLaneItem {
   containerId?: string;
   /** Operational state classification */
   kind: TaskLaneKind;
-  /** True when this lane currently has active or ready tasks and can run in parallel now (excludes join/waiting/blocked/done) */
+  /** Honest parallelism role distinguishing true independent lanes, head-start mid-join lanes, and non-parallel lanes */
+  parallelRole: TaskLaneParallelRole;
+  /** True when this lane currently has active or ready tasks and can start/advance now (independent or head_start) */
   isParallelizable: boolean;
   /** True when this lane has unfinished work, is not a multi-lane join gate, and blocks no other unfinished lane */
   isIndependentBranch: boolean;
@@ -58,8 +75,12 @@ export interface TaskLaneItem {
 export interface TaskLanesSummary {
   totalLanes: number;
   activeOrPendingLanes: number;
-  /** Number of lanes currently actionable in parallel (kind === "active" | "ready") */
+  /** Number of lanes currently actionable now (independentParallelLanes + headStartLanes) */
   parallelLanes: number;
+  /** True independent parallel lanes: actionable now with zero unfinished cross-lane incoming dependencies */
+  independentParallelLanes: number;
+  /** Head-start mid-join lanes: actionable now at L0, but mid/late tasks wait on other unfinished lanes */
+  headStartLanes: number;
   /** Number of convergence/closing lanes waiting for >=2 upstream lanes (kind === "join") */
   joinLanes: number;
   /** Number of non-join lanes currently waiting on upstream or blocked (kind === "waiting" | "blocked") */
@@ -420,6 +441,8 @@ export function computeTaskLanes(
         totalLanes: 0,
         activeOrPendingLanes: 0,
         parallelLanes: 0,
+        independentParallelLanes: 0,
+        headStartLanes: 0,
         joinLanes: 0,
         waitingLanes: 0,
         doneLanes: 0,
@@ -460,6 +483,8 @@ export function computeTaskLanes(
         totalLanes: 0,
         activeOrPendingLanes: 0,
         parallelLanes: 0,
+        independentParallelLanes: 0,
+        headStartLanes: 0,
         joinLanes: 0,
         waitingLanes: 0,
         doneLanes: 0,
@@ -786,6 +811,7 @@ export function computeTaskLanes(
     blockedByDrafts: Set<number>;
     unblocksDrafts: Set<number>;
     kind: TaskLaneKind;
+    parallelRole: TaskLaneParallelRole;
     isParallelizable: boolean;
     isIndependentBranch: boolean;
   }
@@ -933,6 +959,16 @@ export function computeTaskLanes(
     }
 
     const isParallelizable = kind === "active" || kind === "ready";
+    const parallelRole: TaskLaneParallelRole =
+      kind === "done"
+        ? "done"
+        : kind === "join"
+          ? "join"
+          : isParallelizable
+            ? blockedByDrafts.size === 0
+              ? "independent"
+              : "head_start"
+            : "waiting";
 
     const isIndependentBranch =
       counts.unfinished > 0 &&
@@ -953,6 +989,7 @@ export function computeTaskLanes(
       blockedByDrafts,
       unblocksDrafts,
       kind,
+      parallelRole,
       isParallelizable,
       isIndependentBranch
     };
@@ -1046,6 +1083,7 @@ export function computeTaskLanes(
       title: item.draft.title,
       ...(item.draft.containerId ? { containerId: item.draft.containerId } : {}),
       kind: item.kind,
+      parallelRole: item.parallelRole,
       isParallelizable: item.isParallelizable,
       isIndependentBranch,
       onCriticalPath: item.onCriticalPath,
@@ -1209,12 +1247,14 @@ export function computeTaskLanes(
   const leafEdges = [...leafEdgeMap.values()];
 
   // 11. Build summary
-  const doneLanes = lanes.filter((l) => l.kind === "done").length;
-  const parallelLanes = lanes.filter((l) => l.isParallelizable).length;
-  const joinLanes = lanes.filter((l) => l.kind === "join").length;
-  const waitingLanes = lanes.filter(
-    (l) => l.kind === "waiting" || l.kind === "blocked"
+  const doneLanes = lanes.filter((l) => l.parallelRole === "done").length;
+  const independentParallelLanes = lanes.filter(
+    (l) => l.parallelRole === "independent"
   ).length;
+  const headStartLanes = lanes.filter((l) => l.parallelRole === "head_start").length;
+  const parallelLanes = independentParallelLanes + headStartLanes;
+  const joinLanes = lanes.filter((l) => l.parallelRole === "join").length;
+  const waitingLanes = lanes.filter((l) => l.parallelRole === "waiting").length;
   const doneLeaves = doneLeafIds.length;
 
   return {
@@ -1229,6 +1269,8 @@ export function computeTaskLanes(
       totalLanes: lanes.length,
       activeOrPendingLanes: lanes.length - doneLanes,
       parallelLanes,
+      independentParallelLanes,
+      headStartLanes,
       joinLanes,
       waitingLanes,
       doneLanes,

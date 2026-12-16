@@ -23,11 +23,21 @@ export interface SwimlaneStageNodeData extends Record<string, unknown> {
 
 function formatRowWaitLanes(indices: number[]): string {
   if (indices.length === 0) return "上游";
-  if (indices.length <= 2) {
+  if (indices.length <= 3) {
     return indices.map((i) => `#${i}`).join("/");
   }
+  let isContiguous = true;
+  for (let i = 1; i < indices.length; i++) {
+    if (indices[i]! !== indices[i - 1]! + 1) {
+      isContiguous = false;
+      break;
+    }
+  }
+  if (isContiguous) {
+    return `#${indices[0]}~#${indices[indices.length - 1]}`;
+  }
   return `${indices
-    .slice(0, 2)
+    .slice(0, 3)
     .map((i) => `#${i}`)
     .join("/")}等${indices.length}线`;
 }
@@ -43,6 +53,12 @@ function formatRowStatus(lane: TaskLaneItem): { text: string; tone: string } {
         tone: "active"
       };
     case "ready":
+      if (lane.parallelRole === "head_start") {
+        return {
+          text: lane.counts.ready >= 2 ? `可先起跑 · ${lane.counts.ready} 项` : "可先起跑",
+          tone: "headstart"
+        };
+      }
       return {
         text: lane.counts.ready >= 2 ? `可立即开工 · ${lane.counts.ready} 项` : "可立即开工",
         tone: "ready"
@@ -119,15 +135,23 @@ export const SwimlaneRowNode = memo(function SwimlaneRowNode(props: NodeProps) {
         onMouseEnter={() => onHoverLane(lane.laneIndex)}
         onMouseLeave={() => onHoverLane(null)}
         title={
-          lane.kind === "join"
+          lane.parallelRole === "join"
             ? `汇合收口泳道 #${lane.laneIndex}：${lane.title}\n不可并行（等待 ${
                 lane.blockedByLaneIndices.length > 0
                   ? lane.blockedByLaneIndices.map((i) => `#${i}`).join("、")
                   : "上游"
               } 完成）\n点击${selected ? "显示全部泳道" : "独显该泳道"}`
-            : `任务线 #${lane.laneIndex}：${lane.title}\n点击${
-                selected ? "显示全部泳道" : "独显该泳道"
-              }`
+            : lane.parallelRole === "head_start"
+              ? `可先起跑·中途汇合泳道 #${lane.laneIndex}：${lane.title}\n当前可先开工，但中后段需等待 ${lane.blockedByLaneIndices
+                  .map((i) => `#${i}`)
+                  .join("、")} 汇合\n点击${selected ? "显示全部泳道" : "独显该泳道"}`
+              : lane.parallelRole === "independent"
+                ? `真独立并行线 #${lane.laneIndex}：${lane.title}\n全线无未完成跨泳道前置\n点击${
+                    selected ? "显示全部泳道" : "独显该泳道"
+                  }`
+                : `任务线 #${lane.laneIndex}：${lane.title}\n点击${
+                    selected ? "显示全部泳道" : "独显该泳道"
+                  }`
         }
       >
         <div className="tc-swimlane-row-top">
@@ -139,6 +163,11 @@ export const SwimlaneRowNode = memo(function SwimlaneRowNode(props: NodeProps) {
             {lane.kind === "done" && <Check size={9} strokeWidth={3} />}
           </span>
           <span className={`tc-lane-tag tc-lane-tag-${status.tone}`}>{status.text}</span>
+          {lane.parallelRole === "head_start" && lane.blockedByLaneIndices.length > 0 && (
+            <span className="tc-lane-tag tc-lane-tag-midwait">
+              中途等 {formatRowWaitLanes(lane.blockedByLaneIndices)}
+            </span>
+          )}
           {lane.kind === "join" && (
             <span className="tc-lane-tag tc-lane-tag-nonparallel">不可并行</span>
           )}

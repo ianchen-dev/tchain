@@ -91,11 +91,14 @@ describe("computeTaskLanes", () => {
     expect(res.lanes).toHaveLength(8);
     expect(res.summary.activeOrPendingLanes).toBe(7);
     expect(res.summary.parallelLanes).toBe(4);
+    expect(res.summary.independentParallelLanes).toBe(3); // decisions, cloud, proxy
+    expect(res.summary.headStartLanes).toBe(1); // M_EXT starts at L0 but waits on M_CORE at F4
     expect(res.summary.waitingLanes).toBe(2);
     expect(res.summary.joinLanes).toBe(1);
     expect(res.summary.doneLanes).toBe(1);
     expect(
-      res.summary.parallelLanes +
+      res.summary.independentParallelLanes +
+        res.summary.headStartLanes +
         res.summary.waitingLanes +
         res.summary.joinLanes +
         res.summary.doneLanes
@@ -128,29 +131,34 @@ describe("computeTaskLanes", () => {
     const verifyLane = laneOf("V1");
     expect(verifyLane.nodeIds).toEqual(["V1", "V2"]);
     expect(verifyLane.kind).toBe("join");
+    expect(verifyLane.parallelRole).toBe("join");
     expect(verifyLane.isParallelizable).toBe(false);
     expect(verifyLane.isIndependentBranch).toBe(false);
     expect(verifyLane.blockedByLaneIndices.length).toBeGreaterThanOrEqual(4);
 
-    // Extension branch is detected as ready + independent non-blocking branch
+    // Extension branch starts at L0 but waits on M_CORE at F4 -> head_start (mid-lane join)
     const extLane = laneOf("F1");
     expect(extLane.nodeIds).toEqual(["F1", "F2", "F3", "F4"]);
     expect(extLane.kind).toBe("ready");
+    expect(extLane.parallelRole).toBe("head_start");
     expect(extLane.isParallelizable).toBe(true);
     expect(extLane.isIndependentBranch).toBe(true);
+    expect(extLane.blockedByLaneIndices).toContain(coreLane.laneIndex);
     expect(extLane.unblocksLaneIndices).toEqual([]);
 
     // Done baseline grouped cleanly and ordered at the end
     const doneLane = laneOf("D_BASE1");
     expect(doneLane.nodeIds).toEqual(["D_BASE1", "D_BASE2"]);
     expect(doneLane.kind).toBe("done");
+    expect(doneLane.parallelRole).toBe("done");
     expect(doneLane.isParallelizable).toBe(false);
     expect(doneLane.laneIndex).toBe(res.lanes.length);
 
-    // Unfinished decisions grouped cleanly
+    // Unfinished decisions grouped cleanly (truly independent parallel lane)
     const decLane = laneOf("D_OPEN1");
     expect(decLane.nodeIds).toEqual(["D_OPEN1", "D_OPEN2"]);
     expect(decLane.kind).toBe("active");
+    expect(decLane.parallelRole).toBe("independent");
     expect(decLane.isParallelizable).toBe(true);
   });
 
@@ -303,16 +311,31 @@ describe("computeTaskLanes", () => {
     };
 
     const res = computeTaskLanes(graph);
-    // 4 unfinished lanes total, 4 launchable leaves (K1, C_A, C_B, F1),
-    // but ONLY 3 parallelizable lanes (M_VERIFY is a join lane and must NOT be counted as parallel!)
+    // 4 unfinished lanes total, 4 launchable leaves (K1, C_A, C_B, F1):
+    // - M_CRAWL & M_FIN: 2 truly independent parallel lanes (no cross-lane incoming edges)
+    // - M_COMPAT: 1 head_start lane (K1 is L0, but K2 waits on M_CRAWL)
+    // - M_VERIFY: 1 join lane (non-parallelizable)
     expect(res.summary.activeOrPendingLanes).toBe(4);
     expect(res.summary.launchableNowCount).toBe(4);
     expect(res.summary.parallelLanes).toBe(3);
+    expect(res.summary.independentParallelLanes).toBe(2);
+    expect(res.summary.headStartLanes).toBe(1);
     expect(res.summary.joinLanes).toBe(1);
     expect(res.summary.waitingLanes).toBe(0);
 
+    const compatLane = res.lanes.find((l) => l.containerId === "M_COMPAT")!;
+    const crawlLane = res.lanes.find((l) => l.containerId === "M_CRAWL")!;
+    const finLane = res.lanes.find((l) => l.containerId === "M_FIN")!;
     const verifyLane = res.lanes.find((l) => l.containerId === "M_VERIFY")!;
+
+    expect(compatLane.parallelRole).toBe("head_start");
+    expect(compatLane.blockedByLaneIndices).toEqual([crawlLane.laneIndex]);
+    expect(crawlLane.parallelRole).toBe("independent");
+    expect(crawlLane.blockedByLaneIndices).toEqual([]);
+    expect(finLane.parallelRole).toBe("independent");
+    expect(finLane.blockedByLaneIndices).toEqual([]);
     expect(verifyLane.kind).toBe("join");
+    expect(verifyLane.parallelRole).toBe("join");
     expect(verifyLane.isParallelizable).toBe(false);
     expect(verifyLane.blockedByLaneIndices).toHaveLength(3);
   });
