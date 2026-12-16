@@ -1,7 +1,7 @@
 # 横向泳道视图与自由拓扑布局优化（Swimlane & ELK Plan A）功能规范
 
-> **文档状态**：已实施（35 个测试文件 249 项测试全部通过，前端构建 `17ea0d3c30c7` 已发布并重启工作区服务）  
-> **更新日期**：2026-12-07  
+> **文档状态**：已实施（42 个测试文件 295 项测试全部通过，前端构建 `a667167d2c3d` 已发布并重启工作区服务）  
+> **更新日期**：2026-12-16  
 > **关联主文档**：[思维链决策工作台-PRD.md](../思维链决策工作台-PRD.md)  
 > **相关规范**：[任务与架构解耦诊断（Task Decoupling Brief）](./task-decoupling.md) ｜ [执行排期辅助与外挂剧本（Execution Plan Brief）](./execution-plan.md)
 
@@ -31,12 +31,13 @@
    - 默认纳入已完成（`done`）节点以保留历史进度点，自动排除 `parked` / `discarded` 分支；
    - 为每个节点分配精确的左→右阶段列（历史 `已完成 1..k` 列在左，未完成拓扑波次 `L0 可开工 → L1 → … → Ln` 在右）。
 2. **2D 横向泳道矩阵布局引擎（`@tchain/web`）**：
-   - **行 = 独立任务线泳道（`#1..#N`）**：带淡色泳道底纹、彩色边框与左侧固定泳道表头（编号、状态标签、标题、进度点数）；
-   - **列 = 拓扑波次阶段**：带顶部阶段列头与竖向参考通道，`L0 可开工` 列高亮标注当下可立即并行的任务数；
+   - **行 = 任务线 / 汇合收口泳道（`#1..#N`）**：带淡色泳道底纹、彩色边框与左侧固定泳道表头（编号、状态标签、中途等待/不可并行标记、标题、进度点数）；汇合收口泳道（`join`）与已完结泳道采用虚线视觉区分；
+   - **列 = 拓扑波次阶段**：带顶部阶段列头与竖向参考通道，`L0 可开工` 列高亮标注当下可立即并行的**任务项数**（如 `6 项任务可并行`），与泳道线数严格区分；
    - **紧凑等宽卡片 + 正交通道走线**：泳道内使用等宽紧凑卡片（结论 3 行截断、指标最多 2 枚 + `+N`，点击照常在右侧抽屉查看全文），同线推进走同色直线/小折线，跨线交接/汇合沿列间与行间留白通道走中性虚线，杜绝遮挡卡片正文。
-3. **泳道视图专属悬浮图例卡（默认展开）**：
-   - 进入「泳道」视图时，右上角默认展开悬浮图例卡（避免遮挡左侧 `#1..#N` 泳道表头），一眼呈现「待推进线数（含完结线数）/ 此刻可并行数 / 关键链跳数」三大核心指标与全量泳道明细；
-   - 支持悬浮预览、点击独显单条泳道、点击定位缩放至目标泳道，以及随时收起为右上角紧凑胶囊。
+3. **泳道视图专属悬浮图例卡（默认展开 · 三态诚实表达）**：
+   - 进入「泳道」视图时，右上角默认展开悬浮图例卡（避免遮挡左侧 `#1..#N` 泳道表头），顶部三项指标严格区分泳道线数与叶子任务项数：**「独立线(+先跑) / 可开工任务项 / 关键链跳数」**，并附全量泳道构成明细条（如 `共 10 条泳道：4 独立并行 · 1 先跑中途汇合 · 1 汇合收口 · 4 已完结`）；
+   - 图例列表按并行角色显式分组呈现：**「真独立并行线」**（有 L0 节点且全线无未完成跨泳道入边）、**「可先起跑 · 中途汇合」**（有 L0 节点可先开工，但中后段存在未完成跨泳道入边，直接标注 `中途等 #3/#4/#5`）、**「待上游 / 阻塞」**、**「等待汇合 · 不可并行」**（标注 `不可并行 · 等 #1~#5`）与**「已完结」**；
+   - 支持悬浮预览、点击独显单条泳道、点击定位缩放至目标泳道，以及随时收起为右上角紧凑胶囊（同步展示 `独立并行 (+先跑) · 可开工项 · 汇合收口 · 关键链跳数`）。
 4. **泳道模式下的模块容器折叠与展开（默认全部展开）**：
    - 进入「泳道」视图默认展开全部任务叶子，直观暴露完整工作量与 `L0..Ln` 波次分布；
    - 支持**单模块折叠/展开**（泳道表头右侧「折叠 / 展开」按钮，及折叠卡本身的展开/钻入按钮）与**顶栏「全部折叠 / 全部展开」**；
@@ -69,8 +70,16 @@
    - 先分离「已完成」与「未完成」散叶，防止历史 `done` 边把无关待办粘连在一起；
    - 在已存在 ≥2 个结构化模块容器的工程图中：多条顶层已完成基线散叶聚拢为「前置基线（已完成）」，多个孤立未完成 `decision / option` 门禁节点聚拢为「业务决策与口径门禁」；
    - 其余散叶或无容器扁平图执行 **跨流汇合边切分（Cross-Stream Join Cut）**：按各节点可达 L0 根集合签名识别多源汇合节点并切断其入边，保留同源局部菱形并发；若单根长扇出（`≥5` 节点且去根后存在 ≥2 条长度 ≥2 的独立支流），自动剥离公共根节点以显露并行支流。
-4. **角色判定、排序与容器归属**：
-   - 泳道类型 `TaskLaneKind`：`active`（含进行中）/ `ready`（含立即可开工）/ `blocked`（含阻塞）/ `join`（入口节点受 ≥2 条上游未完成线汇入且尚不可开工）/ `waiting`（等待上游）/ `done`（全部完成）；
+4. **角色判定、并行分桶、排序与容器归属**：
+   - 泳道运行态 `TaskLaneKind`：`active`（含进行中）/ `ready`（含立即可开工）/ `blocked`（含阻塞）/ `join`（未完成入口节点受 ≥2 条上游未完成线汇入，或自身无下游未完成线且全线受 ≥2 条上游未完成线阻塞，且当前 `active === 0 && ready === 0`）/ `waiting`（等待上游）/ `done`（全部完成）；
+   - 五态并行角色 `TaskLaneParallelRole` 与诚实分桶统计（杜绝将汇合收口泳道或中途等待上游的泳道与真独立并行线混为一谈）：
+     - `independent`（**真独立并行线**）：`kind ∈ { "active", "ready" }` 且 `blockedByLaneIndices.length === 0`（全线无未完成跨泳道入边）；
+     - `head_start`（**可先起跑 · 中途汇合线**）：`kind ∈ { "active", "ready" }` 且 `blockedByLaneIndices.length > 0`（当前有 L0 节点可先起跑，但中后段需等待其他未完成泳道汇合）；
+     - `waiting`（**待上游 / 阻塞**）：`kind ∈ { "waiting", "blocked" }`（当前不可开工）；
+     - `join`（**等待汇合 · 不可并行**）：`kind === "join"`（多路汇合收口门禁，当前不可开工）；
+     - `done`（**已完结**）：`kind === "done"`；
+   - `isParallelizable`：`kind === "active" || kind === "ready"`（即 `independent` 或 `head_start`），严格排除 `join` / `waiting` / `blocked` / `done`；
+   - `TaskLanesSummary` 精确分桶输出 `independentParallelLanes`、`headStartLanes`、`parallelLanes`（`= independentParallelLanes + headStartLanes`）、`waitingLanes`、`joinLanes`、`doneLanes`（严格满足五桶之和 `=== totalLanes`），并与叶子粒度的 `launchableNowCount`（当前可开工/进行中的叶子任务项数）解耦；
    - `isIndependentBranch`：未完成、非多路汇合门禁、且不阻塞任何其他未完成泳道；
    - 排序优先级：`决策/关键/可开工主线 → 等待主线 → 汇合收口线 → 独立扩展分支 → 已完结线`，确保 `#1, #2, …` 贴合推进与人力配置直觉；
    - `ownedContainerIds`：记录所有合格后代叶子 100% 独占归属于该泳道的容器 ID，供泳道视图精确执行模块折叠与高亮映射。
@@ -90,8 +99,8 @@
 | 模块 | 职责 |
 | :--- | :--- |
 | [swimlaneLayout.ts](file:///C:/aProject/tchain/packages/web/src/layout/swimlaneLayout.ts) | 确定性 2D 横向泳道网格排版引擎：模块折叠提升、空列紧缩、紧凑卡片尺寸估算与实测高度融合、正交通道折线路由 |
-| [SwimlaneNodes.tsx](file:///C:/aProject/tchain/packages/web/src/components/SwimlaneNodes.tsx) | React Flow 背景与表头节点：`SwimlaneRowNode`（左侧泳道表头、状态标签、进度点数、单模块折叠/展开按钮）与 `SwimlaneStageNode`（顶部阶段列头与竖向通道参考线） |
-| [TaskLaneLegend.tsx](file:///C:/aProject/tchain/packages/web/src/components/TaskLaneLegend.tsx) | 右上角悬浮图例面板（进入泳道模式默认展开，可收起为胶囊；支持指标总览、悬浮高亮、点击独显、一键定位聚焦） |
+| [SwimlaneNodes.tsx](file:///C:/aProject/tchain/packages/web/src/components/SwimlaneNodes.tsx) | React Flow 背景与表头节点：`SwimlaneRowNode`（左侧泳道表头、状态标签、`中途等 #3/#4/#5` 与 `不可并行` 标记、进度点数、单模块折叠/展开按钮，含 `join` 虚线样式）与 `SwimlaneStageNode`（顶部阶段列头与竖向通道参考线，`L0` 显式标注「N 项任务可并行」） |
+| [TaskLaneLegend.tsx](file:///C:/aProject/tchain/packages/web/src/components/TaskLaneLegend.tsx) | 右上角悬浮图例面板（进入泳道模式默认展开，可收起为胶囊；支持「独立线(+先跑) / 可开工任务项 / 关键链跳数」三指标、全量构成条、五类角色分组、`中途等`/`不可并行` 与多可开工项数标注、悬浮高亮、点击独显与一键定位聚焦） |
 | [taskLaneTheme.ts](file:///C:/aProject/tchain/packages/web/src/components/taskLaneTheme.ts) | 12 色高区分度亮色画布色板及 SVG 箭头 Marker 映射 |
 | [store.ts](file:///C:/aProject/tchain/packages/web/src/store.ts) | `swimlaneMode`、`swimlaneCollapsed`、`activeTaskLaneIndex`、`hoveredTaskLaneIndex`、`taskLaneLegendCollapsed` 状态与动作；与自由拓扑 `collapsedByView` 完全隔离 |
 | [TopBar.tsx](file:///C:/aProject/tchain/packages/web/src/components/TopBar.tsx) | 顶栏单一 **「泳道」** 开关按钮（工作态 / 焦点态 / 汇报态均可用）；顶栏 **「全部折叠 / 全部展开」** 在泳道模式下无缝接管全图模块容器折叠态 |
@@ -132,6 +141,7 @@
 
 - **Core 单元测试（[packages/core/test/taskLanes.test.ts](file:///C:/aProject/tchain/packages/core/test/taskLanes.test.ts)）**：
   - 结构化多模块工程图的工作线切分、同模块断开子线拆分与孪生兄弟合并、汇合收口识别、独立分支识别、已完成基线分组、`parked/discarded` 排除；
+  - 五态 `parallelRole`（`independent` / `head_start` / `waiting` / `join` / `done`）、`isParallelizable` 与 `Summary` 五桶计数守恒校验，以及「可开工叶子数巧等于未完成泳道数 + 含已完成前缀的汇合泳道」回归校验；
   - 无容器扁平 DAG 跨流汇合切分与局部菱形保留；
   - `includeDone: false` 与 `scopeNodeId` 钻入范围计算；
   - `stages` 已完成列与 `L0..Ln` 对齐不变量及真实样板图确定性校验。
