@@ -1,9 +1,17 @@
-import { deriveGraph } from "./derive.js";
+import { deriveGraph, type DerivedGraph } from "./derive.js";
 import type { Attachment, EdgeKind, Graph, LinkedGraph, Metric, Node, Status } from "./schema.js";
 
 export interface CompileContextOptions {
   format?: "md" | "json";
   maxTokens?: number;
+  workspaceId?: string;
+  collapseRemoteEvidence?: boolean;
+  remoteEvidenceThreshold?: number;
+}
+
+export interface CompileNodeAnchorOptions {
+  format?: "md" | "json";
+  workspaceId?: string;
 }
 
 export interface ContextNodeSummary {
@@ -23,6 +31,7 @@ export interface ContextNodeSummary {
 export interface ContextEvidenceEntry {
   nodeId: string;
   nodeTitle: string;
+  distance: number;
   path?: string;
   url?: string;
   title?: string;
@@ -39,7 +48,22 @@ export interface ContextNeighbor {
   linkedGraph?: LinkedGraph;
 }
 
+export interface SubtreeExternalEdge {
+  innerNodeId: string;
+  innerNodeTitle: string;
+  externalNodeId: string;
+  externalNodeTitle: string;
+  externalStatus: Status;
+  edgeKind: EdgeKind;
+}
+
+export interface SubtreeExternalEdges {
+  incoming: SubtreeExternalEdge[];
+  outgoing: SubtreeExternalEdge[];
+}
+
 export interface CompiledContextData {
+  workspaceId?: string;
   graphId: string;
   graphTitle: string;
   targetNodeId: string;
@@ -57,6 +81,7 @@ export interface CompiledContextData {
     children: ContextNodeSummary[];
     revisesIncoming: ContextNeighbor[];
     revisesOutgoing: ContextNeighbor[];
+    subtreeExternalEdges: SubtreeExternalEdges;
   };
   evidencePaths: ContextEvidenceEntry[];
   truncatedSections: string[];
@@ -66,6 +91,34 @@ export interface CompiledContextResult {
   format: "md" | "json";
   text: string;
   data: CompiledContextData;
+  estimatedTokens: number;
+}
+
+export interface CompiledNodeAnchorData {
+  workspaceId?: string;
+  graphId: string;
+  graphTitle: string;
+  targetNodeId: string;
+  target: ContextNodeSummary;
+  containmentChain: Array<{
+    id: string;
+    title: string;
+    effectiveStatus: Status;
+    linkedGraph?: LinkedGraph;
+  }>;
+  predecessors: ContextNeighbor[];
+  successors: ContextNeighbor[];
+  children: ContextNodeSummary[];
+  revisesIncoming: ContextNeighbor[];
+  revisesOutgoing: ContextNeighbor[];
+  subtreeExternalEdges: SubtreeExternalEdges;
+  attachments: ContextEvidenceEntry[];
+}
+
+export interface CompiledNodeAnchorResult {
+  format: "md" | "json";
+  text: string;
+  data: CompiledNodeAnchorData;
   estimatedTokens: number;
 }
 
@@ -120,9 +173,139 @@ function linkedGraphTag(node: { linkedGraph?: LinkedGraph }): string {
   return link ? ` [子图谱: ${link.graphId}${link.nodeId ? `#${link.nodeId}` : ""}]` : "";
 }
 
-function renderMarkdown(data: CompiledContextData): string {
+function normalizeWorkspaceId(workspaceId?: string): string | undefined {
+  const trimmed = workspaceId?.trim();
+  return trimmed && trimmed.length > 0 ? trimmed : undefined;
+}
+
+function formatNodeMetadataLine(
+  workspaceId: string | undefined,
+  graphId: string,
+  target: ContextNodeSummary
+): string {
+  const parts: string[] = [];
+  if (workspaceId) {
+    parts.push(`\`workspace\`: \`${workspaceId}\``);
+  }
+  const statusText = target.inheritedStatusFrom
+    ? `${target.effectiveStatus} (inherited from ${target.inheritedStatusFrom})`
+    : target.effectiveStatus;
+  parts.push(`\`graphId\`: \`${graphId}\``);
+  parts.push(`\`nodeId\`: \`${target.id}\``);
+  parts.push(`\`type\`: \`${target.type}\``);
+  parts.push(`\`status\`: \`${statusText}\``);
+  return `> ${parts.join(" | ")}`;
+}
+
+export function computeSubtreeExternalEdges(
+  derived: DerivedGraph,
+  nodeId: string
+): SubtreeExternalEdges {
+  const descendantSet = derived.descendantsMap.get(nodeId);
+  if (!descendantSet || descendantSet.size === 0) {
+    return { incoming: [], outgoing: [] };
+  }
+
+  const subtreeSet = new Set<string>([nodeId, ...descendantSet]);
+  const sortedDescendants = [...descendantSet].sort(
+    (a, b) => (derived.nodeIndex.get(a) ?? 0) - (derived.nodeIndex.get(b) ?? 0)
+  );
+
+  const incoming: SubtreeExternalEdge[] = [];
+  const outgoing: SubtreeExternalEdge[] = [];
+  const seenIncoming = new Set<string>();
+  const seenOutgoing = new Set<string>();
+
+  for (const descId of sortedDescendants) {
+    const innerNode = derived.nodeMap.get(descId);
+    if (!innerNode) continue;
+
+    for (const edge of derived.incomingEdges.get(descId) ?? []) {
+      if (subtreeSet.has(edge.source)) continue;
+      const extNode = derived.nodeMap.get(edge.source);
+      if (!extNode) continue;
+      const edgeKind: EdgeKind = edge.kind ?? "flow";
+      const key = `${extNode.id}->${descId}::${edgeKind}`;
+      if (seenIncoming.has(key)) continue;
+      seenIncoming.add(key);
+      incoming.push({
+        innerNodeId: descId,
+        innerNodeTitle: innerNode.title,
+        externalNodeId: extNode.id,
+        externalNodeTitle: extNode.title,
+        externalStatus: derived.effectiveStatus.get(extNode.id) ?? "todo",
+        edgeKind
+      });
+    }
+
+    for (const edge of derived.outgoingEdges.get(descId) ?? []) {
+      if (subtreeSet.has(edge.target)) continue;
+      const extNode = derived.nodeMap.get(edge.target);
+      if (!extNode) continue;
+      const edgeKind: EdgeKind = edge.kind ?? "flow";
+      const key = `${descId}->${extNode.id}::${edgeKind}`;
+      if (seenOutgoing.has(key)) continue;
+      seenOutgoing.add(key);
+      outgoing.push({
+        innerNodeId: descId,
+        innerNodeTitle: innerNode.title,
+        externalNodeId: extNode.id,
+        externalNodeTitle: extNode.title,
+        externalStatus: derived.effectiveStatus.get(extNode.id) ?? "todo",
+        edgeKind
+      });
+    }
+  }
+
+  const compareEdges = (a: SubtreeExternalEdge, b: SubtreeExternalEdge): number => {
+    const innerDiff =
+      (derived.nodeIndex.get(a.innerNodeId) ?? 0) - (derived.nodeIndex.get(b.innerNodeId) ?? 0);
+    if (innerDiff !== 0) return innerDiff;
+    const extDiff =
+      (derived.nodeIndex.get(a.externalNodeId) ?? 0) -
+      (derived.nodeIndex.get(b.externalNodeId) ?? 0);
+    if (extDiff !== 0) return extDiff;
+    return a.edgeKind.localeCompare(b.edgeKind);
+  };
+
+  incoming.sort(compareEdges);
+  outgoing.sort(compareEdges);
+
+  return { incoming, outgoing };
+}
+
+function appendSubtreeExternalEdgesMarkdown(
+  lines: string[],
+  subtreeExternalEdges: SubtreeExternalEdges
+): void {
+  if (subtreeExternalEdges.incoming.length === 0 && subtreeExternalEdges.outgoing.length === 0) {
+    return;
+  }
+  lines.push("- **子树对外边摘要（子节点跨容器连线）**：");
+  for (const edge of subtreeExternalEdges.incoming) {
+    lines.push(
+      `  - 输入：\`${edge.externalNodeId} ${edge.externalNodeTitle} [${edge.externalStatus}]\` --\`${edge.edgeKind}\`--> \`${edge.innerNodeId} ${edge.innerNodeTitle}\``
+    );
+  }
+  for (const edge of subtreeExternalEdges.outgoing) {
+    lines.push(
+      `  - 输出：\`${edge.innerNodeId} ${edge.innerNodeTitle}\` --\`${edge.edgeKind}\`--> \`${edge.externalNodeId} ${edge.externalNodeTitle} [${edge.externalStatus}]\``
+    );
+  }
+}
+
+const MAX_COLLAPSED_REMOTE_EVIDENCE = 10;
+
+interface RenderMarkdownOptions {
+  collapseRemoteEvidence?: boolean;
+  remoteEvidenceThreshold?: number;
+}
+
+function renderMarkdown(data: CompiledContextData, renderOpts?: RenderMarkdownOptions): string {
   const lines: string[] = [];
   lines.push(`# 上下文包：${data.graphTitle}（目标节点：${data.targetNodeId}）`);
+  lines.push("");
+  lines.push(formatNodeMetadataLine(data.workspaceId, data.graphId, data.currentAndNeighbors.target));
   lines.push("");
 
   // ① 全局目标
@@ -241,12 +424,39 @@ function renderMarkdown(data: CompiledContextData): string {
       lines.push(`  - ${r.id} ${r.title} \`[${r.effectiveStatus}]\`${linkedGraphTag(r)}`);
     }
   }
+  appendSubtreeExternalEdgesMarkdown(lines, cur.subtreeExternalEdges);
   lines.push("");
 
   // ⑥ 关联证据路径
   lines.push("## ⑥ 关联证据路径");
   if (data.evidencePaths.length === 0) {
     lines.push("- （无挂载证据）");
+  } else if (renderOpts?.collapseRemoteEvidence) {
+    const threshold = Math.max(1, Math.floor(renderOpts.remoteEvidenceThreshold ?? 2));
+    const nearEvidence = data.evidencePaths.filter((ev) => ev.distance < threshold);
+    const remoteEvidence = data.evidencePaths.filter((ev) => ev.distance >= threshold);
+
+    for (const ev of nearEvidence) {
+      const loc = ev.path ?? ev.url ?? "";
+      const titlePart = ev.title ? `${ev.title} — ` : "";
+      lines.push(`- [${ev.nodeId}] ${titlePart}\`${loc}\`${ev.note ? `（${ev.note}）` : ""}`);
+    }
+
+    if (remoteEvidence.length > 0) {
+      lines.push(
+        `- **远端参考证据（距离 ≥ ${threshold}，已省略备注，共 ${remoteEvidence.length} 条）**：`
+      );
+      const visibleRemote = remoteEvidence.slice(0, MAX_COLLAPSED_REMOTE_EVIDENCE);
+      for (const ev of visibleRemote) {
+        const loc = ev.path ?? ev.url ?? "";
+        const titlePart = ev.title ? `${ev.title} — ` : "";
+        lines.push(`  - [${ev.nodeId}] ${titlePart}\`${loc}\``);
+      }
+      const hiddenCount = remoteEvidence.length - visibleRemote.length;
+      if (hiddenCount > 0) {
+        lines.push(`  - …其余 ${hiddenCount} 条远端附件已折叠，可通过 get_node_context 查看`);
+      }
+    }
   } else {
     for (const ev of data.evidencePaths) {
       const loc = ev.path ?? ev.url ?? "";
@@ -420,16 +630,20 @@ export function compileContext(
   const revisesOutgoing = (derived.outgoingEdges.get(nodeId) ?? [])
     .filter((e) => e.kind === "revises")
     .map((e) => toNeighbor(e.target, e.kind));
+  const subtreeExternalEdges = computeSubtreeExternalEdges(derived, nodeId);
 
   // ⑥ Evidence paths: sorted by distance from targetNode (closest first so truncation trims farthest first!)
   const evidenceNodeCandidates = [...upstreamDistance.entries()]
     .sort((a, b) => a[1] - b[1])
-    .map(([id]) => derived.nodeMap.get(id)!)
-    .filter((n): n is Node => Boolean(n && n.attachments && n.attachments.length > 0));
+    .map(([id, distance]) => ({ node: derived.nodeMap.get(id), distance }))
+    .filter(
+      (entry): entry is { node: Node; distance: number } =>
+        Boolean(entry.node && entry.node.attachments && entry.node.attachments.length > 0)
+    );
 
   const seenEvidenceKeys = new Set<string>();
   const evidencePaths: ContextEvidenceEntry[] = [];
-  for (const n of evidenceNodeCandidates) {
+  for (const { node: n, distance } of evidenceNodeCandidates) {
     for (const att of n.attachments as Attachment[]) {
       const key = `${n.id}::${att.path ?? att.url ?? ""}`;
       if (seenEvidenceKeys.has(key)) continue;
@@ -437,6 +651,7 @@ export function compileContext(
       evidencePaths.push({
         nodeId: n.id,
         nodeTitle: n.title,
+        distance,
         ...(att.path ? { path: att.path } : {}),
         ...(att.url ? { url: att.url } : {}),
         ...(att.title ? { title: att.title } : {}),
@@ -445,7 +660,10 @@ export function compileContext(
     }
   }
 
+  const workspaceId = normalizeWorkspaceId(options?.workspaceId);
+
   const data: CompiledContextData = {
+    ...(workspaceId ? { workspaceId } : {}),
     graphId: graph.id,
     graphTitle: graph.title,
     targetNodeId: nodeId,
@@ -462,15 +680,20 @@ export function compileContext(
       successors,
       children,
       revisesIncoming,
-      revisesOutgoing
+      revisesOutgoing,
+      subtreeExternalEdges
     },
     evidencePaths,
     truncatedSections: []
   };
 
   const format = options?.format ?? "md";
+  const renderOpts: RenderMarkdownOptions = {
+    collapseRemoteEvidence: options?.collapseRemoteEvidence,
+    remoteEvidenceThreshold: options?.remoteEvidenceThreshold
+  };
   const render = (): string =>
-    format === "json" ? `${JSON.stringify(data, null, 2)}\n` : renderMarkdown(data);
+    format === "json" ? `${JSON.stringify(data, null, 2)}\n` : renderMarkdown(data, renderOpts);
 
   // Enforce maxTokens truncation strictly in PRD §7.5 order: ⑥ → ④ → ②
   const maxTokens = options?.maxTokens;
@@ -504,6 +727,180 @@ export function compileContext(
   }
 
   const text = render();
+  return {
+    format,
+    text,
+    data,
+    estimatedTokens: estimateTokens(text)
+  };
+}
+
+function renderNodeAnchorMarkdown(data: CompiledNodeAnchorData): string {
+  const lines: string[] = [];
+  const t = data.target;
+  lines.push(`# 节点锚点：${t.id} ${t.title}（${data.graphTitle}）`);
+  lines.push("");
+  lines.push(formatNodeMetadataLine(data.workspaceId, data.graphId, t));
+  lines.push("");
+
+  if (data.containmentChain.length > 0) {
+    const breadcrumb = data.containmentChain
+      .map((n) => `${n.id} ${n.title} [${n.effectiveStatus}]${linkedGraphTag(n)}`)
+      .join(" > ");
+    lines.push(`- **所属层级**：${breadcrumb}`);
+  }
+  if (t.inheritedStatusFrom) {
+    lines.push(
+      `- **状态继承**：有效状态 \`${t.effectiveStatus}\`（继承自 ${t.inheritedStatusFrom}，自身状态 \`${t.status}\`）`
+    );
+  }
+  if (t.metrics && t.metrics.length > 0) {
+    lines.push(`- **量化指标**：${t.metrics.map((m) => `${m.label}: ${m.value}`).join(" | ")}`);
+  }
+  if (t.description) lines.push(`- **任务说明**：${t.description}`);
+  if (t.conclusion) lines.push(`- **已有结论**：${t.conclusion}`);
+  if (t.statusNote) lines.push(`- **状态备注**：${t.statusNote}`);
+  if (t.linkedGraph) {
+    const { graphId, nodeId } = t.linkedGraph;
+    lines.push(
+      `- **关联子图谱**：\`${graphId}\`${nodeId ? `（锚点：\`${nodeId}\`）` : ""}`
+    );
+  }
+
+  if (data.children.length > 0) {
+    lines.push("- **包含子节点**：");
+    for (const c of data.children) {
+      lines.push(`  - ${c.id} ${c.title} \`[${c.type} / ${c.effectiveStatus}]\`${linkedGraphTag(c)}`);
+    }
+  }
+  if (data.predecessors.length > 0) {
+    lines.push("- **前置依赖**：");
+    for (const p of data.predecessors) {
+      lines.push(`  - ${p.id} ${p.title} \`[${p.effectiveStatus} via ${p.edgeKind}]\`${linkedGraphTag(p)}`);
+    }
+  }
+  if (data.successors.length > 0) {
+    lines.push("- **直接后续**：");
+    for (const s of data.successors) {
+      lines.push(`  - ${s.id} ${s.title} \`[${s.effectiveStatus} via ${s.edgeKind}]\`${linkedGraphTag(s)}`);
+    }
+  }
+  if (data.revisesIncoming.length > 0) {
+    lines.push("- **回流修正（输入）**：");
+    for (const r of data.revisesIncoming) {
+      lines.push(`  - ${r.id} ${r.title} \`[${r.effectiveStatus}]\`${linkedGraphTag(r)}`);
+    }
+  }
+  if (data.revisesOutgoing.length > 0) {
+    lines.push("- **回流修正（输出）**：");
+    for (const r of data.revisesOutgoing) {
+      lines.push(`  - ${r.id} ${r.title} \`[${r.effectiveStatus}]\`${linkedGraphTag(r)}`);
+    }
+  }
+  appendSubtreeExternalEdgesMarkdown(lines, data.subtreeExternalEdges);
+
+  if (data.attachments.length > 0) {
+    lines.push("- **当前节点附件**：");
+    for (const ev of data.attachments) {
+      const loc = ev.path ?? ev.url ?? "";
+      const titlePart = ev.title ? `${ev.title} — ` : "";
+      lines.push(`  - ${titlePart}\`${loc}\`${ev.note ? `（${ev.note}）` : ""}`);
+    }
+  }
+
+  return `${lines.join("\n")}\n`;
+}
+
+export function compileNodeAnchor(
+  graph: Graph,
+  nodeId: string,
+  options?: CompileNodeAnchorOptions
+): CompiledNodeAnchorResult {
+  const derived = deriveGraph(graph);
+  const targetNode = derived.nodeMap.get(nodeId);
+  if (!targetNode) {
+    throw new Error(`Node not found in graph "${graph.id}": ${nodeId}`);
+  }
+
+  const toNeighbor = (id: string, kind: EdgeKind | undefined): ContextNeighbor => {
+    const n = derived.nodeMap.get(id)!;
+    return {
+      id: n.id,
+      title: n.title,
+      type: n.type,
+      effectiveStatus: derived.effectiveStatus.get(n.id) ?? "todo",
+      edgeKind: kind ?? "flow",
+      ...(n.linkedGraph ? { linkedGraph: n.linkedGraph } : {}),
+      ...(n.conclusion ? { conclusion: n.conclusion } : {})
+    };
+  };
+
+  const containmentAncestors = derived.ancestorsMap.get(nodeId) ?? [];
+  const containmentChain = [...containmentAncestors].reverse().map((id) => {
+    const n = derived.nodeMap.get(id)!;
+    return {
+      id: n.id,
+      title: n.title,
+      effectiveStatus: derived.effectiveStatus.get(n.id) ?? "todo",
+      ...(n.linkedGraph ? { linkedGraph: n.linkedGraph } : {})
+    };
+  });
+
+  const predecessors = (derived.dagIncoming.get(nodeId) ?? []).map((e) =>
+    toNeighbor(e.source, e.kind)
+  );
+  const successors = (derived.dagOutgoing.get(nodeId) ?? []).map((e) =>
+    toNeighbor(e.target, e.kind)
+  );
+  const children = (derived.childrenMap.get(nodeId) ?? []).map((cid) =>
+    summarizeNode(derived.nodeMap.get(cid)!, derived)
+  );
+  const revisesIncoming = (derived.incomingEdges.get(nodeId) ?? [])
+    .filter((e) => e.kind === "revises")
+    .map((e) => toNeighbor(e.source, e.kind));
+  const revisesOutgoing = (derived.outgoingEdges.get(nodeId) ?? [])
+    .filter((e) => e.kind === "revises")
+    .map((e) => toNeighbor(e.target, e.kind));
+  const subtreeExternalEdges = computeSubtreeExternalEdges(derived, nodeId);
+
+  const seenAttachmentKeys = new Set<string>();
+  const attachments: ContextEvidenceEntry[] = [];
+  for (const att of (targetNode.attachments ?? []) as Attachment[]) {
+    const key = `${targetNode.id}::${att.path ?? att.url ?? ""}`;
+    if (seenAttachmentKeys.has(key)) continue;
+    seenAttachmentKeys.add(key);
+    attachments.push({
+      nodeId: targetNode.id,
+      nodeTitle: targetNode.title,
+      distance: 0,
+      ...(att.path ? { path: att.path } : {}),
+      ...(att.url ? { url: att.url } : {}),
+      ...(att.title ? { title: att.title } : {}),
+      ...(att.note ? { note: att.note } : {})
+    });
+  }
+
+  const workspaceId = normalizeWorkspaceId(options?.workspaceId);
+  const data: CompiledNodeAnchorData = {
+    ...(workspaceId ? { workspaceId } : {}),
+    graphId: graph.id,
+    graphTitle: graph.title,
+    targetNodeId: nodeId,
+    target: summarizeNode(targetNode, derived),
+    containmentChain,
+    predecessors,
+    successors,
+    children,
+    revisesIncoming,
+    revisesOutgoing,
+    subtreeExternalEdges,
+    attachments
+  };
+
+  const format = options?.format ?? "md";
+  const text =
+    format === "json" ? `${JSON.stringify(data, null, 2)}\n` : renderNodeAnchorMarkdown(data);
+
   return {
     format,
     text,

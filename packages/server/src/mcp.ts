@@ -13,14 +13,19 @@ import {
   compilePlanningBrief,
   compileWorkspaceActivity,
   compileWorkspaceDecouplingBrief,
+  computeSubtreeExternalEdges,
   DecouplingBriefError,
+  deriveGraph,
   findPlanAttachmentNodeIds,
   getGraphOverview,
+  MutableNodeFieldSchema,
   OpSchema,
   PlanningBriefError,
   searchNodes,
   summarizeOps,
-  StatusSchema
+  StatusSchema,
+  type MutableNodeField,
+  type Node
 } from "@tchain/core";
 import {
   findThoughtchainWorkspaceRoot,
@@ -58,7 +63,7 @@ export const TCHAIN_MCP_INSTRUCTIONS = [
   "0. 多工作区路由：使用统一全局 tchain MCP 时，调用工具可直接在 workspace 参数传入当前项目根目录本地路径（如 C:/aProject/my-repo）或先调用 list_workspaces 获取工作区 id；提交 propose_graph_patch 成功后，回复末尾附带对应工作台链接（如 http://127.0.0.1:4377/?workspace=<wsId>）提醒用户审查。",
   "1. 询问任务优先级、执行顺序、先做什么或制定推进计划 → 先调用 get_planning_brief 获取确定性拓扑素材与标准落盘规约（不改图，剧本写入 .thoughtchain/plans/<graphId>.md，随 Git 同步，首次通过 propose_graph_patch 挂到根节点 attachments，后续重排直接覆写 .md）。",
   "2. 询问工作区或图谱还有什么任务可以解耦、如何打破串行瓶颈、拆出多人或多 Agent 并行分支 → 先调用 get_decoupling_brief（省略 graphId 时扫描全工作区拥堵度）。严格执行两阶段人机协作：第一阶段先输出结构化《任务与架构解耦提案》（含边级两问测试、三要素、每条改边提案紧邻附带改前/改后两张局部 Mermaid `flowchart LR` 对照图与保留卡点；提及节点须附带标题）供用户审阅，严禁未经确认直接调用 propose_graph_patch；用户同意后再提交 Patch。",
-  "3. 调研或推进单个具体节点 → 调用 get_node_context 获取 6 段裁剪上下文。",
+  "3. 调研或推进单个具体节点 → 调用 get_node_context 获取 6 段裁剪上下文；批量核对多节点原始字段与跨容器边（尤其是构造 propose_graph_patch 前）→ 优先调用 get_nodes（单次最多 50 个节点，避免重复调用 get_node_context 造成 Token 浪费）；不确定所属图谱时可省略 graphId 调用 search_nodes 跨工作区全图检索。",
   "4. 整理周报、近期进展或卡点复盘 → 调用 get_graph_activity。",
   "5. 修改图谱结构、状态、结论或附件 → 必须调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
   "6. 目标图谱已有待审 Patch 时，提交前先调用 list_pending_patches 检查重叠；迭代取代未审旧案时用 supersedes 原子替代。仅确需分别审查重叠提案时传 allowOverlap: true。每次提交成功后，在回复末尾简短提醒用户前往工作台审查。"
@@ -138,9 +143,9 @@ function normalizeServerOptions(
 }
 
 /**
- * Creates the ThoughtChain MCP Server with 10 tools:
+ * Creates the ThoughtChain MCP Server with 11 tools:
  * 1 workspace discovery tool (`list_workspaces`) +
- * 8 read-only graph discovery/compiler tools +
+ * 9 read-only graph discovery/compiler tools +
  * 1 patch-only proposal tool (`propose_graph_patch`),
  * plus native MCP instructions and `plan_execution` / `decouple_tasks` prompts.
  * Deliberately exposes NO direct graph write tool.
@@ -527,7 +532,8 @@ export function createThoughtChainMcpServer(
         const loaded = readValidatedGraph(ws.root, graphId);
         const compiled = compileContext(loaded.graph, nodeId, {
           format: format ?? "md",
-          maxTokens
+          maxTokens,
+          workspaceId: ws.id
         });
         const pendingPatches = pendingSummary(ws.root, loaded.graph.id);
         if (compiled.format === "md") {
@@ -564,13 +570,173 @@ export function createThoughtChainMcpServer(
     }
   );
 
-  // 4. search_nodes
+  // 3b. get_nodes (batch raw node reader for patch authoring)
   server.tool(
-    "search_nodes",
-    "按关键词（匹配 ID/标题/说明/结论/状态备注/指标/附件）和可选状态检索图谱节点。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
+    "get_nodes",
+    "批量读取指定图谱中多个节点的精确原始字段、派生状态、直接出入边及容器子树对外边（纯 JSON，无全局目标/历史背景冗余）。适用于构造 propose_graph_patch 前批量核对目标节点与受影响下游节点的原始值，最多单次 50 个节点。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
     {
       workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).describe("图谱 ID"),
+      nodeIds: z
+        .array(z.string().min(1))
+        .min(1)
+        .max(50)
+        .describe("要读取的节点 ID 列表（最多 50 个）"),
+      fields: z
+        .array(MutableNodeFieldSchema)
+        .optional()
+        .describe("可选：仅返回指定的原始字段子集；省略时返回节点全部原始字段"),
+      includeEdges: z
+        .boolean()
+        .default(true)
+        .describe("是否附带每个节点的直接出入边及容器子树对外边（默认 true）")
+    },
+    async ({ workspace, graphId, nodeIds, fields, includeEdges }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
+      try {
+        const loaded = readValidatedGraph(ws.root, graphId);
+        const derived = deriveGraph(loaded.graph);
+        const uniqueIds = [...new Set(nodeIds)];
+        const foundIds = new Set<string>();
+        const notFoundIds: string[] = [];
+
+        const pickRawFields = (node: Node, fieldList?: MutableNodeField[]): Record<string, unknown> => {
+          if (!fieldList) {
+            return { ...node };
+          }
+          const picked: Record<string, unknown> = {};
+          for (const field of fieldList) {
+            const val = node[field];
+            if (val !== undefined) {
+              picked[field] = val;
+            }
+          }
+          return picked;
+        };
+
+        const nodes: Array<Record<string, unknown>> = [];
+        for (const id of uniqueIds) {
+          const node = derived.nodeMap.get(id);
+          if (!node) {
+            notFoundIds.push(id);
+            continue;
+          }
+          foundIds.add(id);
+
+          const entry: Record<string, unknown> = {
+            id: node.id,
+            raw: pickRawFields(node, fields),
+            derived: {
+              effectiveStatus: derived.effectiveStatus.get(id) ?? "todo",
+              inheritedStatusFrom: derived.inheritedStatusFrom.get(id) ?? null,
+              isContainer: derived.isContainer.has(id),
+              childrenIds: derived.childrenMap.get(id) ?? []
+            }
+          };
+
+          if (includeEdges !== false) {
+            const subtreeExternal = computeSubtreeExternalEdges(derived, id);
+            entry.edges = {
+              incoming: (derived.incomingEdges.get(id) ?? []).map((e) => ({
+                source: e.source,
+                kind: e.kind ?? "flow"
+              })),
+              outgoing: (derived.outgoingEdges.get(id) ?? []).map((e) => ({
+                target: e.target,
+                kind: e.kind ?? "flow"
+              })),
+              subtreeExternalIncoming: subtreeExternal.incoming.map((e) => ({
+                innerNodeId: e.innerNodeId,
+                source: e.externalNodeId,
+                kind: e.edgeKind
+              })),
+              subtreeExternalOutgoing: subtreeExternal.outgoing.map((e) => ({
+                innerNodeId: e.innerNodeId,
+                target: e.externalNodeId,
+                kind: e.edgeKind
+              }))
+            };
+          }
+
+          nodes.push(entry);
+        }
+
+        const pendingAll = listPendingPatches(ws.root, loaded.graph.id);
+        const matchedPending = pendingAll
+          .map(({ patch, touched }) => {
+            const matchedNodeIds = touched.nodeIds.filter((nid) => foundIds.has(nid));
+            return matchedNodeIds.length > 0
+              ? {
+                  id: patch.id,
+                  title: patch.title,
+                  createdAt: patch.createdAt,
+                  touchedNodeIds: touched.nodeIds,
+                  matchedNodeIds
+                }
+              : null;
+          })
+          .filter((item): item is NonNullable<typeof item> => item !== null);
+
+        const pendingPatches =
+          matchedPending.length > 0
+            ? {
+                count: matchedPending.length,
+                items: matchedPending
+              }
+            : undefined;
+
+        return jsonTextResult({
+          ok: true,
+          workspaceId: ws.id,
+          workspaceRoot: ws.root,
+          graphId: loaded.graph.id,
+          graphHash: loaded.hash,
+          nodes,
+          notFoundIds,
+          ...(pendingPatches ? { pendingPatches } : {})
+        });
+      } catch (err) {
+        if (err instanceof ApplyError) {
+          return jsonTextResult(
+            {
+              ok: false,
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
+              code: "VALIDATION_ERROR",
+              message: err.message,
+              diagnostics: err.diagnostics
+            },
+            true
+          );
+        }
+        return jsonTextResult(
+          {
+            ok: false,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
+            code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "GET_NODES_ERROR",
+            message: err instanceof Error ? err.message : String(err)
+          },
+          true
+        );
+      }
+    }
+  );
+
+  // 4. search_nodes
+  server.tool(
+    "search_nodes",
+    "按关键词（匹配 ID/标题/说明/结论/状态备注/指标/附件）和可选状态检索图谱节点；省略 graphId 时自动扫描工作区所有有效图谱并将精确匹配 ID 的节点排在最前。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
+    {
+      workspace: WORKSPACE_ARG_SCHEMA,
+      graphId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("可选，图谱 ID；省略时扫描工作区所有有效图谱"),
       query: z.string().default("").describe("搜索关键词（多个词以空格分隔）"),
       status: StatusSchema.optional().describe("可选：按有效状态或显式状态过滤")
     },
@@ -580,13 +746,44 @@ export function createThoughtChainMcpServer(
       const ws = resolved.workspace;
 
       try {
-        const loaded = readValidatedGraph(ws.root, graphId);
-        const hits = searchNodes(loaded.graph, query, status);
+        if (graphId) {
+          const loaded = readValidatedGraph(ws.root, graphId);
+          const hits = searchNodes(loaded.graph, query, status);
+          return jsonTextResult({
+            ok: true,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
+            graphId: loaded.graph.id,
+            count: hits.length,
+            hits
+          });
+        }
+
+        const { graphs, skipped } = loadWorkspaceValidGraphs(ws.root);
+        const exactQuery = query.trim().toLowerCase();
+        const combinedHits = graphs.flatMap((graph) =>
+          searchNodes(graph, query, status).map((hit) => ({
+            graphId: graph.id,
+            graphTitle: graph.title,
+            ...hit
+          }))
+        );
+
+        const hits =
+          exactQuery.length > 0
+            ? [
+                ...combinedHits.filter((h) => h.id.toLowerCase() === exactQuery),
+                ...combinedHits.filter((h) => h.id.toLowerCase() !== exactQuery)
+              ]
+            : combinedHits;
+
         return jsonTextResult({
           ok: true,
           workspaceId: ws.id,
           workspaceRoot: ws.root,
-          graphId: loaded.graph.id,
+          scope: "workspace",
+          scannedGraphs: graphs.length,
+          skippedInvalidGraphs: skipped,
           count: hits.length,
           hits
         });

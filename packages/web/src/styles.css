@@ -5069,3 +5069,106 @@ body,
   flex: 1 1 auto;
   pointer-events: none;
 }
+
+/* Inspector AI context split button & copy mode menu */
+.tc-split-btn-anchor {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tc-split-btn {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tc-split-btn-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.tc-split-btn-caret {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  margin-left: -1px;
+  padding: 0 5px;
+}
+
+.tc-split-btn-main:hover:not(:disabled),
+.tc-split-btn-caret:hover:not(:disabled) {
+  position: relative;
+  z-index: 1;
+}
+
+.tc-context-copy-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 286px;
+  padding: 6px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  z-index: 75;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tc-context-copy-item {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.tc-context-copy-item:hover {
+  background: var(--bg-subtle);
+  border-color: var(--border-subtle);
+}
+
+.tc-context-copy-item-active {
+  background: var(--brand-soft);
+  border-color: #bfdbfe;
+}
+
+.tc-context-copy-item-active:hover {
+  background: var(--brand-soft);
+  border-color: #93c5fd;
+}
+
+.tc-context-copy-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-context-copy-item-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.tc-context-copy-item-active .tc-context-copy-item-title {
+  color: var(--brand);
+}
+
+.tc-context-copy-check {
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
+.tc-context-copy-item-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}

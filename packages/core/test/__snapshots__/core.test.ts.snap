@@ -3,6 +3,8 @@
 exports[`0 号样板 announcement-pipeline.tgraph.json > compiles complete 6-section AI context for node K3 1`] = `
 "# 上下文包：公告采集解析方案决策链（目标节点：K3）
 
+> \`graphId\`: \`announcement-pipeline\` | \`nodeId\`: \`K3\` | \`type\`: \`task\` | \`status\`: \`todo\`
+
 ## ① 全局目标
 - **A 持续采集全市场公告并回补历史一年** \`[parked]\`
   - 说明：长期持续采集全市场公告，同时回补近一年历史公告

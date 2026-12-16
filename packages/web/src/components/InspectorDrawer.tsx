@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  compileContext,
   deriveGraph,
   normalizeMultilineText,
   type MutableNodeField,
@@ -30,6 +29,15 @@ import {
 import { buildWorkspaceFileUrl, revealWorkspaceFile } from "../api.js";
 import { useWorkbenchStore } from "../store.js";
 import { copyTextToClipboard } from "../utils/clipboard.js";
+import {
+  compileNodeCopyPayload,
+  formatNodeContextCopyToast,
+  getNodeContextCopyOption,
+  loadNodeContextCopyMode,
+  NODE_CONTEXT_COPY_OPTIONS,
+  saveNodeContextCopyMode,
+  type NodeContextCopyMode
+} from "../utils/contextCopy.js";
 import { useAttachmentPathCopy, useCopyFeedback } from "../utils/useAttachmentPathCopy.js";
 import { formatFullLocalTime, formatRelativeTime } from "../utils/time.js";
 import { MarkdownPreview } from "./MarkdownPreview.js";
@@ -104,6 +112,8 @@ export function InspectorDrawer() {
   const [draftMetrics, setDraftMetrics] = useState<MetricDraft[]>([]);
   const [metricErrors, setMetricErrors] = useState<Record<string, MetricRowError>>({});
   const [metricFocusRequest, setMetricFocusRequest] = useState<MetricFocusRequest | null>(null);
+  const [copyMode, setCopyMode] = useState<NodeContextCopyMode>(() => loadNodeContextCopyMode());
+  const [copyMenuOpen, setCopyMenuOpen] = useState(false);
   const [copiedContext, setCopiedContext] = useState(false);
   const [revealingPath, setRevealingPath] = useState<string | null>(null);
   const { copiedKey: copiedAttachKey, copyPath: handleCopyAttachmentPath } =
@@ -112,6 +122,8 @@ export function InspectorDrawer() {
     useCopyFeedback(showToast, `${node?.id ?? ""}:${graphHash ?? ""}`);
 
   const statusNoteRef = useRef<HTMLTextAreaElement | null>(null);
+  const copyMenuRef = useRef<HTMLDivElement | null>(null);
+  const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const metricKeySeqRef = useRef(0);
   const metricFocusNonceRef = useRef(0);
 
@@ -136,7 +148,36 @@ export function InspectorDrawer() {
     setMetricErrors({});
     setMetricFocusRequest(null);
     setCopiedContext(false);
+    setCopyMenuOpen(false);
   }, [node?.id, graphHash]);
+
+  useEffect(() => {
+    if (!copyMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (copyMenuRef.current && !copyMenuRef.current.contains(e.target as Node)) {
+        setCopyMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setCopyMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [copyMenuOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current) {
+        clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (focusStatusNoteNonce > 0 && canEdit) {
@@ -333,21 +374,31 @@ export function InspectorDrawer() {
     );
   };
 
-  const handleCopyAiContext = async () => {
+  const activeCopyOption = getNodeContextCopyOption(copyMode);
+
+  const handleCopyAiContext = async (mode: NodeContextCopyMode = copyMode) => {
     if (!graph || !node) return;
     try {
-      const compiled = compileContext(graph, node.id, { format: "md" });
+      const compiled = compileNodeCopyPayload(graph, node.id, mode, activeWorkspaceId);
       const ok = await copyTextToClipboard(compiled.text);
       if (ok) {
         setCopiedContext(true);
-        showToast("success", `已复制节点 ${node.id} 的 AI 上下文（约 ${compiled.estimatedTokens} tokens）`);
-        setTimeout(() => setCopiedContext(false), 2000);
+        showToast("success", formatNodeContextCopyToast(node.id, mode, compiled.estimatedTokens));
+        if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = setTimeout(() => setCopiedContext(false), 2000);
       } else {
         showToast("error", "剪贴板写入失败，请检查浏览器权限");
       }
     } catch (err) {
       showToast("error", err instanceof Error ? err.message : "上下文编译失败");
     }
+  };
+
+  const handleSelectCopyMode = (mode: NodeContextCopyMode) => {
+    setCopyMode(mode);
+    saveNodeContextCopyMode(mode);
+    setCopyMenuOpen(false);
+    void handleCopyAiContext(mode);
   };
 
   const handleRevealAttachment = async (posixPath: string) => {
@@ -414,15 +465,54 @@ export function InspectorDrawer() {
             </div>
 
             <div className="tc-card-actions">
-              <button
-                type="button"
-                className="tc-tool-btn tc-tool-sm"
-                title="复制当前节点的 6 段式 AI 上下文（Markdown）"
-                onClick={() => void handleCopyAiContext()}
-              >
-                {copiedContext ? <Check size={12} /> : <Copy size={12} />}
-                <span>{copiedContext ? "已复制" : "复制 AI 上下文"}</span>
-              </button>
+              <div className="tc-split-btn-anchor" ref={copyMenuRef}>
+                <div className="tc-split-btn">
+                  <button
+                    type="button"
+                    className={`tc-tool-btn tc-tool-sm tc-split-btn-main${copiedContext ? " tc-tool-active" : ""}`}
+                    title={activeCopyOption.buttonTitle}
+                    onClick={() => void handleCopyAiContext(copyMode)}
+                  >
+                    {copiedContext ? <Check size={12} /> : <Copy size={12} />}
+                    <span>{copiedContext ? "已复制" : activeCopyOption.buttonLabel}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`tc-tool-btn tc-tool-sm tc-split-btn-caret${copyMenuOpen ? " tc-tool-active" : ""}`}
+                    title="切换复制模式（完整上下文 / 轻量 MCP 锚点）"
+                    aria-label="切换上下文复制模式"
+                    aria-haspopup="menu"
+                    aria-expanded={copyMenuOpen}
+                    onClick={() => setCopyMenuOpen((v) => !v)}
+                  >
+                    <ChevronDown size={12} />
+                  </button>
+                </div>
+
+                {copyMenuOpen && (
+                  <div className="tc-context-copy-menu" role="menu" aria-label="上下文复制模式">
+                    {NODE_CONTEXT_COPY_OPTIONS.map((opt) => {
+                      const isSelected = opt.id === copyMode;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={isSelected}
+                          className={`tc-context-copy-item${isSelected ? " tc-context-copy-item-active" : ""}`}
+                          onClick={() => handleSelectCopyMode(opt.id)}
+                        >
+                          <div className="tc-context-copy-item-head">
+                            <span className="tc-context-copy-item-title">{opt.menuLabel}</span>
+                            {isSelected && <Check size={13} className="tc-context-copy-check" />}
+                          </div>
+                          <div className="tc-context-copy-item-desc">{opt.menuDescription}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
 
               <button
                 type="button"

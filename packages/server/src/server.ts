@@ -390,7 +390,7 @@ export function createWorkspaceRoutes(
   routes.get("/graphs/:id/context", (c) => {
     const resolved = resolveStore(c);
     if (!resolved.ok) return resolved.response;
-    const { store } = resolved;
+    const { store, workspaceId } = resolved;
 
     const graphId = c.req.param("id");
     const entry = store.getEntry(graphId);
@@ -418,6 +418,7 @@ export function createWorkspaceRoutes(
     try {
       const result = compileContext(graph, nodeId, {
         format,
+        workspaceId,
         maxTokens: maxTokens && Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : undefined
       });
       return c.json({ ok: true, ...result });
