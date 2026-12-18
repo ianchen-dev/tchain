@@ -222,6 +222,73 @@ export interface WorkspaceDecouplingBriefApiResponse {
   data: CompiledWorkspaceDecouplingBriefData;
 }
 
+export type AgentKind = "codex" | "agy" | "claude";
+export type SessionStatus = "working" | "waiting_user" | "idle" | "ended";
+export type BindingSource = "dispatch_prompt" | "dispatch_env" | "manual" | "mcp_sniff";
+export type BindingRole = "primary" | "referenced" | "patched";
+export type BindingState = "active" | "completed" | "unbound";
+
+export interface NodeSessionBinding {
+  workspaceId: string;
+  graphId: string;
+  nodeId: string;
+  role: BindingRole;
+  state: BindingState;
+  source: BindingSource;
+  boundAt: string;
+  lastTouchedAt: string;
+}
+
+export interface SubagentSummary {
+  id: string;
+  status: "working" | "done";
+  lastActivity?: string;
+  updatedAt: string;
+}
+
+export interface AgentSessionRecord {
+  version: 1;
+  sessionId: string;
+  agent: AgentKind;
+  status: SessionStatus;
+  cwd: string;
+  workspaceId: string | null;
+  title: string;
+  activity: string;
+  waitingReason?: string;
+  resumeCommand: string;
+  pid?: number;
+  worktreePath?: string;
+  startedAt: string;
+  lastSeenAt: string;
+  endedAt?: string;
+  bindings: NodeSessionBinding[];
+  subagents: SubagentSummary[];
+}
+
+export interface RuntimeSessionSummaryCounts {
+  total: number;
+  working: number;
+  waitingUser: number;
+  idle: number;
+}
+
+export interface GraphSessionsApiResponse {
+  ok: true;
+  workspaceId: string;
+  graphId: string;
+  sessions: AgentSessionRecord[];
+  byNodeId: Record<string, AgentSessionRecord[]>;
+  summary: RuntimeSessionSummaryCounts;
+}
+
+export interface GlobalRuntimeSessionsApiResponse {
+  ok: true;
+  activeSessions: AgentSessionRecord[];
+  counts: RuntimeSessionSummaryCounts;
+  byWorkspace: Record<string, RuntimeSessionSummaryCounts>;
+}
+
 export class ApiRequestError extends Error {
   readonly status: number;
   readonly code: string;
@@ -691,4 +758,52 @@ export async function fetchWorkspaceDecouplingBrief(
     { credentials: "same-origin" }
   );
   return await parseJsonOrThrow<WorkspaceDecouplingBriefApiResponse>(res);
+}
+
+// ── Agent Session Runtime API (P1) ────────────────────────────────────────────
+
+export async function fetchGraphSessions(
+  graphId: string,
+  workspaceId?: string | null,
+  options?: { includeEnded?: boolean; nodeId?: string }
+): Promise<GraphSessionsApiResponse> {
+  const sp = new URLSearchParams();
+  if (options?.includeEnded !== undefined) {
+    sp.set("includeEnded", String(options.includeEnded));
+  }
+  if (options?.nodeId) {
+    sp.set("nodeId", options.nodeId);
+  }
+  const qs = sp.toString();
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/sessions${qs ? `?${qs}` : ""}`,
+    { credentials: "same-origin" }
+  );
+  return await parseJsonOrThrow<GraphSessionsApiResponse>(res);
+}
+
+export async function fetchGlobalRuntimeSessions(
+  workspaceId?: string | null
+): Promise<GlobalRuntimeSessionsApiResponse> {
+  const qs = workspaceId ? `?workspace=${encodeURIComponent(workspaceId)}` : "";
+  const res = await fetch(`/api/runtime/sessions${qs}`, { credentials: "same-origin" });
+  return await parseJsonOrThrow<GlobalRuntimeSessionsApiResponse>(res);
+}
+
+export async function bindSessionToNodeApi(
+  sessionId: string,
+  body: {
+    action: "set_primary" | "unbind" | "remove";
+    workspaceId: string;
+    graphId: string;
+    nodeId: string;
+  }
+): Promise<{ ok: true; session: AgentSessionRecord }> {
+  const res = await fetch(`/api/runtime/sessions/${encodeURIComponent(sessionId)}/bind`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  return await parseJsonOrThrow(res);
 }

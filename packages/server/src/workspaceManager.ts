@@ -24,6 +24,7 @@ import {
 } from "./registry.js";
 import { listPendingPatches } from "./storage.js";
 import { listWorkspaceGraphs, WorkspaceStore, type ServerEvent } from "./store.js";
+import type { SessionStatus } from "./runtime/types.js";
 
 export interface WorkspaceSummaryItem {
   id: string;
@@ -62,6 +63,16 @@ export type HubEvent =
       payload: {
         workspaceId: string;
         summary: WorkspaceSummaryItem;
+        at: string;
+      };
+    }
+  | {
+      type: "sessions:updated";
+      payload: {
+        workspaceId: string | null;
+        graphIds: string[];
+        sessionId: string;
+        status: SessionStatus;
         at: string;
       };
     };
@@ -383,6 +394,21 @@ export class WorkspaceManager {
       payload: {
         workspaceId: wsId,
         summary: this.summarizeEntry(entry),
+        at: new Date().toISOString()
+      }
+    });
+  }
+
+  emitSessionsUpdated(payload: {
+    workspaceId: string | null;
+    graphIds: string[];
+    sessionId: string;
+    status: SessionStatus;
+  }): void {
+    this.emit({
+      type: "sessions:updated",
+      payload: {
+        ...payload,
         at: new Date().toISOString()
       }
     });

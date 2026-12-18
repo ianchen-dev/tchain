@@ -45,6 +45,14 @@ import {
   WorkspaceRegistryError
 } from "./registry.js";
 import { runMcpStdioServer } from "./mcp.js";
+import { processHookStdin } from "./runtime/hookAdapter.js";
+import {
+  ALL_HOOK_AGENTS,
+  getHooksStatus,
+  installHooks,
+  uninstallHooks
+} from "./runtime/hooksInstaller.js";
+import { AgentKindSchema, type AgentKind } from "./runtime/types.js";
 import {
   applyPatchById,
   findPatchRecord,
@@ -1390,6 +1398,130 @@ export function createProgram(): Command {
         printJson({
           ok: false,
           code: err instanceof NotFoundError ? "REV_NOT_FOUND" : "ROLLBACK_ERROR",
+          error: err instanceof Error ? err.message : String(err)
+        });
+        process.exitCode = 1;
+      }
+    });
+
+  // ── Agent Session Runtime Hooks (P1: silent observer + idempotent installer) ──
+  const parseAgentsList = (raw?: string): { ok: true; agents: AgentKind[] } | { ok: false; error: string } => {
+    if (!raw || !raw.trim()) {
+      return { ok: true, agents: [...ALL_HOOK_AGENTS] };
+    }
+    const parts = raw
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    const out: AgentKind[] = [];
+    for (const part of parts) {
+      const parsed = AgentKindSchema.safeParse(part);
+      if (!parsed.success) {
+        return {
+          ok: false,
+          error: `Unsupported agent "${part}". Expected one of: ${ALL_HOOK_AGENTS.join(", ")}`
+        };
+      }
+      if (!out.includes(parsed.data)) out.push(parsed.data);
+    }
+    return { ok: true, agents: out.length > 0 ? out : [...ALL_HOOK_AGENTS] };
+  };
+
+  program
+    .command("hook")
+    .description("Silent bypass hook collector for Coding Agents (reads stdin JSON, writes zero stdout)")
+    .option("--agent <agent>", "Agent kind: codex | agy | claude")
+    .action(async (opts: { agent?: string }) => {
+      try {
+        const parsedAgent = AgentKindSchema.safeParse((opts.agent ?? "").trim().toLowerCase());
+        if (!parsedAgent.success) return;
+        if (process.stdin.isTTY) return;
+
+        const chunks: Buffer[] = [];
+        for await (const chunk of process.stdin) {
+          chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
+        }
+        const rawText = Buffer.concat(chunks).toString("utf8");
+        await processHookStdin(parsedAgent.data, rawText);
+      } catch {
+        // Pure bypass guarantee: never output to stdout/stderr or exit non-zero
+      }
+    });
+
+  const hooksCmd = program
+    .command("hooks")
+    .description("Install, inspect, or remove tchain silent observer hooks for Codex, Antigravity, and Claude Code");
+
+  hooksCmd
+    .command("install")
+    .description("Idempotently merge tchain hooks into agent hook configs without overwriting third-party hooks")
+    .option("--agents <list>", "Comma-separated agents (codex,agy,claude)", "codex,agy,claude")
+    .option("--cli-path <path>", "Explicit path to tchain cli.js")
+    .action(async (opts: { agents?: string; cliPath?: string }) => {
+      const parsed = parseAgentsList(opts.agents);
+      if (!parsed.ok) {
+        printJson({ ok: false, code: "INVALID_AGENTS", error: parsed.error });
+        process.exitCode = 1;
+        return;
+      }
+      try {
+        const results = await installHooks({
+          agents: parsed.agents,
+          cliPath: opts.cliPath
+        });
+        printJson({ ok: true, results });
+      } catch (err) {
+        printJson({
+          ok: false,
+          code: "HOOKS_INSTALL_ERROR",
+          error: err instanceof Error ? err.message : String(err)
+        });
+        process.exitCode = 1;
+      }
+    });
+
+  hooksCmd
+    .command("uninstall")
+    .description("Remove only tchain hook entries while preserving all third-party hooks")
+    .option("--agents <list>", "Comma-separated agents (codex,agy,claude)", "codex,agy,claude")
+    .action(async (opts: { agents?: string }) => {
+      const parsed = parseAgentsList(opts.agents);
+      if (!parsed.ok) {
+        printJson({ ok: false, code: "INVALID_AGENTS", error: parsed.error });
+        process.exitCode = 1;
+        return;
+      }
+      try {
+        const results = await uninstallHooks({ agents: parsed.agents });
+        printJson({ ok: true, results });
+      } catch (err) {
+        printJson({
+          ok: false,
+          code: "HOOKS_UNINSTALL_ERROR",
+          error: err instanceof Error ? err.message : String(err)
+        });
+        process.exitCode = 1;
+      }
+    });
+
+  hooksCmd
+    .command("status")
+    .description("Check hook configuration status and last reported session time per agent")
+    .option("--agents <list>", "Comma-separated agents (codex,agy,claude)", "codex,agy,claude")
+    .action((opts: { agents?: string }) => {
+      const parsed = parseAgentsList(opts.agents);
+      if (!parsed.ok) {
+        printJson({ ok: false, code: "INVALID_AGENTS", error: parsed.error });
+        process.exitCode = 1;
+        return;
+      }
+      try {
+        const status = getHooksStatus({ agents: parsed.agents });
+        printJson({ ok: true, agents: status });
+      } catch (err) {
+        printJson({
+          ok: false,
+          code: "HOOKS_STATUS_ERROR",
           error: err instanceof Error ? err.message : String(err)
         });
         process.exitCode = 1;

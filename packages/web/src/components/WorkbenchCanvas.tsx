@@ -49,6 +49,11 @@ import {
   type NodeLaneHighlight
 } from "./taskLaneTheme.js";
 import { ThoughtNode } from "./ThoughtNode.js";
+import {
+  getPrimaryLiveSessionsForNode,
+  summarizeLaneLiveSessions,
+  type LaneLiveSessionSummary
+} from "../utils/runtimeSessions.js";
 
 const nodeTypes = {
   thought: ThoughtNode,
@@ -88,6 +93,9 @@ const EDGE_KIND_OPTIONS: Array<{ id: EdgeKind; label: string }> = [
 
 export function WorkbenchCanvas() {
   const graph = useWorkbenchStore((s) => s.graph);
+  const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
+  const activeGraphId = useWorkbenchStore((s) => s.activeGraphId);
+  const sessionsByNodeId = useWorkbenchStore((s) => s.sessionsByNodeId);
   const view = useWorkbenchStore((s) => s.view);
   const drillRoot = useWorkbenchStore((s) => s.drillRoot);
   const collapsed = useWorkbenchStore((s) => s.collapsedByView[s.view]);
@@ -439,6 +447,23 @@ export function WorkbenchCanvas() {
     return byIdx;
   }, [taskLanesResult]);
 
+  const laneLiveSummaries = useMemo(() => {
+    const map = new Map<number, LaneLiveSessionSummary>();
+    if (view === "report" || !taskLanesResult) return map;
+    for (const lane of taskLanesResult.lanes) {
+      const summary = summarizeLaneLiveSessions(
+        lane.nodeIds,
+        sessionsByNodeId,
+        activeWorkspaceId,
+        activeGraphId
+      );
+      if (summary.total > 0) {
+        map.set(lane.laneIndex, summary);
+      }
+    }
+    return map;
+  }, [view, taskLanesResult, sessionsByNodeId, activeWorkspaceId, activeGraphId]);
+
   const handleLocateLane = useCallback(
     (lane: TaskLaneItem) => {
       focusTaskLaneNodes(lane.nodeIds, lane.laneIndex);
@@ -525,6 +550,7 @@ export function WorkbenchCanvas() {
             dimmed: isDimmedRow,
             collapsibleContainerId: row.collapsibleContainerId,
             isModuleCollapsed: row.isModuleCollapsed,
+            liveSummary: laneLiveSummaries.get(row.lane.laneIndex),
             onToggleCollapse: toggleCollapse,
             onToggleFilter: toggleTaskLaneFilter,
             onHoverLane: setHoveredTaskLane
@@ -612,6 +638,15 @@ export function WorkbenchCanvas() {
       }
       const laneProps = resolveLaneHighlight(pn.id);
       const thoughtRenderNode = withSwimlaneReviewDim(pn.id, pn.renderNode!);
+      const liveSessions =
+        view === "report"
+          ? undefined
+          : getPrimaryLiveSessionsForNode(
+              sessionsByNodeId[pn.id],
+              activeWorkspaceId,
+              activeGraphId,
+              pn.id
+            );
       out.push({
         id: pn.id,
         type: "thought",
@@ -629,6 +664,7 @@ export function WorkbenchCanvas() {
           selected: selectedNodeId === pn.id,
           connectable: canEdit && !swimlaneMode,
           compactSwimlane: swimlaneMode,
+          ...(liveSessions && liveSessions.length > 0 ? { liveSessions } : {}),
           layoutHash: activeLayout.renderHash,
           onMeasureHeight: handleMeasureHeight,
           diffState,
@@ -661,7 +697,11 @@ export function WorkbenchCanvas() {
     drillInto,
     handleOpenFirstAttachment,
     jumpToNode,
-    handleRevealBucket
+    handleRevealBucket,
+    sessionsByNodeId,
+    activeWorkspaceId,
+    activeGraphId,
+    laneLiveSummaries
   ]);
 
   const rfEdges: RfEdge[] = useMemo(() => {
@@ -843,6 +883,7 @@ export function WorkbenchCanvas() {
           activeLaneIndex={activeTaskLaneIndex}
           hoveredLaneIndex={hoveredTaskLaneIndex}
           collapsed={taskLaneLegendCollapsed}
+          laneLiveSummaries={laneLiveSummaries}
           onToggleCollapsed={setTaskLaneLegendCollapsed}
           onToggleFilter={toggleTaskLaneFilter}
           onHoverLane={setHoveredTaskLane}

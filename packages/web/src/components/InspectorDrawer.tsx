@@ -45,6 +45,7 @@ import { MetricsEditor, type MetricFocusRequest } from "./MetricsEditor.js";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
 import { StatusIcon } from "./StatusIcon.js";
 import { LinkedGraphInspector } from "./LinkedGraphInspector.js";
+import { NodeSessionsSection } from "./NodeSessionsSection.js";
 import { buildRelationGroupSummary, type RelationGroupSummary } from "../utils/relations.js";
 import {
   buildMetricsPatch,
@@ -810,6 +811,7 @@ export function InspectorDrawer() {
             )}
 
             {/* StatusNote / Conclusion / Description (Editable in Workspace/Focus, Read-only in Report) */}
+            <NodeSessionsSection nodeId={node.id} />
             <LinkedGraphInspector key={`${graph?.id}:${node.id}`} node={node} effectiveStatus={effStatus} canEdit={canEdit} />
             {canEdit ? (
               <>

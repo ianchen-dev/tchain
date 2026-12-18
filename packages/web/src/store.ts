@@ -28,10 +28,13 @@ import {
   acceptExternalChangeApi,
   ApiRequestError,
   applyPatchApi,
+  bindSessionToNodeApi,
   buildWorkspaceFileUrl,
   createCheckpointApi,
+  fetchGlobalRuntimeSessions,
   fetchGraphDetail,
   fetchGraphs,
+  fetchGraphSessions,
   fetchHistory,
   fetchPendingPatches,
   fetchWorkspaces,
@@ -45,11 +48,13 @@ import {
   revertExternalChangeApi,
   rollbackGraphApi,
   updateWorkspaceApi,
+  type AgentSessionRecord,
   type GraphErrorRecord,
   type GraphSummaryItem,
   type PendingExternalChange,
   type PendingPatchItem,
   type PlanDocStatus,
+  type RuntimeSessionSummaryCounts,
   type WorkspaceSummaryItem
 } from "./api.js";
 
@@ -199,6 +204,12 @@ interface WorkbenchState {
   fitViewNonce: number;
   fitViewTarget: { nonce: number; nodeIds: string[] } | null;
 
+  // Agent Session Runtime (P1)
+  graphSessions: AgentSessionRecord[];
+  sessionsByNodeId: Record<string, AgentSessionRecord[]>;
+  globalActiveSessions: AgentSessionRecord[];
+  runtimeCounts: RuntimeSessionSummaryCounts;
+
   // Actions
   bootstrap: () => Promise<void>;
   refreshWorkspaces: () => Promise<void>;
@@ -232,6 +243,14 @@ interface WorkbenchState {
   refreshActiveGraph: () => Promise<void>;
   refreshPatches: () => Promise<void>;
   refreshHistory: () => Promise<void>;
+  refreshGraphSessions: () => Promise<void>;
+  refreshGlobalSessions: () => Promise<void>;
+  handleSessionsUpdated: () => void;
+  bindSessionToNode: (
+    sessionId: string,
+    action: "set_primary" | "unbind" | "remove",
+    nodeId: string
+  ) => Promise<void>;
   handlePlanUpdated: (payload: {
     workspaceId?: string;
     graphId: string;
@@ -391,7 +410,9 @@ function emptyWorkspaceTransientState() {
     fitViewTarget: null as { nonce: number; nodeIds: string[] } | null,
     swimlaneCollapsed: [] as string[],
     activeTaskLaneIndex: null as number | null,
-    hoveredTaskLaneIndex: null as number | null
+    hoveredTaskLaneIndex: null as number | null,
+    graphSessions: [] as AgentSessionRecord[],
+    sessionsByNodeId: {} as Record<string, AgentSessionRecord[]>
   };
 }
 
@@ -463,6 +484,11 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   lastLayoutCacheHit: false,
   fitViewNonce: 0,
   fitViewTarget: null,
+
+  graphSessions: [],
+  sessionsByNodeId: {},
+  globalActiveSessions: [],
+  runtimeCounts: { total: 0, working: 0, waitingUser: 0, idle: 0 },
 
   bootstrap: async () => {
     set({ loading: true, loadError: null });
@@ -585,6 +611,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         stack: missingRequestedWsId ? [] : historyStack,
         history: "replace"
       });
+      void get().refreshGlobalSessions();
 
       if (missingRequestedWsId) {
         get().showToast("info", `工作区 ${missingRequestedWsId} 不存在，已切换到 ${targetWs.name}`);
@@ -776,9 +803,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const previousId = get().graph?.id ?? null;
     set({ loading: true, loadError: null, activeGraphId: graphId });
     try {
-      const [detail, patchesRes] = await Promise.all([
+      const [detail, patchesRes, sessionsRes] = await Promise.all([
         fetchGraphDetail(graphId, wsId),
-        fetchPendingPatches(graphId, wsId).catch(() => ({ patches: [] as PendingPatchItem[] }))
+        fetchPendingPatches(graphId, wsId).catch(() => ({ patches: [] as PendingPatchItem[] })),
+        fetchGraphSessions(graphId, wsId).catch(() => null)
       ]);
       if (request !== graphLoadSeq || wsRequest !== workspaceLoadSeq) return;
       if (options.requireValid && (!detail.graph || detail.lastError)) {
@@ -838,7 +866,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         fitViewTarget: null,
         swimlaneCollapsed: [],
         activeTaskLaneIndex: null,
-        hoveredTaskLaneIndex: null
+        hoveredTaskLaneIndex: null,
+        graphSessions: sessionsRes?.sessions ?? [],
+        sessionsByNodeId: sessionsRes?.byNodeId ?? {}
       });
       if (options.nodeId && detail.graph) {
         if (detail.graph.nodes.some((n) => n.id === options.nodeId)) {
@@ -1152,6 +1182,69 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       set({ historyEntries: res.entries, historyLoading: false });
     } catch {
       set({ historyLoading: false });
+    }
+  },
+
+  refreshGraphSessions: async () => {
+    const { activeGraphId, activeWorkspaceId } = get();
+    if (!activeGraphId) return;
+    try {
+      const res = await fetchGraphSessions(activeGraphId, activeWorkspaceId);
+      if (
+        activeGraphId !== get().activeGraphId ||
+        activeWorkspaceId !== get().activeWorkspaceId
+      ) {
+        return;
+      }
+      set({
+        graphSessions: res.sessions,
+        sessionsByNodeId: res.byNodeId
+      });
+    } catch {
+      // ignore transient errors
+    }
+  },
+
+  refreshGlobalSessions: async () => {
+    try {
+      const res = await fetchGlobalRuntimeSessions();
+      set({
+        globalActiveSessions: res.activeSessions,
+        runtimeCounts: res.counts
+      });
+    } catch {
+      // ignore transient errors
+    }
+  },
+
+  handleSessionsUpdated: () => {
+    void get().refreshGlobalSessions();
+    if (get().activeGraphId) {
+      void get().refreshGraphSessions();
+    }
+  },
+
+  bindSessionToNode: async (sessionId, action, nodeId) => {
+    const { activeWorkspaceId, activeGraphId, showToast } = get();
+    if (!activeWorkspaceId || !activeGraphId) return;
+    try {
+      await bindSessionToNodeApi(sessionId, {
+        action,
+        workspaceId: activeWorkspaceId,
+        graphId: activeGraphId,
+        nodeId
+      });
+      await Promise.all([get().refreshGraphSessions(), get().refreshGlobalSessions()]);
+      showToast(
+        "success",
+        action === "set_primary"
+          ? `已将会话设为 ${nodeId} 正在执行`
+          : action === "unbind"
+            ? `已解除会话与 ${nodeId} 的执行绑定`
+            : `已移除会话与 ${nodeId} 的关联记录`
+      );
+    } catch (err) {
+      showToast("error", err instanceof Error ? err.message : "会话绑定操作失败");
     }
   },
 

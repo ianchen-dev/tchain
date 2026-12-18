@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
@@ -32,7 +33,7 @@ import {
 } from "./files.js";
 import { handleHubMcpHttpRequest } from "./mcp.js";
 import { WorkspaceRegistryError } from "./registry.js";
-import { inspectPlanDoc } from "./workspace.js";
+import { inspectPlanDoc, resolveGraphFiles } from "./workspace.js";
 import {
   applyPatchById,
   createManualCheckpoint,
@@ -51,6 +52,8 @@ import {
 import { WorkspaceStore } from "./store.js";
 import { describeWebAssets, validateWebDistDir, type WebAssetsInfo } from "./webAssets.js";
 import { WorkspaceManager, type HubEvent } from "./workspaceManager.js";
+import { RuntimeStore } from "./runtime/store.js";
+import { ManualBindBodySchema, NormalizedHookEventSchema } from "./runtime/types.js";
 
 export interface StartServerOptions {
   workspaceRoot: string;
@@ -61,6 +64,7 @@ export interface StartServerOptions {
   manualSnapshotIdleMs?: number;
   instanceId?: string;
   revealFile?: (target: SafeRevealOk) => Promise<void>;
+  runtimeStore?: RuntimeStore;
 }
 
 export interface RunningServer {
@@ -70,6 +74,7 @@ export interface RunningServer {
   workspaceRoot: string;
   store: WorkspaceStore;
   manager: WorkspaceManager;
+  runtimeStore: RuntimeStore;
   webAssets: WebAssetsInfo;
   close: () => Promise<void>;
 }
@@ -85,6 +90,7 @@ export interface StartHubServerOptions {
   tchainHome?: string;
   onShutdown?: () => void;
   revealFile?: (target: SafeRevealOk) => Promise<void>;
+  runtimeStore?: RuntimeStore;
 }
 
 export interface RunningHubServer {
@@ -93,6 +99,7 @@ export interface RunningHubServer {
   url: string;
   mcpUrl: string;
   manager: WorkspaceManager;
+  runtimeStore: RuntimeStore;
   webAssets: WebAssetsInfo;
   close: () => Promise<void>;
 }
@@ -192,6 +199,61 @@ function isProtectedApiOrMcpPath(pathname: string): boolean {
     pathname === "/mcp" ||
     /^\/w\/[^/]+\/mcp$/.test(pathname)
   );
+}
+
+function isLoopbackRequest(c: Context): boolean {
+  const incoming = (c.env as { incoming?: http.IncomingMessage } | undefined)?.incoming;
+  const addr = incoming?.socket?.remoteAddress;
+  if (!addr) return true; // Synthetic / in-process Hono app.request() calls
+  return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+}
+
+function createWorkspaceResolverForManager(
+  manager: WorkspaceManager
+): (hintOrPath: string) => string | null {
+  return (hintOrPath: string) => {
+    const trimmed = hintOrPath.trim();
+    if (!trimmed) return null;
+    const byId = manager.getEntry(trimmed);
+    if (byId) return byId.id;
+    const byPath = manager.findEntryByPath(trimmed);
+    return byPath?.id ?? null;
+  };
+}
+
+function createDefaultRuntimeStore(manager: WorkspaceManager): RuntimeStore {
+  const tchainHome =
+    manager.mode === "hub" && manager.tchainHome
+      ? manager.tchainHome
+      : path.join(os.tmpdir(), `tchain-isolated-runtime-${process.pid}`);
+  return new RuntimeStore({
+    tchainHome,
+    resolveWorkspaceId: createWorkspaceResolverForManager(manager),
+    hasGraphInWorkspace: (wsId, graphId) => {
+      const entry = manager.getEntry(wsId);
+      if (!entry) return false;
+      return resolveGraphFiles(entry.root, graphId).length > 0;
+    }
+  });
+}
+
+function findNewlyDoneNodeIds(
+  beforeGraph: { nodes: Array<{ id: string; status?: string }> } | null | undefined,
+  afterGraph: { nodes: Array<{ id: string; status?: string }> }
+): string[] {
+  const prevStatusById = new Map<string, string | undefined>();
+  if (beforeGraph) {
+    for (const n of beforeGraph.nodes) {
+      prevStatusById.set(n.id, n.status);
+    }
+  }
+  const doneIds: string[] = [];
+  for (const n of afterGraph.nodes) {
+    if (n.status === "done" && prevStatusById.get(n.id) !== "done") {
+      doneIds.push(n.id);
+    }
+  }
+  return doneIds;
 }
 
 type ResolvedStoreResult =
@@ -330,7 +392,16 @@ function parseDecouplingQuery(c: Context) {
  */
 export function createWorkspaceRoutes(
   resolveStore: (c: Context) => ResolvedStoreResult,
-  options?: { revealFile?: (target: SafeRevealOk) => Promise<void> }
+  options?: {
+    revealFile?: (target: SafeRevealOk) => Promise<void>;
+    runtimeStore?: RuntimeStore;
+    onSessionsUpdated?: (payload: {
+      workspaceId: string | null;
+      graphIds: string[];
+      sessionId: string;
+      status: "working" | "waiting_user" | "idle" | "ended";
+    }) => void;
+  }
 ): Hono {
   const routes = new Hono();
 
@@ -749,6 +820,23 @@ export function createWorkspaceRoutes(
 
       store.applyCommittedGraph(graphId, result.graph, result.hash, result.warnings);
 
+      const newlyDoneOps = findNewlyDoneNodeIds(result.previousGraph, result.graph);
+      if (newlyDoneOps.length > 0 && options?.runtimeStore) {
+        const completed = await options.runtimeStore.completePrimaryBindingsForNodes(
+          resolved.workspaceId,
+          graphId,
+          newlyDoneOps
+        );
+        for (const rec of completed.updatedSessions) {
+          options.onSessionsUpdated?.({
+            workspaceId: rec.workspaceId,
+            graphIds: [graphId],
+            sessionId: rec.sessionId,
+            status: rec.status
+          });
+        }
+      }
+
       if ((parsed.data.source ?? "manual") === "manual" && !result.savedRev) {
         store.recordManualEdit(graphId, result.previousGraph, result.graph, parsed.data.ops);
       }
@@ -957,6 +1045,7 @@ export function createWorkspaceRoutes(
     }
 
     try {
+      const beforeGraph = store.getEntry(graphId)?.lastValidGraph;
       const result = await applyPatchById({
         workspaceRoot: store.workspaceRoot,
         patchId,
@@ -974,6 +1063,23 @@ export function createWorkspaceRoutes(
         type: "patches:updated",
         payload: { graphId: result.patch.graphId, at: new Date().toISOString() }
       });
+
+      const newlyDonePatch = findNewlyDoneNodeIds(beforeGraph, result.graph);
+      if (newlyDonePatch.length > 0 && options?.runtimeStore) {
+        const completed = await options.runtimeStore.completePrimaryBindingsForNodes(
+          resolved.workspaceId,
+          result.patch.graphId,
+          newlyDonePatch
+        );
+        for (const rec of completed.updatedSessions) {
+          options.onSessionsUpdated?.({
+            workspaceId: rec.workspaceId,
+            graphIds: [result.patch.graphId],
+            sessionId: rec.sessionId,
+            status: rec.status
+          });
+        }
+      }
 
       return c.json({
         ok: true,
@@ -1319,6 +1425,38 @@ export function createWorkspaceRoutes(
     }
   });
 
+  // Agent Session Runtime projection for a specific graph
+  routes.get("/graphs/:id/sessions", (c) => {
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { workspaceId } = resolved;
+    const graphId = c.req.param("id");
+    const includeEndedRaw = c.req.query("includeEnded");
+    const includeEnded = includeEndedRaw === "false" ? false : true;
+    const nodeIdRaw = c.req.query("nodeId")?.trim();
+    const nodeId = nodeIdRaw && nodeIdRaw.length > 0 ? nodeIdRaw : undefined;
+
+    if (!options?.runtimeStore) {
+      return c.json({
+        ok: true,
+        workspaceId,
+        graphId,
+        sessions: [],
+        byNodeId: {},
+        summary: { total: 0, working: 0, waitingUser: 0, idle: 0 }
+      });
+    }
+
+    const projection = options.runtimeStore.getGraphSessions(workspaceId, graphId, {
+      includeEnded,
+      nodeId
+    });
+    return c.json({
+      ok: true,
+      ...projection
+    });
+  });
+
   return routes;
 }
 
@@ -1331,6 +1469,7 @@ export type CreateWorkbenchAppParams =
       explicitWebDist?: boolean;
       onShutdown?: () => void;
       revealFile?: (target: SafeRevealOk) => Promise<void>;
+      runtimeStore?: RuntimeStore;
     }
   | {
       store: WorkspaceStore;
@@ -1340,6 +1479,7 @@ export type CreateWorkbenchAppParams =
       explicitWebDist?: boolean;
       onShutdown?: () => void;
       revealFile?: (target: SafeRevealOk) => Promise<void>;
+      runtimeStore?: RuntimeStore;
     };
 
 export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
@@ -1347,6 +1487,7 @@ export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
     "manager" in params
       ? params.manager
       : new WorkspaceManager({ mode: "isolated", isolatedStore: params.store, watch: false });
+  const runtimeStore = params.runtimeStore ?? createDefaultRuntimeStore(manager);
   const { getPort, webDistDir } = params;
   const app = new Hono();
 
@@ -1601,6 +1742,120 @@ export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
     }
   });
 
+  // 3b. Agent Session Runtime APIs (P1: live monitoring & history traceability)
+  app.post("/api/runtime/hook", async (c) => {
+    if (!isLoopbackRequest(c)) {
+      return c.json(
+        { ok: false, code: "FORBIDDEN", message: "Loopback access required" },
+        403
+      );
+    }
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ ok: false, code: "INVALID_JSON", message: "Invalid JSON body" }, 400);
+    }
+    const parsed = NormalizedHookEventSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        {
+          ok: false,
+          code: "INVALID_REQUEST",
+          message: "Invalid hook payload",
+          diagnostics: parsed.error.issues.map((iss) => ({
+            level: "error",
+            path: iss.path.join(".") || "$",
+            code: "SCHEMA_ERROR",
+            message: iss.message
+          }))
+        },
+        400
+      );
+    }
+
+    try {
+      const result = await runtimeStore.ingestEvent(parsed.data);
+      if (result.changed && result.record) {
+        manager.emitSessionsUpdated({
+          workspaceId: result.record.workspaceId,
+          graphIds: result.affectedGraphIds,
+          sessionId: result.record.sessionId,
+          status: result.record.status
+        });
+      }
+      return c.json({
+        ok: true,
+        foldedIntoParent: result.foldedIntoParent,
+        session: result.record
+      });
+    } catch (err) {
+      return c.json(
+        {
+          ok: false,
+          code: "RUNTIME_HOOK_ERROR",
+          message: err instanceof Error ? err.message : String(err)
+        },
+        500
+      );
+    }
+  });
+
+  app.get("/api/runtime/sessions", (c) => {
+    const workspaceId = c.req.query("workspace")?.trim() || undefined;
+    const projection = runtimeStore.getGlobalSessions({ workspaceId });
+    return c.json({
+      ok: true,
+      ...projection
+    });
+  });
+
+  app.post("/api/runtime/sessions/:sessionId/bind", async (c) => {
+    const sessionId = c.req.param("sessionId");
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ ok: false, code: "INVALID_JSON", message: "Invalid JSON body" }, 400);
+    }
+    const parsed = ManualBindBodySchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        { ok: false, code: "INVALID_REQUEST", message: "Invalid session bind payload" },
+        400
+      );
+    }
+
+    try {
+      const result = await runtimeStore.manualBind(sessionId, parsed.data);
+      if (!result) {
+        return c.json(
+          { ok: false, code: "SESSION_NOT_FOUND", message: `Session not found: ${sessionId}` },
+          404
+        );
+      }
+      manager.emitSessionsUpdated({
+        workspaceId: result.record.workspaceId,
+        graphIds: result.affectedGraphIds,
+        sessionId: result.record.sessionId,
+        status: result.record.status
+      });
+      return c.json({
+        ok: true,
+        session: result.record
+      });
+    } catch (err) {
+      return c.json(
+        {
+          ok: false,
+          code: "RUNTIME_BIND_ERROR",
+          message: err instanceof Error ? err.message : String(err)
+        },
+        500
+      );
+    }
+  });
+
   // 4. Unified Hub SSE stream (PRD & multi-workspace.md §5.2)
   app.get("/api/events", (c) => {
     const requestedWsId = c.req.query("workspace")?.trim() || null;
@@ -1628,7 +1883,11 @@ export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
       });
 
       const unsubscribe = manager.subscribe((event: HubEvent) => {
-        if (event.type === "workspaces:updated" || event.type === "workspace:summary") {
+        if (
+          event.type === "workspaces:updated" ||
+          event.type === "workspace:summary" ||
+          event.type === "sessions:updated"
+        ) {
           void stream.writeSSE({
             event: event.type,
             data: JSON.stringify(event.payload)
@@ -1688,7 +1947,11 @@ export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
       };
     }
     return { ok: true, workspaceId: wsId, store };
-  }, { revealFile: params.revealFile });
+  }, {
+    revealFile: params.revealFile,
+    runtimeStore,
+    onSessionsUpdated: (payload) => manager.emitSessionsUpdated(payload)
+  });
   app.route("/api/workspaces/:wsId", canonicalRoutes);
 
   // 6. Legacy compatibility routes: /api/* (resolves ?workspace= or defaultWorkspaceId)
@@ -1727,7 +1990,11 @@ export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
       };
     }
     return { ok: true, workspaceId: def.workspaceId, store: def.store };
-  }, { revealFile: params.revealFile });
+  }, {
+    revealFile: params.revealFile,
+    runtimeStore,
+    onSessionsUpdated: (payload) => manager.emitSessionsUpdated(payload)
+  });
   app.route("/api", legacyRoutes);
 
   // 7. Static frontend serving
@@ -1837,10 +2104,12 @@ export async function startWorkbenchServer(
     watch: options.watch !== false,
     manualSnapshotIdleMs: options.manualSnapshotIdleMs
   });
+  const runtimeStore = options.runtimeStore ?? createDefaultRuntimeStore(manager);
   let boundPort = startPort;
 
   const app = createWorkbenchApp({
     manager,
+    runtimeStore,
     getPort: () => boundPort,
     webDistDir,
     instanceId: options.instanceId,
@@ -1871,8 +2140,10 @@ export async function startWorkbenchServer(
     workspaceRoot,
     store,
     manager,
+    runtimeStore,
     webAssets: describeWebAssets(webDistDir, options.webDistDir !== undefined),
     close: async () => {
+      runtimeStore.stopSweeper();
       await manager.close();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
@@ -1899,10 +2170,12 @@ export async function startHubServer(
     manualSnapshotIdleMs: options.manualSnapshotIdleMs,
     maxWatchedWorkspaces: options.maxWatchedWorkspaces
   });
+  const runtimeStore = options.runtimeStore ?? createDefaultRuntimeStore(manager);
 
   let boundPort = startPort;
   const app = createWorkbenchApp({
     manager,
+    runtimeStore,
     getPort: () => boundPort,
     webDistDir,
     instanceId: options.instanceId,
@@ -1924,6 +2197,16 @@ export async function startHubServer(
   if (options.watch !== false) {
     manager.start();
   }
+  runtimeStore.startSweeper((res) => {
+    for (const sid of res.reapedSessionIds) {
+      manager.emitSessionsUpdated({
+        workspaceId: res.affectedWorkspaces.size === 1 ? [...res.affectedWorkspaces][0]! : null,
+        graphIds: res.affectedGraphIds,
+        sessionId: sid,
+        status: "ended"
+      });
+    }
+  });
 
   const url = `http://127.0.0.1:${port}/`;
 
@@ -1933,8 +2216,10 @@ export async function startHubServer(
     url,
     mcpUrl: `http://127.0.0.1:${port}/mcp`,
     manager,
+    runtimeStore,
     webAssets: describeWebAssets(webDistDir, options.webDistDir !== undefined),
     close: async () => {
+      runtimeStore.stopSweeper();
       await manager.close();
       await new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));

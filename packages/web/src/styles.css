@@ -5273,3 +5273,439 @@ body,
   line-height: 1.4;
   color: var(--text-muted);
 }
+
+
+/* ── Agent Session Runtime (P1: Live Status Pills, Popover & Inspector History) ── */
+@keyframes tc-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.48;
+    transform: scale(0.84);
+  }
+}
+
+.tc-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  display: inline-block;
+}
+
+.tc-live-dot-working {
+  background: #10b981;
+  box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.22);
+  animation: tc-live-pulse 1.8s ease-in-out infinite;
+}
+
+.tc-live-dot-waiting,
+.tc-live-dot-waiting_user {
+  background: #f59e0b;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28);
+  animation: tc-live-pulse 1.2s ease-in-out infinite;
+}
+
+.tc-live-dot-idle {
+  background: #64748b;
+}
+
+.tc-live-dot-ended {
+  background: #cbd5e1;
+}
+
+.tc-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.tc-live-pill-working {
+  background: #ecfdf5;
+  color: #047857;
+  border-color: #a7f3d0;
+}
+
+.tc-live-pill-waiting {
+  background: #fffbeb;
+  color: #b45309;
+  border-color: #fcd34d;
+}
+
+.tc-lane-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.tc-lane-live-working {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+
+.tc-lane-live-waiting {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.tc-runtime-anchor {
+  position: relative;
+}
+
+.tc-runtime-pill {
+  gap: 6px;
+  font-weight: 600;
+}
+
+.tc-runtime-pill-working {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.tc-runtime-pill-working:hover {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+}
+
+.tc-runtime-pill-waiting {
+  background: #fffbeb;
+  border-color: #fcd34d;
+  color: #b45309;
+}
+
+.tc-runtime-pill-waiting:hover {
+  background: #fef3c7;
+  border-color: #fbbf24;
+}
+
+.tc-runtime-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 360px;
+  max-height: 460px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  white-space: normal;
+}
+
+.tc-runtime-popover-head {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-runtime-popover-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.tc-runtime-popover-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.tc-runtime-popover-list {
+  padding: 8px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tc-runtime-item,
+.tc-session-card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tc-runtime-item-waiting_user,
+.tc-session-card-waiting_user {
+  border-color: #fcd34d;
+  background: #fffdf5;
+}
+
+.tc-runtime-item-working,
+.tc-session-card-working {
+  border-color: #a7f3d0;
+  background: #f7fefb;
+}
+
+.tc-runtime-item-top,
+.tc-session-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tc-session-card-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+}
+
+.tc-runtime-agent-badge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+}
+
+.tc-runtime-status-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.tc-runtime-status-working {
+  background: #d1fae5;
+  color: #047857;
+}
+
+.tc-runtime-status-waiting_user {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.tc-runtime-status-idle {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.tc-runtime-status-ended {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.tc-runtime-subagent-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.tc-session-role-tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.tc-session-role-primary {
+  background: #eff6ff;
+  color: #2563eb;
+  font-weight: 600;
+}
+
+.tc-runtime-time {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.tc-runtime-item-title,
+.tc-session-card-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.tc-runtime-item-activity,
+.tc-session-card-activity {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  background: rgba(15, 23, 42, 0.035);
+  border-radius: 5px;
+  padding: 3px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-runtime-item-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.tc-runtime-item-loc {
+  font-size: 10px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-runtime-item-actions,
+.tc-session-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tc-runtime-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.tc-runtime-mini-btn:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.tc-runtime-mini-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.tc-runtime-mini-btn-danger:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.tc-sessions-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tc-sessions-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-sessions-sublabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.tc-sessions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-session-role-patched {
+  background: #f5f3ff;
+  color: #6d28d9;
+  font-weight: 600;
+}
+
+.tc-session-state-tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.tc-session-card-referencing {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: var(--bg-app);
+}
+
+.tc-sessions-collapse-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tc-sessions-collapse-toggle:hover {
+  color: var(--text-primary);
+}
+
+.tc-runtime-mini-btn-primary {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+  font-weight: 600;
+}
+
+.tc-runtime-mini-btn-primary:hover:not(:disabled) {
+  background: #d1fae5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}

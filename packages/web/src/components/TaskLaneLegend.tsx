@@ -10,12 +10,14 @@ import {
   X
 } from "lucide-react";
 import { getTaskLaneColor } from "./taskLaneTheme.js";
+import type { LaneLiveSessionSummary } from "../utils/runtimeSessions.js";
 
 interface TaskLaneLegendProps {
   result: TaskLanesResult;
   activeLaneIndex: number | null;
   hoveredLaneIndex: number | null;
   collapsed: boolean;
+  laneLiveSummaries?: ReadonlyMap<number, LaneLiveSessionSummary>;
   onToggleCollapsed: (collapsed: boolean) => void;
   onToggleFilter: (laneIndex: number) => void;
   onHoverLane: (laneIndex: number | null) => void;
@@ -208,6 +210,7 @@ export const TaskLaneLegend = memo(function TaskLaneLegend({
   activeLaneIndex,
   hoveredLaneIndex,
   collapsed,
+  laneLiveSummaries,
   onToggleCollapsed,
   onToggleFilter,
   onHoverLane,
@@ -356,6 +359,7 @@ export const TaskLaneLegend = memo(function TaskLaneLegend({
                   const isSelected = activeLaneIndex === lane.laneIndex;
                   const isDimmed = focusedLane !== null && focusedLane !== lane.laneIndex;
                   const statusTag = formatLaneStatusTag(lane);
+                  const liveSummary = laneLiveSummaries?.get(lane.laneIndex);
                   const donePct =
                     lane.counts.total > 0
                       ? Math.round((lane.counts.done / lane.counts.total) * 100)
@@ -398,6 +402,18 @@ export const TaskLaneLegend = memo(function TaskLaneLegend({
                             <span className={`tc-lane-tag tc-lane-tag-${statusTag.tone}`}>
                               {statusTag.text}
                             </span>
+                            {liveSummary && liveSummary.waitingUser > 0 && (
+                              <span className="tc-lane-live-badge tc-lane-live-waiting">
+                                <span className="tc-live-dot tc-live-dot-waiting" />
+                                <span>{liveSummary.waitingUser} 等确认</span>
+                              </span>
+                            )}
+                            {liveSummary && liveSummary.working > 0 && (
+                              <span className="tc-lane-live-badge tc-lane-live-working">
+                                <span className="tc-live-dot tc-live-dot-working" />
+                                <span>{liveSummary.working} 运行中</span>
+                              </span>
+                            )}
                             {lane.parallelRole === "head_start" &&
                               lane.blockedByLaneIndices.length > 0 && (
                                 <span className="tc-lane-tag tc-lane-tag-midwait">

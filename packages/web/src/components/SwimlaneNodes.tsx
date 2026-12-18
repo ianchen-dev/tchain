@@ -3,6 +3,7 @@ import type { NodeProps } from "@xyflow/react";
 import type { TaskLaneItem, TaskLaneStage } from "@tchain/core";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import { getTaskLaneColor } from "./taskLaneTheme.js";
+import type { LaneLiveSessionSummary } from "../utils/runtimeSessions.js";
 
 export interface SwimlaneRowNodeData extends Record<string, unknown> {
   lane: TaskLaneItem;
@@ -11,6 +12,7 @@ export interface SwimlaneRowNodeData extends Record<string, unknown> {
   dimmed: boolean;
   collapsibleContainerId?: string;
   isModuleCollapsed: boolean;
+  liveSummary?: LaneLiveSessionSummary;
   onToggleCollapse?: (containerId: string) => void;
   onToggleFilter: (laneIndex: number) => void;
   onHoverLane: (laneIndex: number | null) => void;
@@ -86,6 +88,7 @@ export const SwimlaneRowNode = memo(function SwimlaneRowNode(props: NodeProps) {
     dimmed,
     collapsibleContainerId,
     isModuleCollapsed,
+    liveSummary,
     onToggleCollapse,
     onToggleFilter,
     onHoverLane
@@ -173,6 +176,24 @@ export const SwimlaneRowNode = memo(function SwimlaneRowNode(props: NodeProps) {
           )}
           {lane.isIndependentBranch && (
             <span className="tc-lane-tag tc-lane-tag-indep">独立</span>
+          )}
+          {liveSummary && liveSummary.waitingUser > 0 && (
+            <span
+              className="tc-lane-live-badge tc-lane-live-waiting"
+              title={`该泳道有 ${liveSummary.waitingUser} 个 Agent 会话等待人工确认`}
+            >
+              <span className="tc-live-dot tc-live-dot-waiting" />
+              <span>{liveSummary.waitingUser} 等确认</span>
+            </span>
+          )}
+          {liveSummary && liveSummary.working > 0 && (
+            <span
+              className="tc-lane-live-badge tc-lane-live-working"
+              title={`该泳道有 ${liveSummary.working} 个 Agent 会话正在运行`}
+            >
+              <span className="tc-live-dot tc-live-dot-working" />
+              <span>{liveSummary.working} 运行中</span>
+            </span>
           )}
           {collapsibleContainerId && onToggleCollapse && (
             <button

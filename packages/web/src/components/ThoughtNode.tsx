@@ -12,6 +12,12 @@ import { StatusIcon } from "./StatusIcon.js";
 import type { NodeLaneHighlight } from "./taskLaneTheme.js";
 import { LinkedGraphPortal } from "./LinkedGraphPortal.js";
 import { useWorkbenchStore } from "../store.js";
+import type { AgentSessionRecord } from "../api.js";
+import {
+  formatAgentShortLabel,
+  formatSessionElapsed,
+  formatSessionStatusLabel
+} from "../utils/runtimeSessions.js";
 
 export interface ThoughtNodeData extends Record<string, unknown> {
   renderNode: RenderNode;
@@ -23,6 +29,7 @@ export interface ThoughtNodeData extends Record<string, unknown> {
   diffTooltip?: string;
   laneHighlight?: NodeLaneHighlight;
   compactSwimlane?: boolean;
+  liveSessions?: AgentSessionRecord[];
   layoutHash: string;
   onMeasureHeight: (id: string, layoutHash: string, height: number) => void;
   onToggleCollapse: (id: string) => void;
@@ -41,6 +48,7 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
     diffTooltip,
     laneHighlight,
     compactSwimlane,
+    liveSessions,
     layoutHash,
     onMeasureHeight,
     onToggleCollapse,
@@ -80,6 +88,24 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
   const blockedCount = rn.statusSummary.blocked ?? 0;
   const handleClass = connectable ? "tc-handle-connect" : "tc-handle-hidden";
   const cardRef = useRef<HTMLDivElement>(null);
+
+  const visibleLiveSessions = !isReport && liveSessions && liveSessions.length > 0 ? liveSessions : null;
+  const primaryLive = visibleLiveSessions?.[0] ?? null;
+  const hasWaitingLive = Boolean(visibleLiveSessions?.some((s) => s.status === "waiting_user"));
+  const liveTooltip = visibleLiveSessions
+    ? visibleLiveSessions
+        .map((s) => {
+          const detail =
+            s.status === "waiting_user" && s.waitingReason
+              ? s.waitingReason
+              : s.activity || s.title || "运行中";
+          const elapsed = formatSessionElapsed(s.startedAt);
+          return `${formatAgentShortLabel(s.agent)} · ${formatSessionStatusLabel(s.status)}：${detail}${
+            elapsed ? `（已持续 ${elapsed}）` : ""
+          }`;
+        })
+        .join("\n")
+    : undefined;
 
   useLayoutEffect(() => {
     const card = cardRef.current;
@@ -187,6 +213,29 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
         </div>
 
         <div className="tc-card-actions">
+          {visibleLiveSessions && primaryLive && (
+            <span
+              className={`tc-live-pill ${
+                hasWaitingLive ? "tc-live-pill-waiting" : "tc-live-pill-working"
+              }`}
+              title={liveTooltip}
+            >
+              <span
+                className={`tc-live-dot ${
+                  hasWaitingLive ? "tc-live-dot-waiting" : "tc-live-dot-working"
+                }`}
+              />
+              <span>
+                {hasWaitingLive
+                  ? visibleLiveSessions.length > 1
+                    ? `等确认 (${visibleLiveSessions.length})`
+                    : "等确认"
+                  : visibleLiveSessions.length > 1
+                    ? `${formatAgentShortLabel(primaryLive.agent)} +${visibleLiveSessions.length - 1}`
+                    : formatAgentShortLabel(primaryLive.agent)}
+              </span>
+            </span>
+          )}
           {attachCount > 0 && (
             <button
               type="button"

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { isAllExpanded, useWorkbenchStore } from "../store.js";
 import { ActivityReportMenu } from "./ActivityReportMenu.js";
+import { RuntimeSessionsIndicator } from "./RuntimeSessionsIndicator.js";
 import { WorkspaceSelector } from "./WorkspaceSelector.js";
 import { isFullyConflictedPatch } from "../api.js";
 
@@ -308,6 +309,8 @@ export function TopBar() {
                 <History size={14} />
                 <span>历史</span>
               </button>
+
+              <RuntimeSessionsIndicator />
 
               <ActivityReportMenu />
 

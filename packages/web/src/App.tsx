@@ -25,6 +25,7 @@ export function App() {
   const bootstrap = useWorkbenchStore((s) => s.bootstrap);
   const refreshActiveGraph = useWorkbenchStore((s) => s.refreshActiveGraph);
   const handlePlanUpdated = useWorkbenchStore((s) => s.handlePlanUpdated);
+  const handleSessionsUpdated = useWorkbenchStore((s) => s.handleSessionsUpdated);
   const handleWorkspacesUpdated = useWorkbenchStore((s) => s.handleWorkspacesUpdated);
   const handleWorkspaceSummary = useWorkbenchStore((s) => s.handleWorkspaceSummary);
   const setSseStatus = useWorkbenchStore((s) => s.setSseStatus);
@@ -102,6 +103,11 @@ export function App() {
 
     es.addEventListener("hello", () => {
       setSseStatus("connected");
+      handleSessionsUpdated();
+    });
+
+    es.addEventListener("sessions:updated", () => {
+      handleSessionsUpdated();
     });
 
     es.addEventListener("workspaces:updated", (ev: MessageEvent) => {
@@ -202,6 +208,7 @@ export function App() {
     activeWorkspaceId,
     refreshActiveGraph,
     handlePlanUpdated,
+    handleSessionsUpdated,
     handleWorkspacesUpdated,
     handleWorkspaceSummary,
     setSseStatus,
