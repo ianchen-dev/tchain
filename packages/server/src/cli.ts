@@ -1300,6 +1300,7 @@ export function createProgram(): Command {
           appliedIndices: result.appliedIndices,
           skippedIndices: result.skippedIndices,
           savedRev: result.savedRev,
+          newlyUnlockedNodes: result.newlyUnlockedNodes,
           warnings: result.warnings
         });
       } catch (err) {

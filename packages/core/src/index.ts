@@ -15,3 +15,4 @@ export * from "./planBrief.js";
 export * from "./decouplingBrief.js";
 export * from "./taskLanes.js";
 export * from "./text.js";
+export { computeNewlyUnlockedNodes, type NewlyUnlockedNode } from "./unfinishedDag.js";

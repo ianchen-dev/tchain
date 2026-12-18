@@ -20,6 +20,7 @@ import {
   type EdgeKind,
   type Graph,
   type HistoryEntry,
+  type NewlyUnlockedNode,
   type Op,
   type ViewMode
 } from "@tchain/core";
@@ -90,6 +91,14 @@ export interface ToastNotice {
   kind: "info" | "success" | "error";
   message: string;
   hint?: string;
+}
+
+export interface PatchUnlockNotice {
+  patchId: string;
+  patchTitle: string;
+  graphId: string;
+  workspaceId: string | null;
+  nodes: NewlyUnlockedNode[];
 }
 
 export interface SelectWorkspaceOptions {
@@ -169,6 +178,7 @@ interface WorkbenchState {
   redoStack: UndoStackEntry[];
   mutating: boolean;
   toast: ToastNotice | null;
+  patchUnlockNotice: PatchUnlockNotice | null;
   focusStatusNoteNonce: number;
   confirmDeleteNodeId: string | null;
 
@@ -289,6 +299,7 @@ interface WorkbenchState {
 
   showToast: (kind: ToastNotice["kind"], message: string, hint?: string) => void;
   clearToast: () => void;
+  dismissPatchUnlockNotice: () => void;
   requestFocusStatusNote: () => void;
   setConfirmDeleteNodeId: (nodeId: string | null) => void;
 
@@ -393,6 +404,7 @@ function emptyWorkspaceTransientState() {
     reviewSelectedIndices: [] as number[],
     reviewDetailOpIndex: null as number | null,
     reviewDetailFullscreen: false,
+    patchUnlockNotice: null as PatchUnlockNotice | null,
     historyOpen: false,
     historyEntries: [] as HistoryEntry[],
     historyLoading: false,
@@ -449,6 +461,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   redoStack: [],
   mutating: false,
   toast: null,
+  patchUnlockNotice: null,
   focusStatusNoteNonce: 0,
   confirmDeleteNodeId: null,
 
@@ -841,6 +854,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         reviewSelectedIndices: [],
         reviewDetailOpIndex: null,
         reviewDetailFullscreen: false,
+        patchUnlockNotice: null,
         historyOpen: false,
         historyEntries: [],
         undoStack: [],
@@ -1286,6 +1300,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   },
 
   clearToast: () => set({ toast: null }),
+  dismissPatchUnlockNotice: () => set({ patchUnlockNotice: null }),
   requestFocusStatusNote: () =>
     set((state) => ({ focusStatusNoteNonce: state.focusStatusNoteNonce + 1 })),
   setConfirmDeleteNodeId: (nodeId) => set({ confirmDeleteNodeId: nodeId }),
@@ -1639,6 +1654,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         reviewSelectedIndices,
         activeWorkspaceId
       );
+      const newlyUnlocked = res.newlyUnlockedNodes ?? [];
       set((state) => ({
         graph: res.graph,
         graphHash: res.hash,
@@ -1648,6 +1664,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         reviewSelectedIndices: [],
         reviewDetailOpIndex: null,
         reviewDetailFullscreen: false,
+        patchUnlockNotice:
+          newlyUnlocked.length > 0
+            ? {
+                patchId: item.patch.id,
+                patchTitle: item.patch.title,
+                graphId: activeGraphId,
+                workspaceId: activeWorkspaceId,
+                nodes: newlyUnlocked
+              }
+            : null,
         undoStack: [
           ...state.undoStack.slice(-49),
           {
@@ -1824,6 +1850,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         redoStack: [],
         selectedNodeId: null,
         selectedEdge: null,
+        patchUnlockNotice: null,
         mutating: false,
         fitViewNonce: state.fitViewNonce + 1
       }));

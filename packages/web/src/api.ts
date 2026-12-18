@@ -8,6 +8,7 @@ import type {
   Graph,
   HistoryEntry,
   HistorySource,
+  NewlyUnlockedNode,
   Op,
   OpSummaryCounts,
   PatchEvaluation,
@@ -149,6 +150,7 @@ export interface ApplyPatchResponse {
   appliedIndices: number[];
   skippedIndices: number[];
   savedRev: HistoryEntry;
+  newlyUnlockedNodes?: NewlyUnlockedNode[];
 }
 
 export interface HistoryListResponse {

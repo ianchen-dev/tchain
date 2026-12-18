@@ -3758,6 +3758,11 @@ body,
   opacity: 0.9;
 }
 
+.tc-toast-top {
+  top: 62px;
+  bottom: auto;
+}
+
 /* Activity / Weekly Report Popover */
 .tc-activity-group {
   display: inline-flex;
@@ -5780,6 +5785,30 @@ body,
   gap: 6px;
 }
 
+.tc-dispatch-menu-up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.tc-dispatch-menu-right {
+  left: auto;
+  right: 0;
+}
+
+.tc-dispatch-compact .tc-dispatch-main-btn,
+.tc-dispatch-compact .tc-dispatch-caret-btn {
+  height: 24px;
+  font-size: 11px;
+}
+
+.tc-dispatch-compact .tc-dispatch-main-btn {
+  padding: 0 8px;
+}
+
+.tc-dispatch-compact .tc-dispatch-caret-btn {
+  padding: 0 5px;
+}
+
 .tc-dispatch-section {
   display: flex;
   flex-direction: column;
@@ -5978,4 +6007,170 @@ body,
 
 .tc-spin {
   animation: tc-spin 0.9s linear infinite;
+}
+
+/* ── Patch Apply Newly Unlocked Downstream Banner (P3) ───────────────────── */
+.tc-unlock-banner {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(680px, calc(100% - 140px));
+  min-width: min(360px, calc(100% - 28px));
+  background: rgba(255, 255, 255, 0.97);
+  backdrop-filter: blur(8px);
+  border: 1px solid #6ee7b7;
+  border-radius: 12px;
+  box-shadow: 0 10px 30px rgba(6, 95, 70, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tc-unlock-banner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-unlock-banner-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: #065f46;
+}
+
+.tc-unlock-banner-icon {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: #d1fae5;
+  color: #047857;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tc-unlock-banner-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-unlock-banner-ids code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+.tc-unlock-close-btn {
+  flex-shrink: 0;
+}
+
+.tc-unlock-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-unlock-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+}
+
+.tc-unlock-node-btn {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  color: var(--text-primary);
+}
+
+.tc-unlock-node-btn:hover:not(:disabled) .tc-unlock-node-title {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+.tc-unlock-node-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.tc-unlock-node-id {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+}
+
+.tc-unlock-node-title {
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc-unlock-row-actions {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tc-unlock-status-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.tc-unlock-expand-btn {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #047857;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tc-unlock-expand-btn:hover {
+  background: #ecfdf5;
 }

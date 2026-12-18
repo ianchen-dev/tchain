@@ -7,6 +7,7 @@ import {
   applyOps,
   applySelectedPatchOps,
   ApplyError,
+  computeNewlyUnlockedNodes,
   computePendingPatchOverlaps,
   diffGraphs,
   evaluatePatchAgainstGraph,
@@ -24,6 +25,7 @@ import {
   type Graph,
   type HistoryEntry,
   type HistorySource,
+  type NewlyUnlockedNode,
   type Op,
   type OpSummaryCounts,
   type PatchEvaluation,
@@ -871,6 +873,7 @@ export interface ApplyPatchResult {
   appliedIndices: number[];
   skippedIndices: number[];
   savedRev: HistoryEntry;
+  newlyUnlockedNodes: NewlyUnlockedNode[];
 }
 
 export async function applyPatchById(params: {
@@ -939,6 +942,7 @@ export async function applyPatchById(params: {
       resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot),
       now: new Date().toISOString()
     });
+    const newlyUnlockedNodes = computeNewlyUnlockedNodes(loaded.graph, applied.graph);
     const selectedSet = new Set(selectedIndices);
     const skippedIndices = rec.patch.ops
       .map((_, i) => i)
@@ -979,7 +983,8 @@ export async function applyPatchById(params: {
       patch: archivedPatch,
       appliedIndices: selectedIndices,
       skippedIndices,
-      savedRev
+      savedRev,
+      newlyUnlockedNodes
     };
   });
 }

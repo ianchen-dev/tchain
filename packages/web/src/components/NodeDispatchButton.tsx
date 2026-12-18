@@ -24,6 +24,8 @@ interface NodeDispatchButtonProps {
   workspaceId: string | null;
   onNotify: (tone: "success" | "error" | "info", message: string) => void;
   compact?: boolean;
+  menuPlacement?: "down" | "up";
+  menuAlign?: "left" | "right";
 }
 
 interface DispatchFallbackInfo {
@@ -37,7 +39,9 @@ export function NodeDispatchButton({
   nodeId,
   workspaceId,
   onNotify,
-  compact = false
+  compact = false,
+  menuPlacement = "down",
+  menuAlign = "left"
 }: NodeDispatchButtonProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -219,7 +223,9 @@ export function NodeDispatchButton({
 
       {menuOpen && (
         <div
-          className="tc-dispatch-menu"
+          className={`tc-dispatch-menu${
+            menuPlacement === "up" ? " tc-dispatch-menu-up" : ""
+          }${menuAlign === "right" ? " tc-dispatch-menu-right" : ""}`}
           role="menu"
           aria-label={`派发节点 ${nodeId}`}
         >

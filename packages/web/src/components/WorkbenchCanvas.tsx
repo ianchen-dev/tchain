@@ -41,6 +41,7 @@ import { CapsuleNode } from "./CapsuleNode.js";
 import { ContainerNode } from "./ContainerNode.js";
 import { ElkEdge } from "./ElkEdge.js";
 import { ExternalStubNode } from "./ExternalStubNode.js";
+import { PatchUnlockBanner } from "./PatchUnlockBanner.js";
 import { SwimlaneRowNode, SwimlaneStageNode } from "./SwimlaneNodes.js";
 import { TaskLaneLegend } from "./TaskLaneLegend.js";
 import {
@@ -1070,6 +1071,8 @@ export function WorkbenchCanvas() {
           />
         )}
       </ReactFlow>
+
+      <PatchUnlockBanner />
     </div>
   );
 }

@@ -404,3 +404,36 @@ export function buildUnfinishedDag(
 export function getEffectiveStatus(derived: DerivedGraph, nodeId: string): Status {
   return derived.effectiveStatus.get(nodeId) ?? derived.resolvedStatus.get(nodeId) ?? "todo";
 }
+
+export interface NewlyUnlockedNode {
+  id: string;
+  title: string;
+}
+
+/**
+ * Computes leaf nodes that transitioned from dependency-blocked (`waiting` or
+ * `following_active`) to `ready` between `beforeGraph` and `afterGraph`.
+ *
+ * Excludes nodes that were already `ready`, newly added without prior blocking
+ * dependencies, reopened from terminal/active states, or parked/discarded.
+ */
+export function computeNewlyUnlockedNodes(
+  beforeGraph: Graph,
+  afterGraph: Graph
+): NewlyUnlockedNode[] {
+  const beforeDag = buildUnfinishedDag(beforeGraph);
+  const afterDag = buildUnfinishedDag(afterGraph);
+  if ("error" in beforeDag || "error" in afterDag) {
+    return [];
+  }
+
+  const unlocked: NewlyUnlockedNode[] = [];
+  for (const leaf of afterDag.unfinishedLeaves) {
+    if (afterDag.readinessMap.get(leaf.id) !== "ready") continue;
+    const prevReadiness = beforeDag.readinessMap.get(leaf.id);
+    if (prevReadiness === "waiting" || prevReadiness === "following_active") {
+      unlocked.push({ id: leaf.id, title: leaf.title });
+    }
+  }
+  return unlocked;
+}

@@ -1100,7 +1100,8 @@ export function createWorkspaceRoutes(
         patch: result.patch,
         appliedIndices: result.appliedIndices,
         skippedIndices: result.skippedIndices,
-        savedRev: result.savedRev
+        savedRev: result.savedRev,
+        newlyUnlockedNodes: result.newlyUnlockedNodes
       });
     } catch (err) {
       if (err instanceof NotFoundError) {

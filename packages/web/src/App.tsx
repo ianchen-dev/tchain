@@ -40,6 +40,7 @@ export function App() {
   const graph = useWorkbenchStore((s) => s.graph);
   const view = useWorkbenchStore((s) => s.view);
   const toast = useWorkbenchStore((s) => s.toast);
+  const patchUnlockNotice = useWorkbenchStore((s) => s.patchUnlockNotice);
   const pendingPatches = useWorkbenchStore((s) => s.pendingPatches);
   const graphs = useWorkbenchStore((s) => s.graphs);
   const activeGraphId = useWorkbenchStore((s) => s.activeGraphId);
@@ -396,7 +397,11 @@ export function App() {
 
       {toast && (
         <div
-          className={`tc-toast tc-toast-${toast.kind}`}
+          className={`tc-toast tc-toast-${toast.kind}${
+            patchUnlockNotice && view !== "report" && patchUnlockNotice.graphId === activeGraphId
+              ? " tc-toast-top"
+              : ""
+          }`}
           role="status"
           onClick={clearToast}
         >
