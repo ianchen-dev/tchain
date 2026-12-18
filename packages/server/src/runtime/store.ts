@@ -655,6 +655,7 @@ export class RuntimeStore {
           ...(event.waitingReason ? { waitingReason: truncateText(event.waitingReason, 160) } : {}),
           resumeCommand: buildResumeCommand(event.agent, event.sessionId),
           ...(event.pid ? { pid: event.pid } : {}),
+          ...(event.worktreePath ? { worktreePath: event.worktreePath } : {}),
           startedAt: nowIso,
           lastSeenAt: nowIso,
           ...(event.status === "ended" ? { endedAt: nowIso } : {}),
@@ -666,6 +667,7 @@ export class RuntimeStore {
         if (cwd) record.cwd = cwd;
         if (resolvedWorkspaceId) record.workspaceId = resolvedWorkspaceId;
         if (event.pid) record.pid = event.pid;
+        if (event.worktreePath) record.worktreePath = event.worktreePath;
         if (event.title && !record.title) {
           record.title = truncateText(event.title, 120);
         }

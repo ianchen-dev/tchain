@@ -14,6 +14,30 @@ export interface CompileNodeAnchorOptions {
   workspaceId?: string;
 }
 
+export interface CompileDispatchPromptOptions {
+  workspaceId?: string;
+  customNote?: string;
+}
+
+export interface CompiledDispatchPromptData {
+  workspaceId?: string;
+  graphId: string;
+  graphTitle: string;
+  nodeId: string;
+  nodeTitle: string;
+  nodeType: Node["type"];
+  status: Status;
+  effectiveStatus: Status;
+  dispatchAnchor?: string;
+  customNote?: string;
+}
+
+export interface CompiledDispatchPromptResult {
+  text: string;
+  data: CompiledDispatchPromptData;
+  estimatedTokens: number;
+}
+
 export interface ContextNodeSummary {
   id: string;
   type: Node["type"];
@@ -903,6 +927,73 @@ export function compileNodeAnchor(
 
   return {
     format,
+    text,
+    data,
+    estimatedTokens: estimateTokens(text)
+  };
+}
+
+export function compileDispatchPrompt(
+  graph: Graph,
+  nodeId: string,
+  options?: CompileDispatchPromptOptions
+): CompiledDispatchPromptResult {
+  const derived = deriveGraph(graph);
+  const targetNode = derived.nodeMap.get(nodeId);
+  if (!targetNode) {
+    throw new Error(`Node not found in graph "${graph.id}": ${nodeId}`);
+  }
+
+  const workspaceId = normalizeWorkspaceId(options?.workspaceId);
+  const customNote = options?.customNote?.trim() || undefined;
+  const target = summarizeNode(targetNode, derived);
+  const dispatchAnchor = workspaceId
+    ? `> \`tchain-dispatch\`: \`${workspaceId}\` / \`${graph.id}\` / \`${target.id}\``
+    : undefined;
+
+  const mcpArgs = workspaceId
+    ? `workspace="${workspaceId}", graphId="${graph.id}", nodeId="${target.id}"`
+    : `graphId="${graph.id}", nodeId="${target.id}"`;
+
+  const lines: string[] = [];
+  if (dispatchAnchor) {
+    lines.push(dispatchAnchor);
+  } else {
+    lines.push(formatNodeMetadataLine(undefined, graph.id, target));
+  }
+  lines.push("");
+  lines.push(`请推进 tchain 节点任务：**${target.id}**（${target.title}）`);
+  lines.push("");
+  lines.push("执行约定：");
+  lines.push(
+    `1. 先调用 \`tchain\` MCP 工具 \`get_node_context(${mcpArgs})\` 读取全局目标、上游决策与避坑红线。`
+  );
+  lines.push("2. 先给出简短的接口/改动计划并按约束实现，补齐必要单元测试并运行验证。");
+  lines.push(
+    "3. 完成后不要直接编辑 `.tgraph.json`，请调用 `propose_graph_patch` 提交节点状态与结论更新提案，并在回复末尾附工作台审查链接。"
+  );
+
+  if (customNote) {
+    lines.push("");
+    lines.push("补充说明：");
+    lines.push(customNote);
+  }
+
+  const text = `${lines.join("\n")}\n`;
+  const data: CompiledDispatchPromptData = {
+    ...(workspaceId ? { workspaceId } : {}),
+    graphId: graph.id,
+    graphTitle: graph.title,
+    nodeId: target.id,
+    nodeTitle: target.title,
+    nodeType: target.type,
+    status: target.status,
+    effectiveStatus: target.effectiveStatus,
+    ...(dispatchAnchor ? { dispatchAnchor } : {}),
+    ...(customNote ? { customNote } : {})
+  };
+
+  return {
     text,
     data,
     estimatedTokens: estimateTokens(text)

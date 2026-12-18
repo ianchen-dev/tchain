@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   compileContext,
+  compileDispatchPrompt,
   compileNodeAnchor,
   computeSubtreeExternalEdges,
   deriveGraph,
@@ -349,5 +350,53 @@ describe("R2: compileNodeAnchor lightweight MCP anchor", () => {
     expect(parsed.subtreeExternalEdges.outgoing).toHaveLength(2);
 
     expect(() => compileNodeAnchor(graph, "MISSING")).toThrow(/Node not found/);
+  });
+});
+
+describe("compileDispatchPrompt (P2 node one-click dispatch)", () => {
+  it("generates first-line tchain-dispatch anchor, quadruple, and all 3 execution constraints", () => {
+    const graph = makeRichGraph();
+    const res = compileDispatchPrompt(graph, "Q_COMPAT_1", {
+      workspaceId: "finance-news-flash"
+    });
+
+    const firstLine = res.text.split("\n")[0];
+    expect(firstLine).toBe(
+      "> `tchain-dispatch`: `finance-news-flash` / `announcement-source-replacement` / `Q_COMPAT_1`"
+    );
+    expect(res.text).toContain("请推进 tchain 节点任务：**Q_COMPAT_1**（冻结巨潮单源公告持久化 Schema）");
+    expect(res.text).toContain(
+      'get_node_context(workspace="finance-news-flash", graphId="announcement-source-replacement", nodeId="Q_COMPAT_1")'
+    );
+    expect(res.text).toContain("补齐必要单元测试并运行验证");
+    expect(res.text).toContain("不要直接编辑 `.tgraph.json`");
+    expect(res.text).toContain("propose_graph_patch");
+    expect(res.data).toMatchObject({
+      workspaceId: "finance-news-flash",
+      graphId: "announcement-source-replacement",
+      nodeId: "Q_COMPAT_1",
+      nodeTitle: "冻结巨潮单源公告持久化 Schema",
+      effectiveStatus: "todo"
+    });
+    expect(res.estimatedTokens).toBeGreaterThan(20);
+  });
+
+  it("appends optional customNote, handles missing workspaceId, and throws on unknown nodeId", () => {
+    const graph = makeRichGraph();
+    const withNote = compileDispatchPrompt(graph, "Q_COMPAT_1", {
+      workspaceId: "finance-news-flash",
+      customNote: "  优先兼容 SQLite 与 Postgres 字段类型  "
+    });
+    expect(withNote.text).toContain("补充说明：\n优先兼容 SQLite 与 Postgres 字段类型");
+    expect(withNote.data.customNote).toBe("优先兼容 SQLite 与 Postgres 字段类型");
+
+    const withoutWs = compileDispatchPrompt(graph, "Q_COMPAT_1");
+    expect(withoutWs.text).toContain("`graphId`: `announcement-source-replacement`");
+    expect(withoutWs.text).toContain(
+      'get_node_context(graphId="announcement-source-replacement", nodeId="Q_COMPAT_1")'
+    );
+    expect(withoutWs.data.dispatchAnchor).toBeUndefined();
+
+    expect(() => compileDispatchPrompt(graph, "UNKNOWN_NODE")).toThrow(/Node not found/);
   });
 });

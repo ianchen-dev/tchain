@@ -5709,3 +5709,273 @@ body,
   border-color: #6ee7b7;
   color: #065f46;
 }
+
+.tc-runtime-worktree-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #ecfeff;
+  color: #0e7490;
+  border: 1px solid #a5f3fc;
+}
+
+/* ── Node One-Click Dispatch Split Button (P2) ───────────────────────────── */
+.tc-dispatch-bar {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.tc-dispatch-anchor {
+  position: relative;
+}
+
+.tc-dispatch-main-btn {
+  background: var(--brand-soft);
+  border-color: #bfdbfe;
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.tc-dispatch-main-btn:hover:not(:disabled) {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.tc-dispatch-main-copied {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #047857;
+}
+
+.tc-dispatch-caret-btn {
+  background: var(--brand-soft);
+  border-color: #bfdbfe;
+  color: var(--brand);
+}
+
+.tc-dispatch-caret-btn:hover:not(:disabled) {
+  background: #dbeafe;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.tc-dispatch-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(332px, calc(100vw - 32px));
+  padding: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-dispatch-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tc-dispatch-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+
+.tc-dispatch-divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 2px 0;
+}
+
+.tc-dispatch-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.tc-dispatch-item:hover:not(:disabled) {
+  background: var(--bg-subtle);
+  border-color: var(--border-subtle);
+}
+
+.tc-dispatch-item:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.tc-dispatch-item-primary {
+  background: var(--brand-soft);
+  border-color: #dbeafe;
+}
+
+.tc-dispatch-item-primary:hover:not(:disabled) {
+  background: #dbeafe;
+  border-color: #93c5fd;
+}
+
+.tc-dispatch-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+}
+
+.tc-dispatch-item-primary .tc-dispatch-item-head {
+  color: var(--brand);
+}
+
+.tc-dispatch-item-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tc-dispatch-item-desc {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.tc-dispatch-options {
+  padding: 2px 4px;
+  gap: 8px;
+}
+
+.tc-dispatch-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-app);
+  cursor: pointer;
+}
+
+.tc-dispatch-toggle input[type="checkbox"] {
+  margin-top: 2px;
+  flex-shrink: 0;
+  accent-color: var(--brand);
+}
+
+.tc-dispatch-toggle-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tc-dispatch-toggle-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.tc-dispatch-toggle-desc {
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.tc-dispatch-toggle-desc code {
+  font-size: 10px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+}
+
+.tc-dispatch-note-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.tc-dispatch-note-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.tc-dispatch-note-input {
+  font-size: 11.5px;
+  padding: 6px 8px;
+  min-height: 46px;
+}
+
+.tc-dispatch-fallback {
+  margin-top: 2px;
+  padding: 8px;
+  border-radius: 7px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-dispatch-fallback-msg {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #991b1b;
+}
+
+.tc-dispatch-fallback-msg svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.tc-dispatch-fallback-cmd {
+  display: block;
+  font-size: 10.5px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid #fecaca;
+  color: #7f1d1d;
+  word-break: break-all;
+}
+
+.tc-dispatch-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+@keyframes tc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.tc-spin {
+  animation: tc-spin 0.9s linear infinite;
+}

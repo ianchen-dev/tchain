@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { Graph } from "@tchain/core";
 import {
   compileNodeCopyPayload,
+  compileNodeDispatchPayload,
   DEFAULT_NODE_CONTEXT_COPY_MODE,
+  DISPATCH_AGENT_OPTIONS,
   formatNodeContextCopyToast,
+  formatNodeDispatchCopyToast,
   loadNodeContextCopyMode,
   NODE_CONTEXT_COPY_MODE_STORAGE_KEY,
   NODE_CONTEXT_COPY_OPTIONS,
@@ -125,6 +128,24 @@ describe("Inspector context copy modes", () => {
     );
     expect(formatNodeContextCopyToast("Q6", "full-expanded", 940)).toBe(
       "已复制 Q6 的完整 AI 上下文（全量附件）（约 940 tokens）"
+    );
+  });
+
+  it("compiles dispatch prompt payload, agent options, and dispatch toast", () => {
+    expect(DISPATCH_AGENT_OPTIONS.map((o) => o.id)).toEqual(["codex", "claude", "agy"]);
+
+    const compiled = compileNodeDispatchPayload(
+      sampleGraph,
+      "D1_1",
+      "my-ws",
+      "保持接口向后兼容"
+    );
+    expect(compiled.text.split("\n")[0]).toBe(
+      "> `tchain-dispatch`: `my-ws` / `demo-graph` / `D1_1`"
+    );
+    expect(compiled.text).toContain("补充说明：\n保持接口向后兼容");
+    expect(formatNodeDispatchCopyToast("D1_1", compiled.estimatedTokens)).toContain(
+      "已复制 D1_1 的开工指令"
     );
   });
 });

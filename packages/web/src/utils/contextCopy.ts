@@ -1,6 +1,8 @@
 import {
   compileContext,
+  compileDispatchPrompt,
   compileNodeAnchor,
+  type CompiledDispatchPromptResult,
   type Graph
 } from "@tchain/core";
 
@@ -127,4 +129,49 @@ export function formatNodeContextCopyToast(
 ): string {
   const option = getNodeContextCopyOption(mode);
   return `已复制 ${nodeId} 的${option.toastLabel}（约 ${estimatedTokens} tokens）`;
+}
+
+export interface DispatchAgentOption {
+  id: "codex" | "claude" | "agy";
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const DISPATCH_AGENT_OPTIONS: readonly DispatchAgentOption[] = [
+  {
+    id: "codex",
+    label: "在 Windows Terminal 启动 Codex CLI",
+    shortLabel: "Codex CLI",
+    description: "新标签页启动 codex 并注入 TCHAIN_DISPATCH_* 实现 0 秒绑定"
+  },
+  {
+    id: "claude",
+    label: "在 Windows Terminal 启动 Claude Code CLI",
+    shortLabel: "Claude Code CLI",
+    description: "新标签页启动 claude 并注入 TCHAIN_DISPATCH_* 实现 0 秒绑定"
+  },
+  {
+    id: "agy",
+    label: "在 Windows Terminal 启动 Antigravity CLI",
+    shortLabel: "Antigravity CLI (agy)",
+    description: "新标签页启动 agy 并注入 TCHAIN_DISPATCH_* 实现 0 秒绑定"
+  }
+] as const;
+
+export function compileNodeDispatchPayload(
+  graph: Graph,
+  nodeId: string,
+  workspaceId?: string | null,
+  customNote?: string
+): CompiledDispatchPromptResult {
+  const wsId = workspaceId?.trim() || undefined;
+  return compileDispatchPrompt(graph, nodeId, {
+    workspaceId: wsId,
+    customNote
+  });
+}
+
+export function formatNodeDispatchCopyToast(nodeId: string, estimatedTokens: number): string {
+  return `已复制 ${nodeId} 的开工指令（约 ${estimatedTokens} tokens），粘贴到 Codex / Antigravity 即可自动绑定`;
 }

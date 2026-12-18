@@ -289,18 +289,45 @@ export interface GlobalRuntimeSessionsApiResponse {
   byWorkspace: Record<string, RuntimeSessionSummaryCounts>;
 }
 
+export type DispatchMode = "terminal" | "copy_only";
+
+export interface DispatchNodeResponse {
+  ok: true;
+  mode: DispatchMode;
+  launched: boolean;
+  agent: AgentKind;
+  workspaceId: string;
+  graphId: string;
+  nodeId: string;
+  targetCwd: string;
+  worktreePath?: string;
+  worktreeBranch?: string;
+  worktreeReused?: boolean;
+  prompt: string;
+  estimatedTokens: number;
+  fallbackCommand: string;
+}
+
 export class ApiRequestError extends Error {
   readonly status: number;
   readonly code: string;
   readonly diagnostics?: Diagnostic[];
   readonly currentHash?: string;
   readonly hint?: string;
+  readonly fallbackPrompt?: string;
+  readonly fallbackCommand?: string;
 
   constructor(
     status: number,
     code: string,
     message: string,
-    extra?: { diagnostics?: Diagnostic[]; currentHash?: string; hint?: string }
+    extra?: {
+      diagnostics?: Diagnostic[];
+      currentHash?: string;
+      hint?: string;
+      fallbackPrompt?: string;
+      fallbackCommand?: string;
+    }
   ) {
     super(message);
     this.name = "ApiRequestError";
@@ -309,6 +336,8 @@ export class ApiRequestError extends Error {
     this.diagnostics = extra?.diagnostics;
     this.currentHash = extra?.currentHash;
     this.hint = extra?.hint;
+    this.fallbackPrompt = extra?.fallbackPrompt;
+    this.fallbackCommand = extra?.fallbackCommand;
   }
 }
 
@@ -324,7 +353,11 @@ async function parseJsonOrThrow<T>(res: Response): Promise<T> {
           ? (data.diagnostics as Diagnostic[])
           : undefined,
         currentHash: typeof data?.currentHash === "string" ? data.currentHash : undefined,
-        hint: typeof data?.hint === "string" ? data.hint : undefined
+        hint: typeof data?.hint === "string" ? data.hint : undefined,
+        fallbackPrompt:
+          typeof data?.fallbackPrompt === "string" ? data.fallbackPrompt : undefined,
+        fallbackCommand:
+          typeof data?.fallbackCommand === "string" ? data.fallbackCommand : undefined
       }
     );
   }
@@ -806,4 +839,29 @@ export async function bindSessionToNodeApi(
     body: JSON.stringify(body)
   });
   return await parseJsonOrThrow(res);
+}
+
+// ── Node One-Click Dispatch API (P2) ──────────────────────────────────────────
+
+export async function dispatchNodeApi(
+  graphId: string,
+  nodeId: string,
+  body: {
+    agent: AgentKind;
+    mode?: DispatchMode;
+    useWorktree?: boolean;
+    customNote?: string;
+  },
+  workspaceId?: string | null
+): Promise<DispatchNodeResponse> {
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/nodes/${encodeURIComponent(nodeId)}/dispatch`,
+    {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }
+  );
+  return await parseJsonOrThrow<DispatchNodeResponse>(res);
 }

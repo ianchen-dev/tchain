@@ -97,6 +97,7 @@ export const NormalizedHookEventSchema = z.object({
   activity: z.string().optional(),
   waitingReason: z.string().nullable().optional(),
   pid: z.number().int().positive().optional(),
+  worktreePath: z.string().min(1).optional(),
   timestamp: z.string().datetime().optional(),
   isSubagent: z.boolean().optional(),
   parentSessionId: z.string().min(1).optional(),
@@ -104,6 +105,17 @@ export const NormalizedHookEventSchema = z.object({
   bindingHint: HookBindingHintSchema.optional()
 });
 export type NormalizedHookEvent = z.infer<typeof NormalizedHookEventSchema>;
+
+export const DispatchModeSchema = z.enum(["terminal", "copy_only"]);
+export type DispatchMode = z.infer<typeof DispatchModeSchema>;
+
+export const DispatchNodeBodySchema = z.object({
+  agent: AgentKindSchema,
+  mode: DispatchModeSchema.default("terminal"),
+  useWorktree: z.boolean().default(false),
+  customNote: z.string().max(1000).optional()
+});
+export type DispatchNodeBody = z.infer<typeof DispatchNodeBodySchema>;
 
 export const ManualBindBodySchema = z.object({
   action: z.enum(["set_primary", "unbind", "remove"]),

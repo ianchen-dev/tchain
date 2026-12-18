@@ -519,6 +519,7 @@ export function normalizeHookPayload(
   let title: string | undefined;
   let activity: string | undefined;
   let waitingReason: string | null | undefined;
+  let worktreePath: string | undefined;
   let isSubagent = false;
   let parentSessionId: string | undefined;
   let subagentStatus: "working" | "done" | undefined;
@@ -542,6 +543,7 @@ export function normalizeHookPayload(
       activity = "会话已启动";
       if (!isSubagent) {
         bindingHint = extractDispatchEnvBinding(env);
+        worktreePath = pickString(env.TCHAIN_DISPATCH_WORKTREE);
       }
       break;
     }
@@ -705,6 +707,7 @@ export function normalizeHookPayload(
     ...(activity ? { activity } : {}),
     ...(waitingReason !== undefined ? { waitingReason } : {}),
     ...(pid ? { pid } : {}),
+    ...(worktreePath ? { worktreePath } : {}),
     ...(isSubagent ? { isSubagent: true } : {}),
     ...(parentSessionId ? { parentSessionId } : {}),
     ...(subagentStatus ? { subagentStatus } : {}),

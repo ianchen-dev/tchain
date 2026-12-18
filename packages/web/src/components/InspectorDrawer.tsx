@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   deriveGraph,
+  isNonTerminalStatus,
   normalizeMultilineText,
   type MutableNodeField,
   type NodePatchSet,
@@ -45,6 +46,7 @@ import { MetricsEditor, type MetricFocusRequest } from "./MetricsEditor.js";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
 import { StatusIcon } from "./StatusIcon.js";
 import { LinkedGraphInspector } from "./LinkedGraphInspector.js";
+import { NodeDispatchButton } from "./NodeDispatchButton.js";
 import { NodeSessionsSection } from "./NodeSessionsSection.js";
 import { buildRelationGroupSummary, type RelationGroupSummary } from "../utils/relations.js";
 import {
@@ -721,6 +723,17 @@ export function InspectorDrawer() {
                   {isCollapsed ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
                   <span>{isCollapsed ? "展开容器" : "折叠容器"}</span>
                 </button>
+              </div>
+            )}
+
+            {!isReport && !isContainer && graph && isNonTerminalStatus(effStatus) && (
+              <div className="tc-insp-actions tc-dispatch-bar">
+                <NodeDispatchButton
+                  graph={graph}
+                  nodeId={node.id}
+                  workspaceId={activeWorkspaceId}
+                  onNotify={showToast}
+                />
               </div>
             )}
 

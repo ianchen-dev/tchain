@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Copy, Play, Radio, Trash2, Unlink } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Copy, GitBranch, Play, Radio, Trash2, Unlink } from "lucide-react";
 import type { AgentSessionRecord } from "../api.js";
 import { useWorkbenchStore } from "../store.js";
 import { copyTextToClipboard } from "../utils/clipboard.js";
@@ -125,6 +125,15 @@ export function NodeSessionsSection({ nodeId }: NodeSessionsSectionProps) {
             )}
             {runningSubs > 0 && bucket !== "history" && (
               <span className="tc-runtime-subagent-tag">{runningSubs} 子任务</span>
+            )}
+            {session.worktreePath && (
+              <span
+                className="tc-runtime-worktree-tag"
+                title={`Git Worktree 隔离目录：${session.worktreePath}`}
+              >
+                <GitBranch size={10} />
+                <span>worktree</span>
+              </span>
             )}
           </div>
           <span

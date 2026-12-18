@@ -53,7 +53,16 @@ import { WorkspaceStore } from "./store.js";
 import { describeWebAssets, validateWebDistDir, type WebAssetsInfo } from "./webAssets.js";
 import { WorkspaceManager, type HubEvent } from "./workspaceManager.js";
 import { RuntimeStore } from "./runtime/store.js";
-import { ManualBindBodySchema, NormalizedHookEventSchema } from "./runtime/types.js";
+import {
+  DispatchError,
+  dispatchNode,
+  type DispatchDependencies
+} from "./runtime/dispatcher.js";
+import {
+  DispatchNodeBodySchema,
+  ManualBindBodySchema,
+  NormalizedHookEventSchema
+} from "./runtime/types.js";
 
 export interface StartServerOptions {
   workspaceRoot: string;
@@ -395,6 +404,7 @@ export function createWorkspaceRoutes(
   options?: {
     revealFile?: (target: SafeRevealOk) => Promise<void>;
     runtimeStore?: RuntimeStore;
+    dispatchDeps?: DispatchDependencies;
     onSessionsUpdated?: (payload: {
       workspaceId: string | null;
       graphIds: string[];
@@ -1457,6 +1467,93 @@ export function createWorkspaceRoutes(
     });
   });
 
+  // Agent Session Dispatch API (P2: loopback-only terminal launcher & optional git worktree)
+  routes.post("/graphs/:id/nodes/:nodeId/dispatch", async (c) => {
+    if (!isLoopbackRequest(c)) {
+      return c.json(
+        { ok: false, code: "FORBIDDEN", message: "Loopback access required" },
+        403
+      );
+    }
+
+    const resolved = resolveStore(c);
+    if (!resolved.ok) return resolved.response;
+    const { store, workspaceId } = resolved;
+
+    const graphId = c.req.param("id");
+    const nodeId = c.req.param("nodeId");
+    const entry = store.getEntry(graphId);
+    if (!entry || !entry.lastValidGraph) {
+      return c.json(
+        { ok: false, code: "GRAPH_NOT_FOUND", message: `Graph not available: ${graphId}` },
+        404
+      );
+    }
+
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json({ ok: false, code: "INVALID_JSON", message: "Invalid JSON body" }, 400);
+    }
+
+    const parsed = DispatchNodeBodySchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return c.json(
+        {
+          ok: false,
+          code: "INVALID_REQUEST",
+          message: "Invalid dispatch payload",
+          diagnostics: parsed.error.issues.map((iss) => ({
+            level: "error",
+            path: iss.path.join(".") || "$",
+            code: "SCHEMA_ERROR",
+            message: iss.message
+          }))
+        },
+        400
+      );
+    }
+
+    try {
+      const result = await dispatchNode(
+        {
+          workspaceId,
+          workspaceRoot: store.workspaceRoot,
+          graph: entry.lastValidGraph,
+          nodeId,
+          agent: parsed.data.agent,
+          mode: parsed.data.mode,
+          useWorktree: parsed.data.useWorktree,
+          customNote: parsed.data.customNote
+        },
+        options?.dispatchDeps
+      );
+      return c.json(result);
+    } catch (err) {
+      if (err instanceof DispatchError) {
+        return c.json(
+          {
+            ok: false,
+            code: err.code,
+            message: err.message,
+            ...(err.fallbackPrompt ? { fallbackPrompt: err.fallbackPrompt } : {}),
+            ...(err.fallbackCommand ? { fallbackCommand: err.fallbackCommand } : {})
+          },
+          err.status
+        );
+      }
+      return c.json(
+        {
+          ok: false,
+          code: "DISPATCH_ERROR",
+          message: err instanceof Error ? err.message : String(err)
+        },
+        500
+      );
+    }
+  });
+
   return routes;
 }
 
@@ -1470,6 +1567,7 @@ export type CreateWorkbenchAppParams =
       onShutdown?: () => void;
       revealFile?: (target: SafeRevealOk) => Promise<void>;
       runtimeStore?: RuntimeStore;
+      dispatchDeps?: DispatchDependencies;
     }
   | {
       store: WorkspaceStore;
@@ -1480,6 +1578,7 @@ export type CreateWorkbenchAppParams =
       onShutdown?: () => void;
       revealFile?: (target: SafeRevealOk) => Promise<void>;
       runtimeStore?: RuntimeStore;
+      dispatchDeps?: DispatchDependencies;
     };
 
 export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
@@ -1950,6 +2049,7 @@ export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
   }, {
     revealFile: params.revealFile,
     runtimeStore,
+    dispatchDeps: params.dispatchDeps,
     onSessionsUpdated: (payload) => manager.emitSessionsUpdated(payload)
   });
   app.route("/api/workspaces/:wsId", canonicalRoutes);
@@ -1993,6 +2093,7 @@ export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
   }, {
     revealFile: params.revealFile,
     runtimeStore,
+    dispatchDeps: params.dispatchDeps,
     onSessionsUpdated: (payload) => manager.emitSessionsUpdated(payload)
   });
   app.route("/api", legacyRoutes);
