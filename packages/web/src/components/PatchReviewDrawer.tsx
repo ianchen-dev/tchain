@@ -1,6 +1,8 @@
 import { useMemo } from "react";
 import {
   applySelectedPatchOps,
+  ApplyError,
+  patchItemCount,
   normalizeMultilineText,
   type Graph,
   type Op,
@@ -20,7 +22,7 @@ import {
   X
 } from "lucide-react";
 import { useWorkbenchStore } from "../store.js";
-import { patchPreviewGraph } from "../reviewNavigation.js";
+import { RecordPlanReview } from "./RecordPlanReview.js";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
 import { formatFullLocalTime, formatRelativeTime, formatShortLocalTime } from "../utils/time.js";
 import {
@@ -351,25 +353,27 @@ export function PatchReviewDrawer() {
     return pendingPatches.find((p) => p.patch.id === reviewTarget.patchId) ?? null;
   }, [reviewTarget, pendingPatches]);
 
-  const previewValidationError = useMemo(() => {
-    if (!graph || !activePatchItem || reviewSelectedIndices.length === 0) return null;
-    try {
-      applySelectedPatchOps(graph, activePatchItem.patch, reviewSelectedIndices);
-      return null;
-    } catch (err) {
-      return err instanceof Error ? err.message : String(err);
-    }
-  }, [graph, activePatchItem, reviewSelectedIndices]);
-
-  const previewGraph = useMemo(() => {
-    if (!graph) return null;
+  const { previewGraph, previewValidationError, recordsOnlyError, recordCount } = useMemo(() => {
+    const base = { previewGraph: graph, previewValidationError: null, recordsOnlyError: null, recordCount: 0 };
+    if (!graph) return base;
     if (reviewTarget?.kind === "external" && pendingExternalChange) {
-      return pendingExternalChange.nextGraph;
+      return { ...base, previewGraph: pendingExternalChange.nextGraph };
     }
-    if (reviewTarget?.kind === "patch" && activePatchItem) {
-      return patchPreviewGraph(graph, activePatchItem.patch, reviewSelectedIndices);
-    }
-    return graph;
+    if (!activePatchItem || !reviewSelectedIndices.length) return base;
+    const { patch } = activePatchItem;
+    const preview = (indices: number[]) => {
+      try {
+        return { previewGraph: applySelectedPatchOps(graph, patch, indices).graph, previewValidationError: null };
+      } catch (err) {
+        const reason = err instanceof ApplyError ? err.diagnostics[0]?.message : null;
+        return { previewGraph: graph, previewValidationError: reason ?? (err instanceof Error ? err.message : String(err)) };
+      }
+    };
+    const selected = preview(reviewSelectedIndices);
+    const records = reviewSelectedIndices.filter(i => i >= patch.ops.length);
+    return { ...selected, recordCount: records.length, recordsOnlyError:
+      !records.length ? null : records.length === reviewSelectedIndices.length
+        ? selected.previewValidationError : preview(records).previewValidationError };
   }, [graph, reviewTarget, pendingExternalChange, activePatchItem, reviewSelectedIndices]);
 
   if (!reviewTarget) return null;
@@ -529,6 +533,11 @@ export function PatchReviewDrawer() {
   if (!activePatchItem) return null;
   const { patch, evaluation } = activePatchItem;
   const selectedSet = new Set(reviewSelectedIndices);
+  const showRecordsOnly = !!patch.recordPlan?.records.length && patch.ops.length > 0;
+  const hasSelectedOps = reviewSelectedIndices.length > recordCount;
+  const hasDecisions = patch.recordPlan?.records.some((r, i) =>
+    r.type === "decision" && selectedSet.has(patch.ops.length + i));
+  const groupByOp = new Map(patch.recordPlan?.groups.flatMap(g => g.opIndices.map(i => [i, g] as const)));
   const activeIndex = pendingPatches.findIndex((item) => item.patch.id === patch.id);
   const overlap = activePatchItem.overlap;
   const overlappingIds = overlap?.overlappingPatchIds ?? [];
@@ -562,6 +571,7 @@ export function PatchReviewDrawer() {
           previewGraph={previewGraph}
           mode="patch"
           checked={selectedSet.has(reviewDetailOpIndex)}
+          group={groupByOp.get(reviewDetailOpIndex)}
           onToggleChecked={(next) => toggleReviewOp(reviewDetailOpIndex, next)}
           conflicted={activeDetailEval?.conflicted}
           conflictReason={activeDetailEval?.conflictReason}
@@ -580,8 +590,8 @@ export function PatchReviewDrawer() {
         <div className="tc-inspector-header tc-review-header-patch">
           <div className="tc-inspector-badges">
             <GitPullRequest size={15} />
-            <strong>AI 变更提案审查</strong>
-            <span className="tc-id-badge">{patch.author}</span>
+            <strong>{patch.recordPlan ? "联合审阅" : "AI 变更提案审查"}</strong>
+            <span className="tc-id-badge">{patch.recordPlan && "提案人 · "}{patch.author}</span>
           </div>
           <button
             type="button"
@@ -606,6 +616,7 @@ export function PatchReviewDrawer() {
                 disabled={mutating}
               >
                 #{i + 1} {item.patch.title}
+                {!!item.patch.recordPlan?.records.length && ` · ${item.patch.recordPlan.records.length} 条记录`}
                 {i === 0 && <span className="tc-patch-latest">最新</span>}
                 {item.patch.createdAt && <time dateTime={item.patch.createdAt}
                   title={formatFullLocalTime(item.patch.createdAt)}>{formatShortLocalTime(item.patch.createdAt)}</time>}
@@ -631,6 +642,11 @@ export function PatchReviewDrawer() {
             )}
           </div>
 
+          {patch.recordPlan && (evaluation?.upgradeToV2 ?? graph?.schemaVersion === 1) && (
+            <div className="tc-review-warn-box">
+              采纳记录将保存升级前快照并升级到 v2，旧版客户端无法读写。
+            </div>
+          )}
           {overlappingIds.length > 0 && (
             <div className="tc-review-warn-box tc-patch-overlap-warning" role="status">
               <AlertTriangle size={15} />
@@ -656,14 +672,16 @@ export function PatchReviewDrawer() {
             >
               <ShieldAlert size={15} />
               <span>
-                {evaluation.hasConflicts
+                {patch.recordPlan && evaluation.hasConflicts
+                  ? `图谱已更新，有 ${evaluation.conflictCount} 项冲突。请暂缓冲突组，或请 Agent 按最新图谱重新提案。`
+                  : evaluation.hasConflicts
                   ? `图谱在提案提交后已被修改：检测到 ${evaluation.conflictCount} 项冲突，已标红并默认取消勾选，其余无冲突项可正常应用。`
                   : "图谱在提案提交后有新版本，但本提案全部操作与当前版本无冲突，可安全应用。"}
               </span>
             </div>
           )}
 
-          {previewValidationError && (
+          {previewValidationError && !patch.recordPlan && (
             <div className="tc-review-warn-box tc-review-conflict-box">
               <AlertTriangle size={14} />
               <span>当前勾选子集校验未通过：{previewValidationError}</span>
@@ -672,13 +690,13 @@ export function PatchReviewDrawer() {
 
           <div className="tc-review-list-head">
             <span className="tc-insp-section-label">
-              原子操作清单（已选 {reviewSelectedIndices.length} / {patch.ops.length}）
+              {patch.recordPlan ? "记录与操作" : "原子操作清单"}（已选 {reviewSelectedIndices.length} / {patchItemCount(patch)}）
             </span>
             <div className="tc-review-selection-actions">
               <button
                 type="button"
                 className="tc-btn tc-btn-sm tc-btn-ghost"
-                disabled={mutating || reviewSelectedIndices.length === patch.ops.length}
+                disabled={mutating || reviewSelectedIndices.length === patchItemCount(patch)}
                 onClick={() => selectAllReviewOps(true)}
               >
                 {evaluation?.hasConflicts ? "全选（含冲突项）" : "全选"}
@@ -693,9 +711,12 @@ export function PatchReviewDrawer() {
               </button>
             </div>
           </div>
-          <div className="tc-review-dep-hint">
+          {patch.recordPlan && <RecordPlanReview key={patch.id} graph={graph} patch={patch}
+            evaluation={evaluation}
+            selected={selectedSet} disabled={mutating} toggle={toggleReviewOp} />}
+          {patch.ops.length > 0 && <div className="tc-review-dep-hint">
             勾选/取消自动联动依赖项 · 点击任意项查看完整变更详情
-          </div>
+          </div>}
 
           <div className="tc-op-list">
             {patch.ops.map((op, idx) => {
@@ -721,6 +742,7 @@ export function PatchReviewDrawer() {
                       type="checkbox"
                       className="tc-op-checkbox"
                       checked={checked}
+                      disabled={mutating}
                       aria-label={`选择操作 #${idx + 1} ${head.title}`}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => toggleReviewOp(idx, e.target.checked)}
@@ -759,6 +781,12 @@ export function PatchReviewDrawer() {
                     </span>
                   </div>
 
+                  {patch.recordPlan && (
+                    <div className="tc-op-deps">
+                      {groupByOp.has(idx) ? `整组联动 · ${groupByOp.get(idx)!.goal}` : "未分组操作"}
+                    </div>
+                  )}
+
                   {deps.length > 0 && (
                     <div className="tc-op-deps">
                       <Link2 size={11} />
@@ -777,7 +805,16 @@ export function PatchReviewDrawer() {
           </div>
         </div>
 
-        <div className="tc-review-footer">
+        <div className={`tc-review-footer${patch.recordPlan ? " tc-plan-actions" : ""}`}>
+          {patch.recordPlan && previewValidationError &&
+            <div role="alert" className="tc-op-conflict-reason">{previewValidationError}</div>}
+          {showRecordsOnly && recordsOnlyError && hasSelectedOps &&
+            <div role="status" className="tc-op-conflict-reason">无法单独记录 · {recordsOnlyError}</div>}
+          {patch.recordPlan && (showRecordsOnly || reviewSelectedIndices.length < patchItemCount(patch)) &&
+            <div className="tc-review-dep-hint">
+              {showRecordsOnly && hasSelectedOps && recordCount > 0 && !recordsOnlyError && `仅记录将保存勾选的 ${recordCount} 条记录，排期不变。`}
+              未采纳的内容随案归档，后续须重新提案。
+            </div>}
           <button
             type="button"
             className="tc-btn tc-btn-primary"
@@ -790,9 +827,15 @@ export function PatchReviewDrawer() {
           >
             <Check size={14} />
             <span>
-              应用勾选变更 ({reviewSelectedIndices.length}/{patch.ops.length})
+              {patch.recordPlan ? (hasSelectedOps ? "一并采纳" : "采纳记录") : "应用勾选变更"} ({reviewSelectedIndices.length}/{patchItemCount(patch)})
             </span>
           </button>
+          {showRecordsOnly && hasSelectedOps && (
+            <button type="button" className="tc-btn" disabled={mutating || !recordCount || !!recordsOnlyError}
+              onClick={() => void applyActivePatch("recordsOnly")}>
+              {hasDecisions ? "只记录决定" : "仅存记录"}
+            </button>
+          )}
           <button
             type="button"
             className="tc-btn tc-btn-danger"

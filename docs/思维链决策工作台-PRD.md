@@ -6,6 +6,8 @@
 > **0 号样板图**：[fixtures/announcement-pipeline.tgraph.json](../fixtures/announcement-pipeline.tgraph.json)  
 > **目标平台**：PC 桌面端浏览器（个人本机使用 + 现场投屏汇报）+ CLI / MCP 协议
 
+**决策记录扩展**　[N12 · 决策记录、联合审阅与跨会话复用](./features/decision-records.md) 已完成[隔离验收](./testing/n12/README.md)。普通图继续使用 v1。首次批准记录后，工作台保存快照并将该图升级为 v2。
+
 ### 修订记录
 
 | 版本 | 主要变化 |

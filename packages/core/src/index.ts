@@ -1,4 +1,7 @@
 export * from "./schema.js";
+export * from "./recordSchema.js";
+export * from "./records.js";
+export * from "./recordPlan.js";
 export * from "./sha256.js";
 export * from "./derive.js";
 export * from "./canonicalize.js";
@@ -7,6 +10,7 @@ export * from "./apply.js";
 export * from "./diff.js";
 export * from "./focus.js";
 export * from "./context.js";
+export * from "./decisionContext.js";
 export * from "./project.js";
 export * from "./patch.js";
 export * from "./query.js";

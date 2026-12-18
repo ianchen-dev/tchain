@@ -4,6 +4,7 @@ import {
   normalizeIsoTimestamp,
   serializeGraph
 } from "./canonicalize.js";
+import { retireRecordTargets } from "./records.js";
 import { edgeKey } from "./derive.js";
 import {
   MUTABLE_NODE_FIELDS,
@@ -426,6 +427,8 @@ export function applyOps(
 
       const target = structuredClone(graph.nodes[idx]!);
       const prevSibling = findPrevSiblingId(graph.nodes, target.id, target.parentId);
+      if (graph.records) retireRecordTargets(graph, op.cascade
+        ? collectSubtreeIds(graph.nodes, target.id) : new Set([target.id]));
 
       if (op.cascade) {
         const subtreeIds = collectSubtreeIds(graph.nodes, target.id);

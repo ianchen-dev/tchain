@@ -1,0 +1,110 @@
+{
+  "id": "a_e063eb90ae3dfb6a7e9088df",
+  "patchId": "20261218-193505-agent-patch-4d8a",
+  "requestId": "review",
+  "appliedAt": "2026-12-18T11:46:41.856Z",
+  "beforeRev": 1,
+  "selectedIndices": [
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+  ],
+  "recordIds": [
+    "r_3fb7c8cd3bd85fd70b3cf221",
+    "r_1325c8143bd8bb31bd0cb43d",
+    "r_d31850f039ea01001afa8e0f"
+  ],
+  "groups": [
+    {
+      "id": "g_42ead53ebda6677dc24af150",
+      "kind": "required",
+      "goal": "配置并核对在线财报接口",
+      "recordIds": [
+        "r_3fb7c8cd3bd85fd70b3cf221"
+      ],
+      "opIndices": [
+        2,
+        3,
+        4
+      ],
+      "addedTargets": []
+    },
+    {
+      "id": "g_53d0ece72102279a7e0f6bac",
+      "kind": "required",
+      "goal": "同股同窗双路合并读回",
+      "recordIds": [
+        "r_1325c8143bd8bb31bd0cb43d"
+      ],
+      "opIndices": [
+        5,
+        6,
+        7
+      ],
+      "addedTargets": []
+    },
+    {
+      "id": "g_9ea0e0d5cfd5baa75374f626",
+      "kind": "required",
+      "goal": "将双路联合验证设为一期交付前置",
+      "recordIds": [
+        "r_d31850f039ea01001afa8e0f"
+      ],
+      "opIndices": [
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17
+      ],
+      "addedTargets": [
+        {
+          "nodeId": "Q_VERIFY_100",
+          "title": "100 股双路冷热启动"
+        }
+      ]
+    }
+  ],
+  "nodeIds": [
+    "Q4",
+    "Q_COMPAT_1",
+    "Q_COMPAT_2",
+    "Q_COMPAT_3",
+    "Q_COMPAT_4",
+    "Q_FIN_REPORT_1",
+    "Q_FIN_REPORT_2",
+    "Q_FIN_REPORT_3",
+    "Q_FIN_REPORT_4",
+    "Q_VERIFY",
+    "Q_VERIFY_100"
+  ],
+  "edgeKeys": [
+    "Q_COMPAT_4->Q4",
+    "Q_COMPAT_4->Q_VERIFY_100",
+    "Q_FIN_REPORT_4->Q4",
+    "Q_FIN_REPORT_4->Q_VERIFY_100",
+    "Q_VERIFY_100->Q4"
+  ],
+  "unlockedNodeIds": []
+}

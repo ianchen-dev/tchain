@@ -1,5 +1,6 @@
 import type {
   CompiledActivityData,
+  CompiledContextResult,
   CompiledDecouplingBriefData,
   CompiledPlanningBriefData,
   CompiledWorkspaceActivityData,
@@ -10,6 +11,7 @@ import type {
   HistorySource,
   NewlyUnlockedNode,
   Op,
+  RestoreSnapshot,
   OpSummaryCounts,
   PatchEvaluation,
   PatchFile,
@@ -135,7 +137,7 @@ export interface PostOpsResponse {
   graphId: string;
   graph: Graph;
   hash: string;
-  inverse: Op[];
+  inverse: (Op | RestoreSnapshot)[];
   warnings: Diagnostic[];
   savedRev: HistoryEntry | null;
 }
@@ -144,7 +146,7 @@ export interface ApplyPatchResponse {
   ok: true;
   graph: Graph;
   hash: string;
-  inverse: Op[];
+  inverse: (Op | RestoreSnapshot)[];
   warnings: Diagnostic[];
   patch: PatchFile;
   appliedIndices: number[];
@@ -450,11 +452,27 @@ export async function fetchGraphDetail(
   return await parseJsonOrThrow<GraphDetailResponse>(res);
 }
 
+export async function fetchNodeContext(
+  graphId: string,
+  nodeId: string,
+  workspaceId: string | null,
+  mode: "inspector" | "full-expanded" | "full-collapsed"
+): Promise<CompiledContextResult> {
+  const query = new URLSearchParams({ node: nodeId });
+  if (mode === "inspector") query.set("expandDecisions", "1");
+  if (mode === "full-collapsed") query.set("collapseRemoteEvidence", "1");
+  const res = await fetch(
+    `${workspaceApiPrefix(workspaceId)}/graphs/${encodeURIComponent(graphId)}/context?${query}`,
+    { credentials: "same-origin", cache: "no-store" }
+  );
+  return await parseJsonOrThrow<CompiledContextResult>(res);
+}
+
 export async function postGraphOps(
   graphId: string,
   body: {
     baseHash: string;
-    ops: Op[];
+    ops: (Op | RestoreSnapshot)[];
     source?: HistorySource;
     title?: string;
     snapshotBefore?: boolean;

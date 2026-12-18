@@ -1,0 +1,57 @@
+.tc-plan-review {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.tc-plan-review label {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.tc-plan-review strong {
+  color: #065f46;
+  font-size: 12px;
+  margin: 0 6px;
+}
+
+.tc-plan-review input {
+  vertical-align: -2px;
+}
+
+.tc-plan-review .tc-plan-scope,
+.tc-plan-review section details {
+  padding-left: 19px;
+}
+
+.tc-plan-review b {
+  color: #92400e;
+}
+
+.tc-plan-review summary {
+  color: var(--brand);
+  cursor: pointer;
+}
+
+.tc-plan-review p,
+.tc-plan-review pre {
+  white-space: pre-wrap;
+  margin: 4px 0;
+}
+
+.tc-plan-review code {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.tc-plan-actions {
+  flex-wrap: wrap;
+}
+
+.tc-plan-actions .tc-review-dep-hint,
+.tc-plan-actions .tc-op-conflict-reason {
+  width: 100%;
+  margin: 0;
+}

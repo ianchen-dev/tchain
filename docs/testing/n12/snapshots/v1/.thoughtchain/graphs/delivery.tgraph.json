@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "id": "delivery",
+  "title": "公告分析一期",
+  "nodes": [
+    {
+      "id": "Q4",
+      "type": "milestone",
+      "title": "一期交付",
+      "status": "todo",
+      "description": "两路分别完成即可用小样本首展。"
+    },
+    {
+      "id": "Q8",
+      "type": "decision",
+      "title": "批次容量",
+      "status": "done"
+    },
+    {
+      "id": "D6",
+      "type": "decision",
+      "title": "联调交接",
+      "status": "done"
+    },
+    {
+      "id": "CONFIG",
+      "type": "task",
+      "title": "分项预算配置",
+      "status": "done"
+    },
+    {
+      "id": "LIMIT",
+      "type": "task",
+      "title": "单批股票数校验",
+      "status": "todo"
+    },
+    {
+      "id": "REGRESSION",
+      "type": "task",
+      "title": "批量回归",
+      "status": "todo"
+    },
+    {
+      "id": "Q_FIN_REPORT_1",
+      "type": "task",
+      "title": "财报接口协调",
+      "status": "todo"
+    },
+    {
+      "id": "Q_FIN_REPORT_2",
+      "type": "task",
+      "title": "财报数据源配置",
+      "status": "todo"
+    },
+    {
+      "id": "Q_FIN_REPORT_3",
+      "type": "task",
+      "title": "财报结果映射",
+      "status": "todo"
+    },
+    {
+      "id": "Q_COMPAT_1",
+      "type": "task",
+      "title": "统一提交入口",
+      "status": "todo"
+    },
+    {
+      "id": "Q_COMPAT_2",
+      "type": "task",
+      "title": "分析调度",
+      "status": "todo"
+    },
+    {
+      "id": "Q_COMPAT_3",
+      "type": "task",
+      "title": "分析结果读回",
+      "status": "todo"
+    },
+    {
+      "id": "Q_VERIFY",
+      "type": "milestone",
+      "title": "一期验收"
+    },
+    {
+      "id": "Q_FIN_REPORT_4",
+      "parentId": "Q_VERIFY",
+      "type": "task",
+      "title": "财报单路真测",
+      "status": "todo"
+    },
+    {
+      "id": "Q_COMPAT_4",
+      "parentId": "Q_VERIFY",
+      "type": "task",
+      "title": "非财报单路真测",
+      "status": "todo"
+    }
+  ],
+  "edges": [
+    {
+      "source": "Q_FIN_REPORT_4",
+      "target": "Q4"
+    },
+    {
+      "source": "Q_COMPAT_4",
+      "target": "Q4"
+    }
+  ]
+}

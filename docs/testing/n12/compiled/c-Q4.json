@@ -1,0 +1,116 @@
+{
+  "decisions": {
+    "items": [
+      {
+        "id": "r_3fb7c8cd3bd85fd70b3cf221",
+        "source": "owner",
+        "type": "decision",
+        "statement": "首展须在线接入财报，拒绝用导出文件替代。开发可用离线样本。",
+        "choice": "reject",
+        "topic": "文件替代在线财报",
+        "scope": "一期",
+        "state": "active",
+        "sync": "synced",
+        "goals": [],
+        "evidence": []
+      },
+      {
+        "id": "r_1325c8143bd8bb31bd0cb43d",
+        "source": "owner",
+        "type": "decision",
+        "statement": "同一请求按同一股票与时间窗口自动分析并共同读回财报与非财报。",
+        "choice": "accept",
+        "topic": "双路体验",
+        "scope": "一期",
+        "state": "active",
+        "sync": "synced",
+        "goals": [],
+        "evidence": []
+      },
+      {
+        "id": "r_d31850f039ea01001afa8e0f",
+        "source": "owner",
+        "type": "decision",
+        "statement": "首展前完成 100 股双路冷热启动验证，小样本只用于排障。",
+        "choice": "accept",
+        "topic": "首次展示条件",
+        "scope": "一期",
+        "replaces": "r_fe03712de294da53f45553f2",
+        "state": "active",
+        "sync": "synced",
+        "goals": [],
+        "evidence": []
+      }
+    ],
+    "index": [
+      {
+        "id": "r_3fb7c8cd3bd85fd70b3cf221",
+        "state": "active"
+      },
+      {
+        "id": "r_1325c8143bd8bb31bd0cb43d",
+        "state": "active"
+      },
+      {
+        "id": "r_d31850f039ea01001afa8e0f",
+        "state": "active",
+        "replaces": "r_fe03712de294da53f45553f2"
+      },
+      {
+        "id": "r_fe03712de294da53f45553f2",
+        "state": "replaced",
+        "replacedBy": "r_d31850f039ea01001afa8e0f"
+      }
+    ],
+    "conflictCount": 0,
+    "lookup": "用 get_node_context 在同一节点传 recordId 展开依据、实施与验证。"
+  },
+  "graphId": "delivery",
+  "graphTitle": "公告分析一期",
+  "targetNodeId": "Q4",
+  "goals": [],
+  "decisionPath": {
+    "containmentChain": [],
+    "upstreamDecisions": [
+      {
+        "id": "Q_VERIFY",
+        "type": "milestone",
+        "title": "一期验收",
+        "status": "todo",
+        "effectiveStatus": "todo",
+        "description": "单路检查后进行双路冷热启动验收。"
+      }
+    ]
+  },
+  "avoidConstraints": [],
+  "parkedRoutes": [],
+  "currentAndNeighbors": {
+    "target": {
+      "id": "Q4",
+      "type": "milestone",
+      "title": "一期交付",
+      "status": "todo",
+      "effectiveStatus": "todo",
+      "description": "联合验证通过后安排首展。"
+    },
+    "predecessors": [
+      {
+        "id": "Q_VERIFY_100",
+        "title": "100 股双路冷热启动",
+        "type": "task",
+        "effectiveStatus": "todo",
+        "edgeKind": "flow"
+      }
+    ],
+    "successors": [],
+    "children": [],
+    "revisesIncoming": [],
+    "revisesOutgoing": [],
+    "subtreeExternalEdges": {
+      "incoming": [],
+      "outgoing": []
+    }
+  },
+  "evidencePaths": [],
+  "truncatedSections": []
+}

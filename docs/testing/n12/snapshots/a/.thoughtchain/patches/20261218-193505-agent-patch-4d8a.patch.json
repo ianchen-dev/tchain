@@ -1,0 +1,338 @@
+{
+  "id": "20261218-193505-agent-patch-4d8a",
+  "graphId": "delivery",
+  "baseHash": "sha256:912f7c657d9f1e203824d82dfbf204bfb5551a24b3e925af8288aeadd52deae6",
+  "author": "agent",
+  "title": "一期在线接入、双路汇合与首展条件",
+  "rationale": "落实首展范围和验收要求。",
+  "createdAt": "2026-12-18T11:35:05.380Z",
+  "state": "pending",
+  "ops": [
+    {
+      "op": "update_node",
+      "id": "LIMIT",
+      "set": {
+        "description": "超过 100 股的单批请求返回容量错误。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "REGRESSION",
+      "set": {
+        "description": "补齐 100 股成功和 101 股拒绝的边界回归。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "Q_FIN_REPORT_1",
+      "set": {
+        "description": "核对在线接口授权、覆盖区间，并取得同股同窗的财报与非财报样本。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "Q_FIN_REPORT_2",
+      "set": {
+        "description": "展示环境配置在线财报接口。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "Q_FIN_REPORT_3",
+      "set": {
+        "description": "记录在线财报的来源标识与覆盖时段。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "Q_COMPAT_1",
+      "set": {
+        "description": "用一次请求提交股票和时间窗口。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "Q_COMPAT_2",
+      "set": {
+        "description": "按原请求自动触发两路分析。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "Q_COMPAT_3",
+      "set": {
+        "description": "按同股同窗读回双路结果，可轮询进度。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "Q_VERIFY",
+      "set": {
+        "description": "单路检查后进行双路冷热启动验收。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "Q_FIN_REPORT_4",
+      "set": {
+        "description": "完成财报真测后参与联合验证。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "Q_COMPAT_4",
+      "set": {
+        "description": "完成非财报真测后参与联合验证。"
+      },
+      "before": {
+        "description": null
+      }
+    },
+    {
+      "op": "update_node",
+      "id": "Q4",
+      "set": {
+        "description": "联合验证通过后安排首展。"
+      },
+      "before": {
+        "description": "两路分别完成即可用小样本首展。"
+      }
+    },
+    {
+      "op": "add_node",
+      "node": {
+        "id": "Q_VERIFY_100",
+        "title": "100 股双路冷热启动",
+        "type": "task",
+        "status": "todo",
+        "parentId": "Q_VERIFY"
+      }
+    },
+    {
+      "op": "add_edge",
+      "source": "Q_FIN_REPORT_4",
+      "target": "Q_VERIFY_100",
+      "before": {
+        "exists": false
+      },
+      "deps": [
+        12
+      ]
+    },
+    {
+      "op": "add_edge",
+      "source": "Q_COMPAT_4",
+      "target": "Q_VERIFY_100",
+      "before": {
+        "exists": false
+      },
+      "deps": [
+        12
+      ]
+    },
+    {
+      "op": "add_edge",
+      "source": "Q_VERIFY_100",
+      "target": "Q4",
+      "before": {
+        "exists": false
+      },
+      "deps": [
+        12
+      ]
+    },
+    {
+      "op": "remove_edge",
+      "source": "Q_FIN_REPORT_4",
+      "target": "Q4",
+      "before": {
+        "exists": true,
+        "kind": "flow"
+      }
+    },
+    {
+      "op": "remove_edge",
+      "source": "Q_COMPAT_4",
+      "target": "Q4",
+      "before": {
+        "exists": true,
+        "kind": "flow"
+      }
+    }
+  ],
+  "recordPlan": {
+    "requestId": "review",
+    "records": [
+      {
+        "key": "online",
+        "statement": "首展须在线接入财报，拒绝用导出文件替代。开发可用离线样本。",
+        "source": "owner",
+        "targets": [
+          {
+            "nodeId": "Q4"
+          },
+          {
+            "nodeId": "Q_FIN_REPORT_1"
+          },
+          {
+            "nodeId": "Q_FIN_REPORT_4"
+          }
+        ],
+        "type": "decision",
+        "topic": "文件替代在线财报",
+        "scope": "一期",
+        "choice": "reject",
+        "needsChanges": true
+      },
+      {
+        "key": "join",
+        "statement": "同一请求按同一股票与时间窗口自动分析并共同读回财报与非财报。",
+        "source": "owner",
+        "targets": [
+          {
+            "nodeId": "Q4"
+          },
+          {
+            "nodeId": "Q_FIN_REPORT_1"
+          },
+          {
+            "nodeId": "Q_COMPAT_3"
+          }
+        ],
+        "type": "decision",
+        "topic": "双路体验",
+        "scope": "一期",
+        "choice": "accept",
+        "needsChanges": true
+      },
+      {
+        "key": "gate",
+        "statement": "首展前完成 100 股双路冷热启动验证，小样本只用于排障。",
+        "source": "owner",
+        "targets": [
+          {
+            "nodeId": "Q4"
+          },
+          {
+            "nodeId": "Q8"
+          }
+        ],
+        "type": "decision",
+        "topic": "首次展示条件",
+        "scope": "一期",
+        "choice": "accept",
+        "needsChanges": true,
+        "replaces": "r_fe03712de294da53f45553f2"
+      }
+    ],
+    "groups": [
+      {
+        "key": "extra",
+        "kind": "optional",
+        "goal": "101 股返回容量错误并补边界回归",
+        "source": "agent",
+        "recordIds": [
+          "gate"
+        ],
+        "opIndices": [
+          0,
+          1
+        ]
+      },
+      {
+        "key": "source",
+        "kind": "required",
+        "goal": "配置并核对在线财报接口",
+        "recordIds": [
+          "online"
+        ],
+        "opIndices": [
+          2,
+          3,
+          4
+        ]
+      },
+      {
+        "key": "request",
+        "kind": "required",
+        "goal": "同股同窗双路合并读回",
+        "recordIds": [
+          "join"
+        ],
+        "opIndices": [
+          5,
+          6,
+          7
+        ]
+      },
+      {
+        "key": "verify",
+        "kind": "required",
+        "goal": "将双路联合验证设为一期交付前置",
+        "recordIds": [
+          "gate"
+        ],
+        "opIndices": [
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ]
+      }
+    ]
+  },
+  "recordTargets": [
+    {
+      "nodeId": "Q4"
+    },
+    {
+      "nodeId": "Q8"
+    },
+    {
+      "nodeId": "Q_FIN_REPORT_1"
+    },
+    {
+      "nodeId": "Q_COMPAT_3"
+    },
+    {
+      "nodeId": "Q_FIN_REPORT_4"
+    }
+  ],
+  "diagnostics": []
+}

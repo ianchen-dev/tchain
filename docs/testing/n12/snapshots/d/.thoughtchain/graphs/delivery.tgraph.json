@@ -1,0 +1,773 @@
+{
+  "schemaVersion": 2,
+  "id": "delivery",
+  "title": "公告分析一期",
+  "nodes": [
+    {
+      "id": "Q4",
+      "type": "milestone",
+      "title": "一期交付",
+      "status": "todo",
+      "description": "联合验证通过后安排首展。",
+      "updatedAt": "2026-12-18T11:35:05.667Z"
+    },
+    {
+      "id": "Q8",
+      "type": "decision",
+      "title": "批次容量",
+      "status": "done"
+    },
+    {
+      "id": "D6",
+      "type": "decision",
+      "title": "联调交接",
+      "status": "done"
+    },
+    {
+      "id": "CONFIG",
+      "type": "task",
+      "title": "分项预算配置",
+      "status": "done"
+    },
+    {
+      "id": "LIMIT",
+      "type": "task",
+      "title": "单批股票数校验",
+      "status": "done",
+      "description": "超过 100 股的单批请求返回容量错误。",
+      "updatedAt": "2026-12-18T11:35:05.746Z",
+      "statusChangedAt": "2026-12-18T11:35:05.746Z"
+    },
+    {
+      "id": "REGRESSION",
+      "type": "task",
+      "title": "批量回归",
+      "status": "done",
+      "description": "补齐 100 股成功和 101 股拒绝的边界回归。",
+      "updatedAt": "2026-12-18T11:35:05.746Z",
+      "statusChangedAt": "2026-12-18T11:35:05.746Z"
+    },
+    {
+      "id": "Q_FIN_REPORT_1",
+      "type": "task",
+      "title": "财报接口协调",
+      "status": "done",
+      "description": "核对在线接口授权、覆盖区间，并取得同股同窗的财报与非财报样本。",
+      "updatedAt": "2026-12-18T11:35:05.811Z",
+      "statusChangedAt": "2026-12-18T11:35:05.811Z"
+    },
+    {
+      "id": "Q_FIN_REPORT_2",
+      "type": "task",
+      "title": "财报数据源配置",
+      "status": "done",
+      "description": "展示环境配置在线财报接口。",
+      "updatedAt": "2026-12-18T11:35:05.811Z",
+      "statusChangedAt": "2026-12-18T11:35:05.811Z"
+    },
+    {
+      "id": "Q_FIN_REPORT_3",
+      "type": "task",
+      "title": "财报结果映射",
+      "status": "done",
+      "description": "记录在线财报的来源标识与覆盖时段。",
+      "updatedAt": "2026-12-18T11:35:05.811Z",
+      "statusChangedAt": "2026-12-18T11:35:05.811Z"
+    },
+    {
+      "id": "Q_COMPAT_1",
+      "type": "task",
+      "title": "统一提交入口",
+      "status": "done",
+      "description": "用一次请求提交股票和时间窗口。",
+      "updatedAt": "2026-12-18T11:35:05.886Z",
+      "statusChangedAt": "2026-12-18T11:35:05.886Z"
+    },
+    {
+      "id": "Q_COMPAT_2",
+      "type": "task",
+      "title": "分析调度",
+      "status": "done",
+      "description": "按原请求自动触发两路分析。",
+      "updatedAt": "2026-12-18T11:35:05.886Z",
+      "statusChangedAt": "2026-12-18T11:35:05.886Z"
+    },
+    {
+      "id": "Q_COMPAT_3",
+      "type": "task",
+      "title": "分析结果读回",
+      "status": "done",
+      "description": "按同股同窗读回双路结果，可轮询进度。",
+      "updatedAt": "2026-12-18T11:35:05.886Z",
+      "statusChangedAt": "2026-12-18T11:35:05.886Z"
+    },
+    {
+      "id": "Q_VERIFY",
+      "type": "milestone",
+      "title": "一期验收",
+      "description": "单路检查后进行双路冷热启动验收。",
+      "updatedAt": "2026-12-18T11:35:05.667Z"
+    },
+    {
+      "id": "Q_FIN_REPORT_4",
+      "parentId": "Q_VERIFY",
+      "type": "task",
+      "title": "财报单路真测",
+      "status": "done",
+      "description": "完成财报真测后参与联合验证。",
+      "updatedAt": "2026-12-18T11:35:05.811Z",
+      "statusChangedAt": "2026-12-18T11:35:05.811Z"
+    },
+    {
+      "id": "Q_COMPAT_4",
+      "parentId": "Q_VERIFY",
+      "type": "task",
+      "title": "非财报单路真测",
+      "status": "done",
+      "description": "完成非财报真测后参与联合验证。",
+      "updatedAt": "2026-12-18T11:35:05.886Z",
+      "statusChangedAt": "2026-12-18T11:35:05.886Z"
+    },
+    {
+      "id": "Q_VERIFY_100",
+      "parentId": "Q_VERIFY",
+      "type": "task",
+      "title": "100 股双路冷热启动",
+      "status": "done",
+      "createdAt": "2026-12-18T11:35:05.667Z",
+      "updatedAt": "2026-12-18T11:35:05.999Z",
+      "statusChangedAt": "2026-12-18T11:35:05.999Z"
+    }
+  ],
+  "edges": [
+    {
+      "source": "Q_FIN_REPORT_4",
+      "target": "Q_VERIFY_100"
+    },
+    {
+      "source": "Q_COMPAT_4",
+      "target": "Q_VERIFY_100"
+    },
+    {
+      "source": "Q_VERIFY_100",
+      "target": "Q4"
+    }
+  ],
+  "records": [
+    {
+      "id": "r_a2f878776f18619f1e3b4db0",
+      "statement": "吞吐预算按 500 股估算。",
+      "source": "estimate",
+      "targets": [
+        {
+          "nodeId": "Q8",
+          "title": "批次容量"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.145Z",
+      "type": "basis",
+      "kind": "estimate"
+    },
+    {
+      "id": "r_c8bdb5e420b1244f606cd0eb",
+      "statement": "冷热启动承诺 100 股。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "Q8",
+          "title": "批次容量"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.214Z",
+      "type": "decision",
+      "topic": "容量承诺",
+      "scope": "一期",
+      "choice": "accept",
+      "needsChanges": false,
+      "requiredGroups": []
+    },
+    {
+      "id": "r_cd5081effdb39f0303e46da3",
+      "statement": "由新增同事接手接口联调。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "D6",
+          "title": "联调交接"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.214Z",
+      "type": "decision",
+      "topic": "交接",
+      "scope": "一期",
+      "choice": "accept",
+      "needsChanges": false,
+      "requiredGroups": []
+    },
+    {
+      "id": "r_fe03712de294da53f45553f2",
+      "statement": "双路分别跑通后可以先展示小样本。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "Q4",
+          "title": "一期交付"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.214Z",
+      "type": "decision",
+      "topic": "首次展示条件",
+      "scope": "一期",
+      "choice": "accept",
+      "needsChanges": false,
+      "requiredGroups": []
+    },
+    {
+      "id": "r_68eb1999780da71eb7cb8e08",
+      "statement": "负责人转述上级在进度会上要求尽快展示效果。",
+      "source": "reported",
+      "targets": [
+        {
+          "nodeId": "Q8",
+          "title": "批次容量"
+        },
+        {
+          "nodeId": "D6",
+          "title": "联调交接"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.271Z",
+      "type": "basis",
+      "kind": "reported",
+      "explains": [
+        "r_c8bdb5e420b1244f606cd0eb",
+        "r_cd5081effdb39f0303e46da3"
+      ]
+    },
+    {
+      "id": "r_d4b960e6ea332cfaea874760",
+      "statement": "保留分项配置。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "CONFIG",
+          "title": "分项预算配置"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.328Z",
+      "type": "decision",
+      "topic": "删除分项",
+      "scope": "一期",
+      "choice": "reject",
+      "needsChanges": false,
+      "reason": "需要逐项核对预算。",
+      "requiredGroups": []
+    },
+    {
+      "id": "r_3fb7c8cd3bd85fd70b3cf221",
+      "statement": "首展须在线接入财报，拒绝用导出文件替代。开发可用离线样本。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "Q4",
+          "title": "一期交付"
+        },
+        {
+          "nodeId": "Q_FIN_REPORT_1",
+          "title": "财报接口协调"
+        },
+        {
+          "nodeId": "Q_FIN_REPORT_4",
+          "title": "财报单路真测"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.667Z",
+      "type": "decision",
+      "topic": "文件替代在线财报",
+      "scope": "一期",
+      "choice": "reject",
+      "needsChanges": true,
+      "requiredGroups": [
+        {
+          "id": "g_42ead53ebda6677dc24af150",
+          "goal": "配置并核对在线财报接口",
+          "recordIds": [
+            "r_3fb7c8cd3bd85fd70b3cf221"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r_1325c8143bd8bb31bd0cb43d",
+      "statement": "同一请求按同一股票与时间窗口自动分析并共同读回财报与非财报。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "Q4",
+          "title": "一期交付"
+        },
+        {
+          "nodeId": "Q_FIN_REPORT_1",
+          "title": "财报接口协调"
+        },
+        {
+          "nodeId": "Q_COMPAT_3",
+          "title": "分析结果读回"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.667Z",
+      "type": "decision",
+      "topic": "双路体验",
+      "scope": "一期",
+      "choice": "accept",
+      "needsChanges": true,
+      "requiredGroups": [
+        {
+          "id": "g_53d0ece72102279a7e0f6bac",
+          "goal": "同股同窗双路合并读回",
+          "recordIds": [
+            "r_1325c8143bd8bb31bd0cb43d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r_d31850f039ea01001afa8e0f",
+      "statement": "首展前完成 100 股双路冷热启动验证，小样本只用于排障。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "Q4",
+          "title": "一期交付"
+        },
+        {
+          "nodeId": "Q8",
+          "title": "批次容量"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.667Z",
+      "type": "decision",
+      "topic": "首次展示条件",
+      "scope": "一期",
+      "choice": "accept",
+      "needsChanges": true,
+      "replaces": "r_fe03712de294da53f45553f2",
+      "requiredGroups": [
+        {
+          "id": "g_9ea0e0d5cfd5baa75374f626",
+          "goal": "将双路联合验证设为一期交付前置",
+          "recordIds": [
+            "r_d31850f039ea01001afa8e0f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r_1ccaa442e897896cefc1827d",
+      "statement": "解析组件单独测速",
+      "source": "test",
+      "targets": [
+        {
+          "nodeId": "Q4",
+          "title": "一期交付"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.746Z",
+      "type": "observation",
+      "decisionId": "r_d31850f039ea01001afa8e0f",
+      "coverage": "解析组件单独测速",
+      "result": "passed",
+      "evidence": {
+        "path": "reports/component.md",
+        "revision": "run-component",
+        "observedAt": "2026-12-18T11:35:05.716Z"
+      }
+    },
+    {
+      "id": "r_bf88c9aefb1d0ba7965b108d",
+      "statement": "在线财报接口单路",
+      "source": "test",
+      "targets": [
+        {
+          "nodeId": "Q4",
+          "title": "一期交付"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.811Z",
+      "type": "observation",
+      "decisionId": "r_3fb7c8cd3bd85fd70b3cf221",
+      "coverage": "在线财报接口单路",
+      "result": "passed",
+      "evidence": {
+        "path": "reports/financial.md",
+        "revision": "run-financial",
+        "observedAt": "2026-12-18T11:35:05.791Z"
+      }
+    },
+    {
+      "id": "r_c5e469114d7e0d25707e33d8",
+      "statement": "非财报单路",
+      "source": "test",
+      "targets": [
+        {
+          "nodeId": "Q4",
+          "title": "一期交付"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.886Z",
+      "type": "observation",
+      "decisionId": "r_d31850f039ea01001afa8e0f",
+      "coverage": "非财报单路",
+      "result": "passed",
+      "evidence": {
+        "path": "reports/single.md",
+        "revision": "run-single",
+        "observedAt": "2026-12-18T11:35:05.860Z"
+      }
+    },
+    {
+      "id": "r_53d0ece72102279a7e0f6bac",
+      "statement": "同一请求按同股同窗共同读回双路分析结果",
+      "source": "test",
+      "targets": [
+        {
+          "nodeId": "Q4",
+          "title": "一期交付"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.999Z",
+      "type": "observation",
+      "decisionId": "r_1325c8143bd8bb31bd0cb43d",
+      "coverage": "同一请求按同股同窗共同读回双路分析结果",
+      "result": "passed",
+      "evidence": {
+        "path": "reports/request.md",
+        "revision": "run-request",
+        "observedAt": "2026-12-18T11:35:05.961Z"
+      }
+    },
+    {
+      "id": "r_5e76ef618c65754deb24e643",
+      "statement": "在线财报与非财报，同一请求同股同窗，100 股冷启动和热启动",
+      "source": "test",
+      "targets": [
+        {
+          "nodeId": "Q4",
+          "title": "一期交付"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.999Z",
+      "type": "observation",
+      "decisionId": "r_d31850f039ea01001afa8e0f",
+      "coverage": "在线财报与非财报，同一请求同股同窗，100 股冷启动和热启动",
+      "result": "passed",
+      "evidence": {
+        "path": "reports/combined.md",
+        "revision": "run-combined",
+        "observedAt": "2026-12-18T11:35:05.962Z"
+      }
+    }
+  ],
+  "applications": [
+    {
+      "id": "a_3e88cfe93cb80e1f774ca6b5",
+      "patchId": "20261218-193505-agent-patch-2fe1",
+      "requestId": "estimate",
+      "appliedAt": "2026-12-18T11:35:05.145Z",
+      "beforeRev": 1,
+      "selectedIndices": [
+        0
+      ],
+      "recordIds": [
+        "r_a2f878776f18619f1e3b4db0"
+      ],
+      "groups": [],
+      "nodeIds": [],
+      "edgeKeys": [],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_310de014dd840594f86b76b7",
+      "patchId": "20261218-193505-agent-patch-53f0",
+      "requestId": "scope",
+      "appliedAt": "2026-12-18T11:35:05.214Z",
+      "beforeRev": 2,
+      "selectedIndices": [
+        0,
+        1,
+        2
+      ],
+      "recordIds": [
+        "r_c8bdb5e420b1244f606cd0eb",
+        "r_cd5081effdb39f0303e46da3",
+        "r_fe03712de294da53f45553f2"
+      ],
+      "groups": [],
+      "nodeIds": [],
+      "edgeKeys": [],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_836e145c0ca7ce36484375a5",
+      "patchId": "20261218-193505-agent-patch-1099",
+      "requestId": "meeting",
+      "appliedAt": "2026-12-18T11:35:05.271Z",
+      "beforeRev": 3,
+      "selectedIndices": [
+        0
+      ],
+      "recordIds": [
+        "r_68eb1999780da71eb7cb8e08"
+      ],
+      "groups": [],
+      "nodeIds": [],
+      "edgeKeys": [],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_bf1d0f4d44401c3ef32691be",
+      "patchId": "20261218-193505-agent-patch-22b0",
+      "requestId": "config",
+      "appliedAt": "2026-12-18T11:35:05.328Z",
+      "beforeRev": 4,
+      "selectedIndices": [
+        0
+      ],
+      "recordIds": [
+        "r_d4b960e6ea332cfaea874760"
+      ],
+      "groups": [],
+      "nodeIds": [],
+      "edgeKeys": [],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_e063eb90ae3dfb6a7e9088df",
+      "patchId": "20261218-193505-agent-patch-4d8a",
+      "requestId": "review",
+      "appliedAt": "2026-12-18T11:35:05.667Z",
+      "beforeRev": 5,
+      "selectedIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "recordIds": [
+        "r_3fb7c8cd3bd85fd70b3cf221",
+        "r_1325c8143bd8bb31bd0cb43d",
+        "r_d31850f039ea01001afa8e0f"
+      ],
+      "groups": [
+        {
+          "id": "g_669f15671a348cf8a34414ab",
+          "kind": "optional",
+          "goal": "101 股返回容量错误并补边界回归",
+          "source": "agent",
+          "recordIds": [
+            "r_d31850f039ea01001afa8e0f"
+          ],
+          "opIndices": [
+            0,
+            1
+          ],
+          "addedTargets": []
+        },
+        {
+          "id": "g_42ead53ebda6677dc24af150",
+          "kind": "required",
+          "goal": "配置并核对在线财报接口",
+          "recordIds": [
+            "r_3fb7c8cd3bd85fd70b3cf221"
+          ],
+          "opIndices": [
+            2,
+            3,
+            4
+          ],
+          "addedTargets": []
+        },
+        {
+          "id": "g_53d0ece72102279a7e0f6bac",
+          "kind": "required",
+          "goal": "同股同窗双路合并读回",
+          "recordIds": [
+            "r_1325c8143bd8bb31bd0cb43d"
+          ],
+          "opIndices": [
+            5,
+            6,
+            7
+          ],
+          "addedTargets": []
+        },
+        {
+          "id": "g_9ea0e0d5cfd5baa75374f626",
+          "kind": "required",
+          "goal": "将双路联合验证设为一期交付前置",
+          "recordIds": [
+            "r_d31850f039ea01001afa8e0f"
+          ],
+          "opIndices": [
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "addedTargets": [
+            {
+              "nodeId": "Q_VERIFY_100",
+              "title": "100 股双路冷热启动"
+            }
+          ]
+        }
+      ],
+      "nodeIds": [
+        "LIMIT",
+        "Q4",
+        "Q_COMPAT_1",
+        "Q_COMPAT_2",
+        "Q_COMPAT_3",
+        "Q_COMPAT_4",
+        "Q_FIN_REPORT_1",
+        "Q_FIN_REPORT_2",
+        "Q_FIN_REPORT_3",
+        "Q_FIN_REPORT_4",
+        "Q_VERIFY",
+        "Q_VERIFY_100",
+        "REGRESSION"
+      ],
+      "edgeKeys": [
+        "Q_COMPAT_4->Q4",
+        "Q_COMPAT_4->Q_VERIFY_100",
+        "Q_FIN_REPORT_4->Q4",
+        "Q_FIN_REPORT_4->Q_VERIFY_100",
+        "Q_VERIFY_100->Q4"
+      ],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_529310c4515a46521361711e",
+      "patchId": "20261218-193505-agent-patch-50b0",
+      "requestId": "component",
+      "appliedAt": "2026-12-18T11:35:05.746Z",
+      "beforeRev": 6,
+      "selectedIndices": [
+        0,
+        1,
+        2
+      ],
+      "recordIds": [
+        "r_1ccaa442e897896cefc1827d"
+      ],
+      "groups": [],
+      "nodeIds": [
+        "LIMIT",
+        "REGRESSION"
+      ],
+      "edgeKeys": [],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_fe0f85f97386ccf596a87918",
+      "patchId": "20261218-193505-agent-patch-50df",
+      "requestId": "financial",
+      "appliedAt": "2026-12-18T11:35:05.811Z",
+      "beforeRev": 7,
+      "selectedIndices": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "recordIds": [
+        "r_bf88c9aefb1d0ba7965b108d"
+      ],
+      "groups": [],
+      "nodeIds": [
+        "Q_FIN_REPORT_1",
+        "Q_FIN_REPORT_2",
+        "Q_FIN_REPORT_3",
+        "Q_FIN_REPORT_4"
+      ],
+      "edgeKeys": [],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_266073eb2b28c310fa5bfd9f",
+      "patchId": "20261218-193505-agent-patch-2461",
+      "requestId": "single",
+      "appliedAt": "2026-12-18T11:35:05.886Z",
+      "beforeRev": 8,
+      "selectedIndices": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "recordIds": [
+        "r_c5e469114d7e0d25707e33d8"
+      ],
+      "groups": [],
+      "nodeIds": [
+        "Q_COMPAT_1",
+        "Q_COMPAT_2",
+        "Q_COMPAT_3",
+        "Q_COMPAT_4"
+      ],
+      "edgeKeys": [],
+      "unlockedNodeIds": [
+        "Q_VERIFY_100"
+      ]
+    },
+    {
+      "id": "a_649ff84d2f667471988f1581",
+      "patchId": "20261218-193505-agent-patch-1bcc",
+      "requestId": "combined",
+      "appliedAt": "2026-12-18T11:35:05.999Z",
+      "beforeRev": 9,
+      "selectedIndices": [
+        0,
+        1,
+        2
+      ],
+      "recordIds": [
+        "r_53d0ece72102279a7e0f6bac",
+        "r_5e76ef618c65754deb24e643"
+      ],
+      "groups": [],
+      "nodeIds": [
+        "Q_VERIFY_100"
+      ],
+      "edgeKeys": [],
+      "unlockedNodeIds": [
+        "Q4"
+      ]
+    }
+  ]
+}

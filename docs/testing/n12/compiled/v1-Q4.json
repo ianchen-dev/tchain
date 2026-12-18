@@ -1,0 +1,56 @@
+{
+  "graphId": "delivery",
+  "graphTitle": "公告分析一期",
+  "targetNodeId": "Q4",
+  "goals": [],
+  "decisionPath": {
+    "containmentChain": [],
+    "upstreamDecisions": [
+      {
+        "id": "Q_VERIFY",
+        "type": "milestone",
+        "title": "一期验收",
+        "status": "todo",
+        "effectiveStatus": "todo"
+      }
+    ]
+  },
+  "avoidConstraints": [],
+  "parkedRoutes": [],
+  "currentAndNeighbors": {
+    "target": {
+      "id": "Q4",
+      "type": "milestone",
+      "title": "一期交付",
+      "status": "todo",
+      "effectiveStatus": "todo",
+      "description": "两路分别完成即可用小样本首展。"
+    },
+    "predecessors": [
+      {
+        "id": "Q_FIN_REPORT_4",
+        "title": "财报单路真测",
+        "type": "task",
+        "effectiveStatus": "todo",
+        "edgeKind": "flow"
+      },
+      {
+        "id": "Q_COMPAT_4",
+        "title": "非财报单路真测",
+        "type": "task",
+        "effectiveStatus": "todo",
+        "edgeKind": "flow"
+      }
+    ],
+    "successors": [],
+    "children": [],
+    "revisesIncoming": [],
+    "revisesOutgoing": [],
+    "subtreeExternalEdges": {
+      "incoming": [],
+      "outgoing": []
+    }
+  },
+  "evidencePaths": [],
+  "truncatedSections": []
+}

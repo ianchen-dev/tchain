@@ -1,3 +1,4 @@
+import { ApplicationSchema, GraphRecordSchema } from "./recordSchema.js";
 import type { Attachment, Edge, Graph, Metric, Node } from "./schema.js";
 import { sha256Hex } from "./sha256.js";
 
@@ -161,6 +162,12 @@ export function canonicalizeGraph(graph: Graph): Graph {
   }
   ordered.nodes = nodes;
   ordered.edges = edges;
+  if (graph.schemaVersion === 2) {
+    ordered.records = graph.records!.map(r => GraphRecordSchema.parse(r));
+    ordered.applications = graph.applications!.map(a => ApplicationSchema.parse(a));
+  } else if (graph.schemaVersion !== 1 || graph.records || graph.applications) {
+    throw new Error("Unsupported graph format");
+  }
 
   return ordered as unknown as Graph;
 }

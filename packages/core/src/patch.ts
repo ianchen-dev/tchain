@@ -1,3 +1,5 @@
+import { RecordPlanSchema } from "./recordSchema.js";
+import { applyRecordPlan, patchItemCount, recordError, resolveRecordPlan } from "./recordPlan.js";
 import { z } from "zod";
 import { applyOps, ApplyError, type ApplyOptions, type ApplyResult } from "./apply.js";
 import { hashGraph } from "./canonicalize.js";
@@ -60,6 +62,8 @@ export const PatchFileSchema = z.object({
     beforeRev: z.number().int().positive(),
     state: z.enum(["applied", "partially_applied"])
   }).optional(),
+  recordPlan: RecordPlanSchema.optional(),
+  recordTargets: z.array(z.strictObject({ nodeId: z.string(), createdAt: z.string().optional() })).optional(),
   ops: z.array(PatchOpSchema),
   diagnostics: z.array(DiagnosticSchema)
 });
@@ -234,6 +238,8 @@ export interface PatchEvaluation {
   conflictCount: number;
   ops: EvaluatedPatchOp[];
   defaultSelectedIndices: number[];
+  records?: { index: number; id: string; conflictReason?: string }[];
+  upgradeToV2?: boolean;
   summary: OpSummaryCounts;
 }
 
@@ -556,8 +562,10 @@ export function preparePatchOps(
   };
 }
 
+type SelectionItem = PatchOp | { deps: number[] };
+
 /** Returns all transitive upstream dependencies for `index`. */
-export function getTransitiveDeps(ops: ReadonlyArray<PatchOp>, index: number): number[] {
+export function getTransitiveDeps(ops: ReadonlyArray<SelectionItem>, index: number): number[] {
   const visited = new Set<number>();
   const stack = [...(ops[index]?.deps ?? [])];
   while (stack.length > 0) {
@@ -572,7 +580,7 @@ export function getTransitiveDeps(ops: ReadonlyArray<PatchOp>, index: number): n
 }
 
 /** Returns all transitive downstream ops that depend on `index`. */
-export function getTransitiveDependents(ops: ReadonlyArray<PatchOp>, index: number): number[] {
+export function getTransitiveDependents(ops: ReadonlyArray<SelectionItem>, index: number): number[] {
   const dependentsMap = new Map<number, number[]>();
   for (let i = 0; i < ops.length; i++) {
     for (const dep of ops[i]?.deps ?? []) {
@@ -601,7 +609,7 @@ export function getTransitiveDependents(ops: ReadonlyArray<PatchOp>, index: numb
  * - Unchecking an op automatically unchecks all its transitive dependents.
  */
 export function toggleOpSelection(
-  ops: ReadonlyArray<PatchOp>,
+  ops: ReadonlyArray<SelectionItem>,
   currentSelected: ReadonlySet<number>,
   index: number,
   nextChecked: boolean
@@ -642,6 +650,7 @@ export function evaluatePatchAgainstGraph(
   patch: PatchFile,
   options?: ValidateOptions
 ): PatchEvaluation {
+  if (patch.recordPlan) return evaluateRecordPatch(currentGraph, patch, options);
   const currentHash = hashGraph(currentGraph);
   const isStale = currentHash !== patch.baseHash;
 
@@ -854,15 +863,98 @@ export function evaluatePatchAgainstGraph(
  */
 export function applySelectedPatchOps(
   currentGraph: Graph,
-  patch: Pick<PatchFile, "ops">,
+  patch: PatchFile,
   selectedIndices: ReadonlyArray<number>,
-  options?: ApplyOptions
+  options?: ApplyOptions & { beforeRev?: number }
 ): ApplyResult {
-  const uniqueSorted = [...new Set(selectedIndices)]
-    .filter((idx) => idx >= 0 && idx < patch.ops.length)
-    .sort((a, b) => a - b);
-  const cleanOps = uniqueSorted.map((idx) => stripPatchOpMeta(patch.ops[idx]!));
-  return applyOps(currentGraph, cleanOps, options);
+  const selected = [...new Set(selectedIndices)].sort((a, b) => a - b);
+  if (!selected.length || selected.some(i => !Number.isInteger(i) || i < 0 || i >= patchItemCount(patch)))
+    recordError("INVALID_OP_INDEX", "请选择有效的操作或记录");
+  const ops = selected.filter(i => i < patch.ops.length).map(i => patch.ops[i]!);
+  if (ops.some(op => op.deps?.some(i => !selected.includes(i))))
+    recordError("MISSING_DEP", "请同时选择前置操作");
+  if (ops.length && patch.baseHash !== hashGraph(currentGraph)) {
+    // Check only the selected sequence. Unselected stale changes cannot mask
+    // a conflicting before-value or block an independent selection.
+    const check = evaluatePatchAgainstGraph(currentGraph, {
+      ...patch, recordPlan: undefined, ops: ops.map(op => ({ ...op, deps: [] }))
+    }, options);
+    const conflict = check.ops.find(o => o.conflicted);
+    if (conflict) recordError("STALE_SELECTION", conflict.conflictReason ?? "所选操作已过期");
+  }
+  const result = applyOps(currentGraph, ops.map(stripPatchOpMeta), options);
+  return patch.recordPlan ? applyRecordPlan(currentGraph, result, patch, selected,
+    options?.now ?? patch.createdAt ?? new Date(0).toISOString(), options?.beforeRev ?? 1) : result;
+}
+
+/** One dependency graph for default conflict selection and interactive review.
+ * Group members require each other. Their records can be saved independently. */
+export function patchSelectionItems(patch: PatchFile): SelectionItem[] {
+  if (!patch.recordPlan) return patch.ops;
+  const { records, groups } = resolveRecordPlan(patch.graphId, patch.recordPlan);
+  const offset = patch.ops.length;
+  const deps = Array.from({ length: patchItemCount(patch) }, (_, i) => new Set(patch.ops[i]?.deps ?? []));
+  const local = new Map(records.map((r, i) => [r.id, offset + i]));
+  function requireRecords(index: number, ids: string[]) {
+    for (const id of ids) if (local.has(id)) deps[index]?.add(local.get(id)!);
+  }
+  records.forEach((r, i) => {
+    const index = offset + i;
+    requireRecords(index, r.type === "decision"
+      ? [...(r.basedOn ?? []), r.replaces ?? "", ...r.requiredGroups.flatMap(g => g.recordIds)]
+      : r.type === "observation" ? [r.decisionId] : r.explains ?? []);
+    for (const t of r.targets) {
+      const add = patch.ops.findIndex(op => op.op === "add_node" && op.node.id === t.nodeId);
+      if (add >= 0) deps[index]!.add(add);
+    }
+  });
+  for (const g of groups) {
+    const first = g.opIndices[0]!;
+    requireRecords(first, g.recordIds);
+    for (const i of g.opIndices.slice(1)) {
+      deps[first]?.add(i);
+      deps[i]?.add(first);
+    }
+  }
+  return deps.map(row => ({ deps: [...row] }));
+}
+
+function evaluateRecordPatch(graph: Graph, patch: PatchFile, options?: ValidateOptions): PatchEvaluation {
+  const currentHash = hashGraph(graph);
+  const { records } = resolveRecordPlan(graph.id, patch.recordPlan!);
+  const offset = patch.ops.length;
+  const all = Array.from({ length: patchItemCount(patch) }, (_, i) => i);
+  let selected = all;
+  const conflicts = new Map<number, string>();
+  try {
+    applySelectedPatchOps(graph, patch, all, options);
+  } catch {
+    // Retry each choice with just its prerequisites. A blocked implementation
+    // does not prevent recording the decision or selecting independent work.
+    const items = patchSelectionItems(patch);
+    const accepted = new Set<number>();
+    for (const i of all) {
+      if (accepted.has(i)) continue;
+      const trial = new Set([...accepted, i]);
+      for (const j of trial) for (const dep of items[j]?.deps ?? []) trial.add(dep);
+      try {
+        applySelectedPatchOps(graph, patch, [...trial], options);
+        for (const j of trial) accepted.add(j);
+      } catch (err) {
+        conflicts.set(i, err instanceof ApplyError ? err.diagnostics[0]?.message ?? err.message : "选择无效");
+      }
+    }
+    selected = [...accepted].sort((a,b) => a - b);
+    for (const i of selected) conflicts.delete(i);
+  }
+  return {
+    patchId: patch.id, graphId: graph.id, baseHash: patch.baseHash, currentHash,
+    isStale: patch.baseHash !== currentHash, hasConflicts: !!conflicts.size, conflictCount: conflicts.size,
+    defaultSelectedIndices: selected, summary: summarizeOps(patch.ops), upgradeToV2: graph.schemaVersion === 1,
+    ops: patch.ops.map((op, index) => ({ index, op, deps: op.deps ?? [], conflicted: conflicts.has(index),
+      conflictReason: conflicts.get(index), defaultSelected: selected.includes(index) })),
+    records: records.map((r, i) => ({ index: offset + i, id: r.id, conflictReason: conflicts.get(offset + i) }))
+  };
 }
 
 /**

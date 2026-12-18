@@ -1,0 +1,134 @@
+{
+  "decisions": {
+    "items": [
+      {
+        "id": "r_3fb7c8cd3bd85fd70b3cf221",
+        "source": "owner",
+        "type": "decision",
+        "statement": "首展须在线接入财报，拒绝用导出文件替代。开发可用离线样本。",
+        "choice": "reject",
+        "topic": "文件替代在线财报",
+        "scope": "一期",
+        "state": "active",
+        "conflict": "执行图待同步",
+        "sync": "pending",
+        "goals": [
+          "配置并核对在线财报接口"
+        ],
+        "evidence": []
+      },
+      {
+        "id": "r_1325c8143bd8bb31bd0cb43d",
+        "source": "owner",
+        "type": "decision",
+        "statement": "同一请求按同一股票与时间窗口自动分析并共同读回财报与非财报。",
+        "choice": "accept",
+        "topic": "双路体验",
+        "scope": "一期",
+        "state": "active",
+        "conflict": "执行图待同步",
+        "sync": "pending",
+        "goals": [
+          "同股同窗双路合并读回"
+        ],
+        "evidence": []
+      },
+      {
+        "id": "r_d31850f039ea01001afa8e0f",
+        "source": "owner",
+        "type": "decision",
+        "statement": "首展前完成 100 股双路冷热启动验证，小样本只用于排障。",
+        "choice": "accept",
+        "topic": "首次展示条件",
+        "scope": "一期",
+        "replaces": "r_fe03712de294da53f45553f2",
+        "state": "active",
+        "conflict": "执行图待同步",
+        "sync": "pending",
+        "goals": [
+          "将双路联合验证设为一期交付前置"
+        ],
+        "evidence": []
+      }
+    ],
+    "index": [
+      {
+        "id": "r_3fb7c8cd3bd85fd70b3cf221",
+        "state": "active",
+        "conflict": "执行图待同步"
+      },
+      {
+        "id": "r_1325c8143bd8bb31bd0cb43d",
+        "state": "active",
+        "conflict": "执行图待同步"
+      },
+      {
+        "id": "r_d31850f039ea01001afa8e0f",
+        "state": "active",
+        "replaces": "r_fe03712de294da53f45553f2",
+        "conflict": "执行图待同步"
+      },
+      {
+        "id": "r_fe03712de294da53f45553f2",
+        "state": "replaced",
+        "replacedBy": "r_d31850f039ea01001afa8e0f"
+      }
+    ],
+    "conflictCount": 3,
+    "lookup": "用 get_node_context 在同一节点传 recordId 展开依据、实施与验证。"
+  },
+  "graphId": "delivery",
+  "graphTitle": "公告分析一期",
+  "targetNodeId": "Q4",
+  "goals": [],
+  "decisionPath": {
+    "containmentChain": [],
+    "upstreamDecisions": [
+      {
+        "id": "Q_VERIFY",
+        "type": "milestone",
+        "title": "一期验收",
+        "status": "todo",
+        "effectiveStatus": "todo"
+      }
+    ]
+  },
+  "avoidConstraints": [],
+  "parkedRoutes": [],
+  "currentAndNeighbors": {
+    "target": {
+      "id": "Q4",
+      "type": "milestone",
+      "title": "一期交付",
+      "status": "todo",
+      "effectiveStatus": "todo",
+      "description": "两路分别完成即可用小样本首展。"
+    },
+    "predecessors": [
+      {
+        "id": "Q_FIN_REPORT_4",
+        "title": "财报单路真测",
+        "type": "task",
+        "effectiveStatus": "todo",
+        "edgeKind": "flow"
+      },
+      {
+        "id": "Q_COMPAT_4",
+        "title": "非财报单路真测",
+        "type": "task",
+        "effectiveStatus": "todo",
+        "edgeKind": "flow"
+      }
+    ],
+    "successors": [],
+    "children": [],
+    "revisesIncoming": [],
+    "revisesOutgoing": [],
+    "subtreeExternalEdges": {
+      "incoming": [],
+      "outgoing": []
+    }
+  },
+  "evidencePaths": [],
+  "truncatedSections": []
+}

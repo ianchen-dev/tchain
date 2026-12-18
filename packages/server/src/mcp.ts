@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { decisionContextOptions } from "./decisionContext.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
@@ -9,6 +10,7 @@ import {
   ApplyError,
   compileActivity,
   compileContext,
+  getNodeDecisions,
   compileDecouplingBrief,
   compilePlanningBrief,
   compileWorkspaceActivity,
@@ -20,6 +22,8 @@ import {
   getGraphOverview,
   MutableNodeFieldSchema,
   OpSchema,
+  RecordPlanSchema,
+  resolveRecordPlan,
   PlanningBriefError,
   searchNodes,
   summarizeOps,
@@ -66,7 +70,8 @@ export const TCHAIN_MCP_INSTRUCTIONS = [
   "3. 调研或推进单个具体节点 → 调用 get_node_context 获取 6 段裁剪上下文；批量核对多节点原始字段与跨容器边（尤其是构造 propose_graph_patch 前）→ 优先调用 get_nodes（单次最多 50 个节点，避免重复调用 get_node_context 造成 Token 浪费）；不确定所属图谱时可省略 graphId 调用 search_nodes 跨工作区全图检索。",
   "4. 整理周报、近期进展或卡点复盘 → 调用 get_graph_activity。",
   "5. 修改图谱结构、状态、结论或附件 → 必须调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
-  "6. 目标图谱已有待审 Patch 时，提交前先调用 list_pending_patches 检查重叠；迭代取代未审旧案时用 supersedes 原子替代。仅确需分别审查重叠提案时传 allowOverlap: true。每次提交成功后，在回复末尾简短提醒用户前往工作台审查。"
+  "6. 目标图谱已有待审 Patch 时，提交前先调用 list_pending_patches 检查重叠；迭代取代未审旧案时用 supersedes 原子替代。仅确需分别审查重叠提案时传 allowOverlap: true。每次提交成功后，在回复末尾简短提醒用户前往工作台审查。",
+  "7. 开工区分已审决定、待审分歧、图上落实和匹配证据。明确影响后续取舍的表态随同一次提案用 recordPlan 记录，不要求重复确认或填表。普通进度略过。只提炼可共享摘要，排除私聊、凭据、会话 ID、恢复命令和绝对路径。估算、转述、Agent 建议不能当作负责人表态，任务完成不能当作实测。"
 ].join("\n");
 
 const WORKSPACE_ARG_SCHEMA = z
@@ -365,8 +370,7 @@ export function createThoughtChainMcpServer(
     };
   };
 
-  const pendingSummary = (workspaceRoot: string, graphId: string) => {
-    const pending = listPendingPatches(workspaceRoot, graphId);
+  const pendingSummary = (workspaceRoot: string, graphId: string, pending = listPendingPatches(workspaceRoot, graphId)) => {
     return pending.length
       ? {
           count: pending.length,
@@ -512,6 +516,7 @@ export function createThoughtChainMcpServer(
       workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).describe("图谱 ID"),
       nodeId: z.string().min(1).describe("目标节点 ID（如 K3）"),
+      recordId: z.string().min(1).optional().describe("展开本节点关联的记录 ID，核对前版、依据、实施与验证范围。待审不等于生效。"),
       format: z
         .enum(["md", "json"])
         .optional()
@@ -523,19 +528,22 @@ export function createThoughtChainMcpServer(
         .optional()
         .describe("最大估算 token 数；超出时按 ⑥ → ④ → ② 顺序裁剪")
     },
-    async ({ workspace, graphId, nodeId, format, maxTokens }) => {
+    async ({ workspace, graphId, nodeId, format, maxTokens, recordId }) => {
       const resolved = await resolveWorkspace(workspace);
       if (!resolved.ok) return jsonTextResult(resolved.error, true);
       const ws = resolved.workspace;
 
       try {
         const loaded = readValidatedGraph(ws.root, graphId);
+        const pending = listPendingPatches(ws.root, loaded.graph.id);
         const compiled = compileContext(loaded.graph, nodeId, {
+          ...decisionContextOptions(ws.root, loaded.graph.id, pending),
+          recordId,
           format: format ?? "md",
           maxTokens,
           workspaceId: ws.id
         });
-        const pendingPatches = pendingSummary(ws.root, loaded.graph.id);
+        const pendingPatches = pendingSummary(ws.root, loaded.graph.id, pending);
         if (compiled.format === "md") {
           const touching = pendingPatches?.items.filter((item) => item.touchedNodeIds.includes(nodeId));
           const notice = !pendingPatches
@@ -600,6 +608,8 @@ export function createThoughtChainMcpServer(
         const loaded = readValidatedGraph(ws.root, graphId);
         const derived = deriveGraph(loaded.graph);
         const uniqueIds = [...new Set(nodeIds)];
+        const pendingAll = listPendingPatches(ws.root, loaded.graph.id);
+        const decisionOptions = decisionContextOptions(ws.root, loaded.graph.id, pendingAll);
         const foundIds = new Set<string>();
         const notFoundIds: string[] = [];
 
@@ -625,9 +635,11 @@ export function createThoughtChainMcpServer(
             continue;
           }
           foundIds.add(id);
+          const decisions = getNodeDecisions(loaded.graph, id, decisionOptions);
 
           const entry: Record<string, unknown> = {
             id: node.id,
+            ...(decisions ? { decisions } : {}),
             raw: pickRawFields(node, fields),
             derived: {
               effectiveStatus: derived.effectiveStatus.get(id) ?? "todo",
@@ -664,7 +676,6 @@ export function createThoughtChainMcpServer(
           nodes.push(entry);
         }
 
-        const pendingAll = listPendingPatches(ws.root, loaded.graph.id);
         const matchedPending = pendingAll
           .map(({ patch, touched }) => {
             const matchedNodeIds = touched.nodeIds.filter((nid) => foundIds.has(nid));
@@ -1184,6 +1195,7 @@ export function createThoughtChainMcpServer(
           hasConflicts: evaluation?.hasConflicts ?? false,
           conflictCount: evaluation?.conflictCount ?? 0,
           ...overlap,
+          ...(patch.recordPlan ? { recordPlan: patch.recordPlan, records: evaluation?.records } : {}),
           ...(includeOps !== false ? { ops: patch.ops } : {})
         })
       );
@@ -1198,25 +1210,27 @@ export function createThoughtChainMcpServer(
   );
 
   // 9. propose_graph_patch (ONLY mutation tool — never edits .tgraph.json directly!)
-  server.tool(
+  server.registerTool(
     "propose_graph_patch",
-    "提交思维链图谱变更提案（Patch）。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。服务端会立即执行完整语义校验，合法时写入 .thoughtchain/patches/ 待用户在工作台审查后落盘；不合法时返回带 code/path/hint 的结构化错误供自行修正。节点时间戳（createdAt / updatedAt / statusChangedAt）由系统在应用时自动维护，无需在 ops 中填写。多行文本字段（conclusion / description / statusNote / rationale）请直接传真实换行符，不要二次转义为字面量 \\n。",
     {
-      workspace: WORKSPACE_ARG_SCHEMA,
-      graphId: z.string().min(1).describe("目标图谱 ID"),
-      title: z.string().min(1).describe("本次变更提案的简短标题"),
-      rationale: z.string().describe("变更原因与依据说明（支持直接换行，无需二次转义）"),
-      author: z.string().optional().describe("提交者标识（如 codex / antigravity）"),
-      supersedes: z.array(z.string().min(1)).optional().describe("显式替代的同图待审提案 ID；成功后旧案归档为 superseded"),
-      allowOverlap: z.boolean().optional().describe("默认 false；仅确需并存供用户分别审查时显式放行重叠"),
-      ops: z
-        .array(OpSchema)
-        .min(1)
-        .describe(
-          "按顺序执行的原子操作列表（add_node / update_node / remove_node / add_edge / remove_edge）；conclusion / description / statusNote 需换行时请传真实换行符，不要写成字面量 \\n"
-        )
+      description: "提交思维链图谱变更提案（Patch）。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。服务端会立即执行完整语义校验，合法时写入 .thoughtchain/patches/ 待用户在工作台审查后落盘；不合法时返回带 code/path/hint 的结构化错误供自行修正。节点时间戳（createdAt / updatedAt / statusChangedAt）由系统在应用时自动维护，无需在 ops 中填写。多行文本字段（conclusion / description / statusNote / rationale）请直接传真实换行符，不要二次转义为字面量 \\n。",
+      inputSchema: z.strictObject({
+        workspace: WORKSPACE_ARG_SCHEMA,
+        graphId: z.string().min(1).describe("目标图谱 ID"),
+        title: z.string().min(1).describe("本次变更提案的简短标题"),
+        rationale: z.string().describe("变更原因与依据说明（支持直接换行，无需二次转义）"),
+        author: z.string().optional().describe("提交者标识（如 codex / antigravity）"),
+        supersedes: z.array(z.string().min(1)).optional().describe("显式替代的同图待审提案 ID；成功后旧案归档为 superseded"),
+        allowOverlap: z.boolean().optional().describe("默认 false；仅确需并存供用户分别审查时显式放行重叠"),
+        recordPlan: RecordPlanSchema.optional().describe("同图依据、决定、验证。重试沿用 requestId，纠偏换请求 ID 并保留未变记录 key。同案用 key、跨案用已有 ID。修订用 replaces，事后补录用 explains。必要修改归 required 组，可暂缓建议单列 optional，opIndices 从 0 开始。补齐时沿用原组 ID、目标和记录 ID。纯记录传空 ops。"),
+        ops: z
+          .array(OpSchema)
+          .describe(
+            "按顺序执行的原子操作列表（add_node / update_node / remove_node / add_edge / remove_edge）；conclusion / description / statusNote 需换行时请传真实换行符，不要写成字面量 \\n"
+          )
+      })
     },
-    async ({ workspace, graphId, title, rationale, author, ops, supersedes, allowOverlap }) => {
+    async ({ workspace, graphId, title, rationale, author, ops, supersedes, allowOverlap, recordPlan }) => {
       const resolved = await resolveWorkspace(workspace);
       if (!resolved.ok) return jsonTextResult(resolved.error, true);
       const ws = resolved.workspace;
@@ -1230,9 +1244,10 @@ export function createThoughtChainMcpServer(
           author: author ?? "mcp-agent",
           supersedes,
           allowOverlap,
+          recordPlan,
           ops
         });
-        manager?.notifyPatchesUpdated(ws.id, result.patch.graphId, path.basename(result.filePath));
+        if (!result.deduplicated) manager?.notifyPatchesUpdated(ws.id, result.patch.graphId, path.basename(result.filePath));
         const workbenchUrl = hubUrl
           ? `${hubUrl.replace(/\/+$/, "")}/?workspace=${encodeURIComponent(ws.id)}&graph=${encodeURIComponent(result.patch.graphId)}`
           : undefined;
@@ -1243,14 +1258,19 @@ export function createThoughtChainMcpServer(
           workspaceRoot: ws.root,
           ...(workbenchUrl ? { workbenchUrl } : {}),
           patchId: result.patch.id,
+          ...(recordPlan ? {
+            state: result.patch.state, deduplicated: !!result.deduplicated,
+            resolved: resolveRecordPlan(graphId, recordPlan)
+          } : {}),
           graphId: result.patch.graphId,
           baseHash: result.patch.baseHash,
           file: result.relFile,
           summary: result.summary,
           supersededPatchIds: result.supersededPatchIds,
           pendingCount: result.pendingCount,
-          pendingNotice:
-            result.pendingCount >= 2
+          pendingNotice: result.patch.state !== "pending"
+            ? `该请求已处理（${result.patch.state}），未新增待审提案。`
+            : result.pendingCount >= 2
               ? `当前图谱已积压 ${result.pendingCount} 份待审提案，请提醒用户先在工作台审查后再继续叠加${workbenchUrl ? `（${workbenchUrl}）` : ""}`
               : `提案已提交，请提醒用户前往工作台审查${workbenchUrl ? `（${workbenchUrl}）` : ""}。`,
           warnings: result.patch.diagnostics

@@ -1,3 +1,4 @@
+import { GraphRecordSchema, ApplicationSchema } from "./recordSchema.js";
 import { z } from "zod";
 
 export const NODE_ID_REGEX = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
@@ -123,14 +124,19 @@ export type GraphLayout = z.infer<typeof LayoutSchema>;
 export const GraphSchema = z
   .object({
     $schema: z.string().optional(),
-    schemaVersion: z.literal(1),
+    schemaVersion: z.union([z.literal(1), z.literal(2)]),
+    records: z.array(GraphRecordSchema).optional(),
+    applications: z.array(ApplicationSchema).optional(),
     id: z.string().regex(GRAPH_ID_REGEX, "Invalid graph id format"),
     title: z.string().min(1),
     layout: LayoutSchema.optional(),
     nodes: z.array(NodeSchema),
     edges: z.array(EdgeSchema)
   })
-  .strict();
+  .strict()
+  .refine(g => g.schemaVersion === 1
+    ? g.records === undefined && g.applications === undefined
+    : !!g.records && !!g.applications, "Only v2 graphs must contain records and applications");
 export type Graph = z.infer<typeof GraphSchema>;
 
 export const MutableNodeFieldSchema = z.enum(MUTABLE_NODE_FIELDS);
@@ -233,7 +239,10 @@ export function exportGraphJsonSchema(): Record<string, unknown> {
   >;
   return {
     $id: "https://tchain.local/schemas/tgraph.schema.json",
-    title: "ThoughtChain Graph (v1)",
+    title: "ThoughtChain Graph (v1/v2)",
+    if: { properties: { schemaVersion: { const: 2 } } },
+    then: { required: ["records", "applications"] },
+    else: { not: { anyOf: [{ required: ["records"] }, { required: ["applications"] }] } },
     ...schema
   };
 }

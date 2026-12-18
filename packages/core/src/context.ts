@@ -1,7 +1,8 @@
 import { deriveGraph, type DerivedGraph } from "./derive.js";
+import { decisionMarkdown, executionMarkdown, getNodeDecisions, verificationMarkdown, type DecisionContextOptions, type NodeDecisions } from "./decisionContext.js";
 import type { Attachment, EdgeKind, Graph, LinkedGraph, Metric, Node, Status } from "./schema.js";
 
-export interface CompileContextOptions {
+export interface CompileContextOptions extends DecisionContextOptions {
   format?: "md" | "json";
   maxTokens?: number;
   workspaceId?: string;
@@ -87,6 +88,7 @@ export interface SubtreeExternalEdges {
 }
 
 export interface CompiledContextData {
+  decisions?: NodeDecisions;
   workspaceId?: string;
   graphId: string;
   graphTitle: string;
@@ -348,6 +350,7 @@ function renderMarkdown(data: CompiledContextData, renderOpts?: RenderMarkdownOp
 
   // ② 决策来路
   lines.push("## ② 决策来路");
+  if (data.decisions) lines.push(...decisionMarkdown(data.decisions));
   if (data.decisionPath.containmentChain.length > 0) {
     const breadcrumb = data.decisionPath.containmentChain
       .map((n) => `${n.id} ${n.title} [${n.effectiveStatus}]${linkedGraphTag(n)}`)
@@ -371,8 +374,12 @@ function renderMarkdown(data: CompiledContextData, renderOpts?: RenderMarkdownOp
 
   // ③ 避坑约束
   lines.push("## ③ 避坑约束（已否决方案）");
+  for (const item of data.decisions?.items ?? []) {
+    if (item.state === "active" && item.choice === "reject") lines.push(`- [${item.id}] 已否决：${item.topic}`);
+  }
   if (data.avoidConstraints.length === 0) {
-    lines.push("- （无已否决方案）");
+    if (!data.decisions) lines.push("- （无已否决方案）");
+    else lines.push("- （没有另行标记 discarded 的节点）");
   } else {
     for (const a of data.avoidConstraints) {
       lines.push(`- **${a.id} ${a.title}** \`[discarded]\``);
@@ -411,6 +418,7 @@ function renderMarkdown(data: CompiledContextData, renderOpts?: RenderMarkdownOp
   if (cur.target.description) lines.push(`  - 任务说明：${cur.target.description}`);
   if (cur.target.conclusion) lines.push(`  - 已有结论：${cur.target.conclusion}`);
   if (cur.target.statusNote) lines.push(`  - 状态备注：${cur.target.statusNote}`);
+  for (const item of data.decisions?.items ?? []) lines.push(...executionMarkdown(item));
   if (cur.target.linkedGraph) {
     const { graphId, nodeId } = cur.target.linkedGraph;
     lines.push(`  - 关联子图谱：\`${graphId}\`${nodeId ? `（锚点：\`${nodeId}\`）` : ""} — 可调用 \`get_graph_overview("${graphId}")\`${nodeId ? ` 或 \`get_node_context("${graphId}", "${nodeId}")\`` : ""} 获取子图详情`);
@@ -453,7 +461,10 @@ function renderMarkdown(data: CompiledContextData, renderOpts?: RenderMarkdownOp
 
   // ⑥ 关联证据路径
   lines.push("## ⑥ 关联证据路径");
-  if (data.evidencePaths.length === 0) {
+  const reports = data.decisions?.items.flatMap(verificationMarkdown) ?? [];
+  if (data.decisions) lines.push("- 仅列本节点关联版本的证据。判断其他节点的交付条件，请从对应节点查询。");
+  lines.push(...reports);
+  if (data.evidencePaths.length === 0 && !reports.length) {
     lines.push("- （无挂载证据）");
   } else if (renderOpts?.collapseRemoteEvidence) {
     const threshold = Math.max(1, Math.floor(renderOpts.remoteEvidenceThreshold ?? 2));
@@ -686,7 +697,9 @@ export function compileContext(
 
   const workspaceId = normalizeWorkspaceId(options?.workspaceId);
 
+  const decisions = getNodeDecisions(graph, nodeId, options);
   const data: CompiledContextData = {
+    ...(decisions ? { decisions } : {}),
     ...(workspaceId ? { workspaceId } : {}),
     graphId: graph.id,
     graphTitle: graph.title,
@@ -747,6 +760,12 @@ export function compileContext(
     ) {
       data.decisionPath.upstreamDecisions.shift();
       addTruncated("② 决策来路");
+    }
+    // Keep conflict counts, record IDs and the lookup instruction even below
+    // the minimum size of the six mandatory sections.
+    while (decisions?.items.length && estimateTokens(render()) > maxTokens) {
+      decisions.items.pop();
+      addTruncated("② 相关记录");
     }
   }
 
@@ -832,6 +851,7 @@ function renderNodeAnchorMarkdown(data: CompiledNodeAnchorData): string {
     }
   }
 
+  lines.push("", "请先调用 `get_node_context` 读取该节点的决定、待审分歧与验证缺口。");
   return `${lines.join("\n")}\n`;
 }
 
@@ -966,7 +986,7 @@ export function compileDispatchPrompt(
   lines.push("");
   lines.push("执行约定：");
   lines.push(
-    `1. 先调用 \`tchain\` MCP 工具 \`get_node_context(${mcpArgs})\` 读取全局目标、上游决策与避坑红线。`
+    `1. 先调用 \`tchain\` MCP 工具 \`get_node_context(${mcpArgs})\` 读取全局目标、上游决策与避坑红线，核对已审决定、待审分歧、执行图和验证缺口。`
   );
   lines.push("2. 先给出简短的接口/改动计划并按约束实现，补齐必要单元测试并运行验证。");
   lines.push(

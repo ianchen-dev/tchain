@@ -1,0 +1,46 @@
+{
+  "id": "20261218-194541-agent-patch-8c54",
+  "graphId": "delivery",
+  "baseHash": "sha256:ac4ac3bc179828da8b2e0047bda29d1d974b83a2e3938b27468942c01ec0aff8",
+  "author": "agent",
+  "title": "保留一期交付的分项预算配置",
+  "rationale": "负责人确认保留现有分项预算配置，便于逐项核对。无需修改现有任务。",
+  "createdAt": "2026-12-18T11:45:41.883Z",
+  "state": "pending",
+  "ops": [],
+  "recordPlan": {
+    "requestId": "q4-retain-itemized-budget",
+    "records": [
+      {
+        "key": "q4-budget-decision",
+        "statement": "负责人确认一期交付必须保留现有分项预算配置。",
+        "source": "owner",
+        "targets": [
+          {
+            "nodeId": "Q4"
+          }
+        ],
+        "type": "decision",
+        "topic": "保留现有分项预算配置",
+        "scope": "一期交付（Q4）",
+        "choice": "accept",
+        "needsChanges": false,
+        "reason": "便于逐项核对预算。"
+      }
+    ],
+    "groups": []
+  },
+  "recordTargets": [
+    {
+      "nodeId": "Q4"
+    }
+  ],
+  "diagnostics": [
+    {
+      "level": "warning",
+      "path": "schemaVersion",
+      "code": "UPGRADE_TO_V2",
+      "message": "采纳记录会保存升级前快照并升级到 v2，旧版客户端无法读写。"
+    }
+  ]
+}

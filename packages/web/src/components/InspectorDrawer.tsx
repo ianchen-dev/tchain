@@ -27,7 +27,8 @@ import {
   Trash2,
   X
 } from "lucide-react";
-import { buildWorkspaceFileUrl, revealWorkspaceFile } from "../api.js";
+import { buildWorkspaceFileUrl, fetchNodeContext, revealWorkspaceFile } from "../api.js";
+import { NodeDecisionsSection } from "./NodeDecisionsSection.js";
 import { useWorkbenchStore } from "../store.js";
 import { copyTextToClipboard } from "../utils/clipboard.js";
 import {
@@ -203,6 +204,8 @@ function buildVscodeUrl(workspaceRoot: string, posixPath: string): string {
 export function InspectorDrawer() {
   const graph = useWorkbenchStore((s) => s.graph);
   const graphHash = useWorkbenchStore((s) => s.graphHash);
+  const pending = useWorkbenchStore((s) => s.pendingPatches);
+  const hasRecords = graph?.records?.length || pending.some(item => item.patch.recordPlan);
   const activeWorkspaceId = useWorkbenchStore((s) => s.activeWorkspaceId);
   const workspaceRoot = useWorkbenchStore((s) => s.workspaceRoot);
   const selectedNodeId = useWorkbenchStore((s) => s.selectedNodeId);
@@ -509,7 +512,13 @@ export function InspectorDrawer() {
   const handleCopyAiContext = async (mode: NodeContextCopyMode = copyMode) => {
     if (!graph || !node) return;
     try {
-      const compiled = compileNodeCopyPayload(graph, node.id, mode, activeWorkspaceId);
+      // The server checks report availability in this workspace. Keep the original
+      // synchronous path for legacy graphs and the lightweight locator.
+      const compiled = hasRecords && mode !== "anchor"
+        ? await fetchNodeContext(graph.id, node.id, activeWorkspaceId, mode)
+        : compileNodeCopyPayload(graph, node.id, mode, activeWorkspaceId);
+      const state = useWorkbenchStore.getState();
+      if (state.activeWorkspaceId !== activeWorkspaceId || state.graph !== graph || state.selectedNodeId !== node.id) return;
       const ok = await copyTextToClipboard(compiled.text);
       if (ok) {
         setCopiedContext(true);
@@ -758,6 +767,17 @@ export function InspectorDrawer() {
                   </span>
                 )}
               </div>
+            )}
+
+            {graph && !!hasRecords && (
+              <NodeDecisionsSection
+                key={JSON.stringify([activeWorkspaceId, graph.id, node.id, graphHash])}
+                workspaceId={activeWorkspaceId}
+                graphId={graph.id}
+                nodeId={node.id}
+                pending={pending}
+                report={isReport}
+              />
             )}
 
             {inheritedFromId && (

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
+import { decisionContextOptions } from "./decisionContext.js";
 import { z } from "zod";
 import {
   ActivityTimeRangeError,
@@ -22,6 +23,8 @@ import {
   findPlanAttachmentNodeIds,
   HistorySourceSchema,
   OpSchema,
+  RecordPlanSchema,
+  RestoreSnapshotSchema,
   PlanningBriefError,
   summarizeOps
 } from "@tchain/core";
@@ -130,7 +133,7 @@ const STATIC_MIME: Record<string, string> = {
 
 const PostOpsBodySchema = z.object({
   baseHash: z.string().min(1),
-  ops: z.array(OpSchema).min(1),
+  ops: z.array(z.union([OpSchema, RestoreSnapshotSchema])).min(1),
   source: HistorySourceSchema.optional(),
   title: z.string().optional(),
   snapshotBefore: z.boolean().optional(),
@@ -138,17 +141,19 @@ const PostOpsBodySchema = z.object({
 });
 
 const ProposePatchBodySchema = z.object({
+  graphId: z.string().optional(),
   title: z.string().min(1),
   rationale: z.string().default(""),
   author: z.string().optional(),
-  ops: z.array(OpSchema).min(1),
+  ops: z.array(OpSchema),
+  recordPlan: RecordPlanSchema.optional(),
   supersedes: z.array(z.string().min(1)).optional(),
   allowOverlap: z.boolean().optional()
-});
+}).strict();
 
 const ApplyPatchBodySchema = z.object({
   only: z.array(z.number().int().nonnegative()).optional()
-});
+}).strict();
 
 const RollbackBodySchema = z.object({
   rev: z.number().int().positive()
@@ -498,6 +503,10 @@ export function createWorkspaceRoutes(
 
     try {
       const result = compileContext(graph, nodeId, {
+        ...decisionContextOptions(store.workspaceRoot, graph.id),
+        recordId: c.req.query("recordId"),
+        expandDecisions: c.req.query("expandDecisions") === "1",
+        collapseRemoteEvidence: c.req.query("collapseRemoteEvidence") === "1",
         format,
         workspaceId,
         maxTokens: maxTokens && Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : undefined
@@ -848,7 +857,7 @@ export function createWorkspaceRoutes(
       }
 
       if ((parsed.data.source ?? "manual") === "manual" && !result.savedRev) {
-        store.recordManualEdit(graphId, result.previousGraph, result.graph, parsed.data.ops);
+        store.recordManualEdit(graphId, result.previousGraph, result.graph, parsed.data.ops.filter(op => op.op !== "restore_snapshot"));
       }
 
       return c.json({
@@ -934,6 +943,8 @@ export function createWorkspaceRoutes(
     }
 
     const parsed = ProposePatchBodySchema.safeParse(rawBody);
+    if (parsed.success && parsed.data.graphId && parsed.data.graphId !== graphId)
+      return c.json({ ok: false, code: "GRAPH_MISMATCH" }, 400);
     if (!parsed.success) {
       return c.json(
         {
@@ -944,7 +955,7 @@ export function createWorkspaceRoutes(
             level: "error",
             path: iss.path.join(".") || "$",
             code: "SCHEMA_ERROR",
-            message: iss.message
+            message: iss.path.includes("recordPlan") || iss.code === "unrecognized_keys" ? "非法字段或记录格式" : iss.message
           }))
         },
         400
@@ -960,9 +971,10 @@ export function createWorkspaceRoutes(
         author: parsed.data.author,
         supersedes: parsed.data.supersedes,
         allowOverlap: parsed.data.allowOverlap,
+        recordPlan: parsed.data.recordPlan,
         ops: parsed.data.ops
       });
-      store.emit({
+      if (!result.deduplicated) store.emit({
         type: "patches:updated",
         payload: { graphId, file: path.basename(result.filePath), at: new Date().toISOString() }
       });
@@ -970,6 +982,7 @@ export function createWorkspaceRoutes(
         ok: true,
         patch: result.patch,
         file: result.relFile,
+        ...(result.deduplicated ? { deduplicated: true } : {}),
         summary: result.summary,
         supersededPatchIds: result.supersededPatchIds,
         pendingCount: result.pendingCount
@@ -1059,6 +1072,7 @@ export function createWorkspaceRoutes(
       const result = await applyPatchById({
         workspaceRoot: store.workspaceRoot,
         patchId,
+        graphId,
         only: parsed.data.only,
         onBeforeWriteHash: (nextHash) => store.registerOwnWriteHash(graphId, nextHash)
       });
@@ -1133,7 +1147,7 @@ export function createWorkspaceRoutes(
     const graphId = c.req.param("id");
     const patchId = c.req.param("patchId");
     try {
-      const patch = await rejectPatchById(store.workspaceRoot, patchId);
+      const patch = await rejectPatchById(store.workspaceRoot, patchId, graphId);
       store.emit({
         type: "patches:updated",
         payload: { graphId, at: new Date().toISOString() }

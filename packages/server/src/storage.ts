@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import fs from "node:fs";
 import path from "node:path";
 import lockfile from "proper-lockfile";
@@ -6,6 +7,13 @@ import writeFileAtomic from "write-file-atomic";
 import {
   applyOps,
   applySelectedPatchOps,
+  parseRecordPlan,
+  hasPrivateLocator,
+  patchItemCount,
+  recordError,
+  stripPatchOpMeta,
+  type RecordPlan,
+  type RestoreSnapshot,
   ApplyError,
   computeNewlyUnlockedNodes,
   computePendingPatchOverlaps,
@@ -356,7 +364,7 @@ export interface MutateGraphParams {
   workspaceRoot: string;
   graphId: string;
   baseHash: string;
-  ops: Op[];
+  ops: (Op | RestoreSnapshot)[];
   source?: HistorySource;
   title?: string;
   snapshotBefore?: boolean;
@@ -370,9 +378,13 @@ export interface MutateGraphResult {
   previousGraph: Graph;
   hash: string;
   previousHash: string;
-  inverse: Op[];
+  inverse: (Op | RestoreSnapshot)[];
   warnings: Diagnostic[];
   savedRev: HistoryEntry | null;
+}
+
+function snapshotInverse(entry: HistoryEntry, fromHash: string): RestoreSnapshot {
+  return { op: "restore_snapshot", rev: entry.rev, fromHash, toHash: entry.hash };
 }
 
 export async function mutateGraph(params: MutateGraphParams): Promise<MutateGraphResult> {
@@ -385,7 +397,24 @@ export async function mutateGraph(params: MutateGraphParams): Promise<MutateGrap
       throw new StaleBaseError(baseHash, loaded.hash);
     }
 
-    const applied = applyOps(loaded.graph, ops, {
+    const restore = ops.find(op => op.op === "restore_snapshot");
+    if (restore) {
+      const graph = readHistorySnapshot(workspaceRoot, graphId, restore.rev);
+      if (ops.length !== 1 || !graph || graph.id !== graphId ||
+          restore.fromHash !== loaded.hash || hashGraph(graph) !== restore.toHash)
+        recordError("STALE_UNDO", "撤销快照已过期或与当前图不匹配");
+      const savedRev = await saveHistorySnapshotUnlocked(workspaceRoot, graphId, loaded.graph, {
+        source: "manual", title: params.title ?? "会话撤销前快照",
+        counts: summarizeOps(diffGraphs(loaded.graph, graph))
+      });
+      params.onBeforeWriteHash?.(restore.toHash);
+      await atomicWriteText(loaded.filePath, serializeGraph(graph));
+      return { graph, previousGraph: loaded.graph, previousHash: loaded.hash, hash: restore.toHash,
+        savedRev, warnings: validateGraph(graph, { fileExists }).warnings,
+        inverse: [snapshotInverse(savedRev, restore.toHash)] };
+    }
+    const graphOps = ops.filter(op => op.op !== "restore_snapshot");
+    const applied = applyOps(loaded.graph, graphOps, {
       fileExists,
       resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot),
       ...(params.preserveTimestamps ? {} : { now: params.now ?? new Date().toISOString() })
@@ -394,7 +423,8 @@ export async function mutateGraph(params: MutateGraphParams): Promise<MutateGrap
     const nextHash = hashGraph(applied.graph);
 
     const hasCascadeDelete = ops.some((o) => o.op === "remove_node" && o.cascade);
-    const shouldSnapshot = Boolean(params.snapshotBefore) || hasCascadeDelete;
+    const retireTargets = loaded.graph.schemaVersion === 2 && graphOps.some(op => op.op === "remove_node");
+    const shouldSnapshot = Boolean(params.snapshotBefore) || hasCascadeDelete || retireTargets;
 
     let savedRev: HistoryEntry | null = null;
     if (shouldSnapshot) {
@@ -406,7 +436,7 @@ export async function mutateGraph(params: MutateGraphParams): Promise<MutateGrap
       savedRev = await saveHistorySnapshotUnlocked(workspaceRoot, graphId, loaded.graph, {
         source,
         title: snapTitle,
-        counts: summarizeOps(ops)
+        counts: summarizeOps(graphOps)
       });
     }
 
@@ -418,7 +448,7 @@ export async function mutateGraph(params: MutateGraphParams): Promise<MutateGrap
       previousGraph: loaded.graph,
       hash: nextHash,
       previousHash: loaded.hash,
-      inverse: applied.inverse,
+      inverse: retireTargets ? [snapshotInverse(savedRev!, nextHash)] : applied.inverse,
       warnings: applied.warnings,
       savedRev
     };
@@ -449,7 +479,7 @@ export async function rollbackGraph(params: {
   return await withWorkspaceLock(workspaceRoot, async () => {
     const loaded = readValidatedGraph(workspaceRoot, graphId);
     const targetGraph = readHistorySnapshot(workspaceRoot, graphId, rev);
-    if (!targetGraph) {
+    if (!targetGraph || targetGraph.id !== graphId) {
       throw new NotFoundError(`History revision rev-${String(rev).padStart(4, "0")} not found`);
     }
 
@@ -588,6 +618,7 @@ export interface ProposePatchParams {
   rationale: string;
   author?: string;
   ops: Op[];
+  recordPlan?: RecordPlan;
   supersedes?: string[];
   allowOverlap?: boolean;
 }
@@ -599,6 +630,7 @@ export interface ProposePatchResult {
   summary: OpSummaryCounts;
   supersededPatchIds: string[];
   pendingCount: number;
+  deduplicated?: boolean;
 }
 
 export async function proposePatch(params: ProposePatchParams): Promise<ProposePatchResult> {
@@ -607,7 +639,10 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
   const fileExists = makeFileExistsChecker(workspaceRoot);
 
   return await withWorkspaceLock(workspaceRoot, async () => {
-    if (!ops || ops.length === 0) {
+    const recordPlan = params.recordPlan === undefined ? undefined : parseRecordPlan(params.recordPlan);
+    if (recordPlan && hasPrivateLocator({ title, rationale, author, ops, supersedes: params.supersedes }))
+      recordError("PRIVATE_LOCATOR", "提案包含不可共享的定位或凭据");
+    if (!ops || (!ops.length && !recordPlan)) {
       throw new ApplyError("Patch must contain at least one op", [
         {
           level: "error",
@@ -620,6 +655,23 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
     }
 
     const loaded = readValidatedGraph(workspaceRoot, graphId);
+    if (recordPlan) {
+      const existing = listStoredPatches(workspaceRoot, graphId)
+        .find(r => r.patch.recordPlan?.requestId === recordPlan.requestId);
+      if (existing) {
+        const { patch, relFile, filePath } = existing;
+        if (patch.title !== (title.trim() || "AI 变更提案") ||
+            patch.rationale !== normalizeMultilineText(rationale).trim() ||
+            !isDeepStrictEqual(patch.supersedes ?? [], [...new Set(params.supersedes ?? [])]) ||
+            JSON.stringify(patch.recordPlan) !== JSON.stringify(recordPlan) ||
+            !isDeepStrictEqual(patch.ops.map(stripPatchOpMeta), normalizeOpsMultilineText(ops)))
+          recordError("REQUEST_CONFLICT", "请求标识已用于不同内容，请使用新的请求标识");
+        return { patch, relFile, filePath, deduplicated: true, pendingCount: listPendingPatches(workspaceRoot, graphId).length,
+          summary: summarizeOps(patch.ops), supersededPatchIds: patch.supersedes ?? [] };
+      }
+      if (loaded.graph.applications?.some(a => a.requestId === recordPlan.requestId))
+        recordError("ALREADY_APPLIED", "该请求已记账");
+    }
     const supersedes = [...new Set(params.supersedes ?? [])];
     const supersededRecords = supersedes.map((id) => {
       let rec: ReturnType<typeof findPatchRecord> = null;
@@ -627,6 +679,7 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
         try { rec = findPatchRecord(workspaceRoot, id); } catch { /* Invalid file is not a pending proposal. */ }
       }
       if (!rec || rec.archived || rec.patch.state !== "pending" || rec.patch.graphId !== loaded.graph.id
+        || loaded.graph.applications?.some(a => a.patchId === rec.patch.id)
         || rec.patch.id !== id) {
         throw new ApplyError("Invalid supersedes", [{ level: "error", path: "supersedes",
           code: "INVALID_SUPERSEDES", message: `只能替代同图谱中未归档的待审提案：${id}` }]);
@@ -641,6 +694,7 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
     if (overlaps.length && params.allowOverlap !== true) throw new PendingPatchOverlapError(overlaps);
 
     const id = generatePatchId(author, title);
+    const targets = new Set(recordPlan?.records.flatMap(r => r.targets.map(t => t.nodeId)));
     const patch: PatchFile = {
       id,
       graphId: loaded.graph.id,
@@ -652,8 +706,18 @@ export async function proposePatch(params: ProposePatchParams): Promise<ProposeP
       state: "pending",
       ...(supersedes.length ? { supersedes } : {}),
       ops: prepared.ops,
+      ...(recordPlan ? { recordPlan, recordTargets: loaded.graph.nodes.filter(n => targets.has(n.id))
+        .map(n => ({ nodeId: n.id, createdAt: n.createdAt })) } : {}),
       diagnostics: prepared.warnings
     };
+    if (recordPlan) {
+      const preview = applySelectedPatchOps(loaded.graph, patch,
+        Array.from({ length: patchItemCount(patch) }, (_, i) => i), { fileExists });
+      patch.diagnostics = preview.warnings;
+      // The persisted diff may also contain old field values from the graph.
+      if (hasPrivateLocator(patch.ops) || hasPrivateLocator(patch.diagnostics))
+        recordError("PRIVATE_LOCATOR", "共享差异包含不可共享的定位或凭据，请先清理相关字段");
+    }
 
     const patchesDir = getPatchesDir(workspaceRoot);
     if (!fs.existsSync(patchesDir)) {
@@ -734,11 +798,16 @@ export function listPendingPatches(
         ? evaluatePatchAgainstGraph(curGraph, patch, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) })
         : undefined;
 
+      const touched = extractPatchTouchedTargets(patch.ops, curGraph ?? undefined);
+      if (patch.recordPlan) {
+        const direct = patch.recordPlan.records.flatMap(r => r.targets.map(t => t.nodeId));
+        touched.nodeIds = [...new Set([...touched.nodeIds, ...direct])].sort();
+      }
       records.push({
         patch,
         filePath,
         relFile: path.relative(workspaceRoot, filePath).replace(/\\/g, "/"),
-        touched: extractPatchTouchedTargets(patch.ops, curGraph ?? undefined),
+        touched,
         overlap: { overlappingPatchIds: [], overlappingNodeIds: [], overlappingEdgeKeys: [] },
         ...(evaluation ? { evaluation } : {})
       });
@@ -765,6 +834,10 @@ export async function rejectPatchesBatch(
     for (const id of new Set(patchIds)) {
       const rec = findPatchRecord(workspaceRoot, id);
       if (!rec || rec.archived || rec.patch.state !== "pending" || rec.patch.graphId !== graphId) {
+        skippedIds.push(id);
+        continue;
+      }
+      if (rec.patch.recordPlan && readValidatedGraph(workspaceRoot, graphId).graph.applications?.some(a => a.patchId === rec.patch.id)) {
         skippedIds.push(id);
         continue;
       }
@@ -841,9 +914,9 @@ async function archivePatchUnlocked(
       }
     }
   } catch (err) {
-    const message = `提案已处理并归档，但清理待审文件失败：${pendingFilePath}；${err instanceof Error ? err.message : String(err)}`;
-    console.warn(message);
-    updatedPatch.diagnostics.push({ level: "warning", path: pendingFilePath,
+    const message = "提案已处理并归档，但清理待审文件失败";
+    console.warn(message, err);
+    updatedPatch.diagnostics.push({ level: "warning", path: path.basename(pendingFilePath),
       code: "PATCH_CLEANUP_FAILED", message });
     await atomicWriteText(destPath, `${JSON.stringify(updatedPatch, null, 2)}\n`);
   }
@@ -867,7 +940,7 @@ async function archivePatchUnlocked(
 export interface ApplyPatchResult {
   graph: Graph;
   hash: string;
-  inverse: Op[];
+  inverse: (Op | RestoreSnapshot)[];
   warnings: Diagnostic[];
   patch: PatchFile;
   appliedIndices: number[];
@@ -880,6 +953,8 @@ export async function applyPatchById(params: {
   workspaceRoot: string;
   patchId: string;
   only?: number[];
+  recordsOnly?: boolean;
+  graphId?: string;
   onBeforeWriteHash?: (nextHash: string) => void;
 }): Promise<ApplyPatchResult> {
   const { workspaceRoot, patchId, only } = params;
@@ -889,6 +964,21 @@ export async function applyPatchById(params: {
     const rec = findPatchRecord(workspaceRoot, patchId);
     if (!rec) {
       throw new NotFoundError(`Patch not found: ${patchId}`);
+    }
+    if (params.graphId && rec.patch.graphId !== params.graphId)
+      throw new NotFoundError("Patch does not belong to this graph");
+    const loaded = readValidatedGraph(workspaceRoot, rec.patch.graphId);
+    const receipt = loaded.graph.applications?.find(a => a.patchId === rec.patch.id);
+    if (receipt && !rec.archived) {
+      const savedRev = readHistoryIndex(workspaceRoot, rec.patch.graphId).find(h => h.rev === receipt.beforeRev);
+      if (!savedRev) recordError("MISSING_HISTORY", "提案已经应用，升级前快照已过期");
+      const skippedIndices = Array.from({ length: patchItemCount(rec.patch) }, (_, i) => i)
+        .filter(i => !receipt.selectedIndices.includes(i));
+      const state = skippedIndices.length ? "partially_applied" : "applied";
+      const patch: PatchFile = { ...rec.patch, state, application: { beforeRev: savedRev.rev, state } };
+      await archivePatchUnlocked(workspaceRoot, rec.filePath, patch);
+      return { graph: loaded.graph, hash: loaded.hash, inverse: [], warnings: loaded.warnings,
+        patch, appliedIndices: receipt.selectedIndices, skippedIndices, savedRev, newlyUnlockedNodes: [] };
     }
     if (rec.archived || rec.patch.state !== "pending") {
       throw new ApplyError(`Patch "${patchId}" is already ${rec.patch.state}`, [
@@ -901,13 +991,19 @@ export async function applyPatchById(params: {
       ]);
     }
 
-    const loaded = readValidatedGraph(workspaceRoot, rec.patch.graphId);
-    const evaluation = evaluatePatchAgainstGraph(loaded.graph, rec.patch, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) });
+    const count = patchItemCount(rec.patch);
+    const evaluation = !rec.patch.recordPlan && !only
+      ? evaluatePatchAgainstGraph(loaded.graph, rec.patch, { fileExists, resolveLinkedGraph: makeLinkedGraphResolver(workspaceRoot) })
+      : undefined;
 
     let selectedIndices: number[];
-    if (only !== undefined) {
+    if (params.recordsOnly) {
+      if (only !== undefined || !rec.patch.recordPlan?.records.length)
+        recordError("INVALID_RECORD_SELECTION", "仅记录须有新记录且不能同时指定索引");
+      selectedIndices = rec.patch.recordPlan.records.map((_, i) => rec.patch.ops.length + i);
+    } else if (only !== undefined) {
       const invalid = only.filter(
-        (idx) => !Number.isInteger(idx) || idx < 0 || idx >= rec.patch.ops.length
+        (idx) => !Number.isInteger(idx) || idx < 0 || idx >= count
       );
       if (invalid.length > 0) {
         throw new ApplyError(`Invalid op indices: ${invalid.join(", ")}`, [
@@ -921,7 +1017,7 @@ export async function applyPatchById(params: {
       }
       selectedIndices = [...new Set(only)].sort((a, b) => a - b);
     } else {
-      selectedIndices = evaluation.defaultSelectedIndices;
+      selectedIndices = evaluation?.defaultSelectedIndices ?? Array.from({ length: count }, (_, i) => i);
     }
 
     if (selectedIndices.length === 0) {
@@ -930,7 +1026,7 @@ export async function applyPatchById(params: {
           level: "error",
           path: "only",
           code: "NO_OPS_SELECTED",
-          message: evaluation.hasConflicts
+          message: evaluation?.hasConflicts
             ? "该提案中的所有操作均与当前图谱存在冲突，未自动选中任何操作"
             : "请至少勾选一条变更操作"
         }
@@ -944,10 +1040,9 @@ export async function applyPatchById(params: {
     });
     const newlyUnlockedNodes = computeNewlyUnlockedNodes(loaded.graph, applied.graph);
     const selectedSet = new Set(selectedIndices);
-    const skippedIndices = rec.patch.ops
-      .map((_, i) => i)
+    const skippedIndices = Array.from({ length: count }, (_, i) => i)
       .filter((i) => !selectedSet.has(i));
-    const selectedOps = selectedIndices.map((i) => rec.patch.ops[i]!);
+    const selectedOps = rec.patch.ops.filter((_, i) => selectedSet.has(i));
 
     const savedRev = await saveHistorySnapshotUnlocked(
       workspaceRoot,
@@ -960,13 +1055,15 @@ export async function applyPatchById(params: {
       }
     );
 
+    const application = applied.graph.applications?.at(-1);
+    if (application?.patchId === rec.patch.id) application.beforeRev = savedRev.rev;
     const nextText = serializeGraph(applied.graph);
     const nextHash = hashGraph(applied.graph);
     params.onBeforeWriteHash?.(nextHash);
     await atomicWriteText(loaded.filePath, nextText);
 
     const nextState: PatchFile["state"] =
-      selectedIndices.length === rec.patch.ops.length ? "applied" : "partially_applied";
+      selectedIndices.length === count ? "applied" : "partially_applied";
     const archivedPatch: PatchFile = {
       ...rec.patch,
       state: nextState,
@@ -978,7 +1075,8 @@ export async function applyPatchById(params: {
     return {
       graph: applied.graph,
       hash: nextHash,
-      inverse: applied.inverse,
+      inverse: rec.patch.recordPlan || (loaded.graph.schemaVersion === 2 && selectedOps.some(op => op.op === "remove_node"))
+        ? [snapshotInverse(savedRev, nextHash)] : applied.inverse,
       warnings: applied.warnings,
       patch: archivedPatch,
       appliedIndices: selectedIndices,
@@ -991,11 +1089,12 @@ export async function applyPatchById(params: {
 
 export async function rejectPatchById(
   workspaceRoot: string,
-  patchId: string
+  patchId: string,
+  graphId?: string
 ): Promise<PatchFile> {
   return await withWorkspaceLock(workspaceRoot, async () => {
     const rec = findPatchRecord(workspaceRoot, patchId);
-    if (!rec) {
+    if (!rec || (graphId && rec.patch.graphId !== graphId)) {
       throw new NotFoundError(`Patch not found: ${patchId}`);
     }
     if (rec.archived || rec.patch.state !== "pending") {
@@ -1009,6 +1108,8 @@ export async function rejectPatchById(
       ]);
     }
 
+    if (rec.patch.recordPlan && readValidatedGraph(workspaceRoot, rec.patch.graphId).graph.applications?.some(a => a.patchId === rec.patch.id))
+      recordError("ALREADY_APPLIED", "图谱已提交，请重试应用以完成归档");
     const rejectedPatch: PatchFile = {
       ...rec.patch,
       state: "rejected"

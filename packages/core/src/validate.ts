@@ -1,3 +1,4 @@
+import { recordDiagnostics } from "./records.js";
 import { normalizeAttachmentPath } from "./canonicalize.js";
 import { deriveGraph, edgeKey } from "./derive.js";
 import {
@@ -80,6 +81,7 @@ export function validateGraph(
   }
 
   const graph: Graph = parsed.data;
+  diagnostics.push(...recordDiagnostics(graph));
 
   // 1. Duplicate node IDs
   const seenNodeIds = new Map<string, number>();

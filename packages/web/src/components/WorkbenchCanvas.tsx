@@ -195,12 +195,14 @@ export function WorkbenchCanvas() {
         }
         try {
           const applied = applySelectedPatchOps(graph, item.patch, reviewSelectedIndices);
-          const selectedOps = reviewSelectedIndices.map((i) => item.patch.ops[i]!);
+          const selectedOps = item.patch.ops.filter((_, i) => reviewSelectedIndices.includes(i));
           const highlights = computePatchPreviewHighlights(graph, applied.graph, selectedOps);
           return {
             displayGraph: applied.graph,
             previewHighlights: highlights,
-            reviewLabel: `正在预览 AI 提案「${item.patch.title}」（绿色虚线 = 新增，琥珀光晕 = 修改）`,
+            reviewLabel: selectedOps.length
+              ? `正在预览 AI 提案「${item.patch.title}」（绿色虚线 = 新增，琥珀光晕 = 修改）`
+              : `正在预览「${item.patch.title}」（仅记录，任务和排期不变）`,
             reviewChangedIds: reviewNodeIds(graph, applied.graph, selectedOps)
           };
         } catch {

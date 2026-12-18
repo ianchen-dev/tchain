@@ -1,0 +1,294 @@
+{
+  "schemaVersion": 2,
+  "id": "delivery",
+  "title": "公告分析一期",
+  "nodes": [
+    {
+      "id": "Q4",
+      "type": "milestone",
+      "title": "一期交付",
+      "status": "todo",
+      "description": "两路分别完成即可用小样本首展。"
+    },
+    {
+      "id": "Q8",
+      "type": "decision",
+      "title": "批次容量",
+      "status": "done"
+    },
+    {
+      "id": "D6",
+      "type": "decision",
+      "title": "联调交接",
+      "status": "done"
+    },
+    {
+      "id": "CONFIG",
+      "type": "task",
+      "title": "分项预算配置",
+      "status": "done"
+    },
+    {
+      "id": "LIMIT",
+      "type": "task",
+      "title": "单批股票数校验",
+      "status": "todo"
+    },
+    {
+      "id": "REGRESSION",
+      "type": "task",
+      "title": "批量回归",
+      "status": "todo"
+    },
+    {
+      "id": "Q_FIN_REPORT_1",
+      "type": "task",
+      "title": "财报接口协调",
+      "status": "todo"
+    },
+    {
+      "id": "Q_FIN_REPORT_2",
+      "type": "task",
+      "title": "财报数据源配置",
+      "status": "todo"
+    },
+    {
+      "id": "Q_FIN_REPORT_3",
+      "type": "task",
+      "title": "财报结果映射",
+      "status": "todo"
+    },
+    {
+      "id": "Q_COMPAT_1",
+      "type": "task",
+      "title": "统一提交入口",
+      "status": "todo"
+    },
+    {
+      "id": "Q_COMPAT_2",
+      "type": "task",
+      "title": "分析调度",
+      "status": "todo"
+    },
+    {
+      "id": "Q_COMPAT_3",
+      "type": "task",
+      "title": "分析结果读回",
+      "status": "todo"
+    },
+    {
+      "id": "Q_VERIFY",
+      "type": "milestone",
+      "title": "一期验收"
+    },
+    {
+      "id": "Q_FIN_REPORT_4",
+      "parentId": "Q_VERIFY",
+      "type": "task",
+      "title": "财报单路真测",
+      "status": "todo"
+    },
+    {
+      "id": "Q_COMPAT_4",
+      "parentId": "Q_VERIFY",
+      "type": "task",
+      "title": "非财报单路真测",
+      "status": "todo"
+    }
+  ],
+  "edges": [
+    {
+      "source": "Q_FIN_REPORT_4",
+      "target": "Q4"
+    },
+    {
+      "source": "Q_COMPAT_4",
+      "target": "Q4"
+    }
+  ],
+  "records": [
+    {
+      "id": "r_a2f878776f18619f1e3b4db0",
+      "statement": "吞吐预算按 500 股估算。",
+      "source": "estimate",
+      "targets": [
+        {
+          "nodeId": "Q8",
+          "title": "批次容量"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.145Z",
+      "type": "basis",
+      "kind": "estimate"
+    },
+    {
+      "id": "r_c8bdb5e420b1244f606cd0eb",
+      "statement": "冷热启动承诺 100 股。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "Q8",
+          "title": "批次容量"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.214Z",
+      "type": "decision",
+      "topic": "容量承诺",
+      "scope": "一期",
+      "choice": "accept",
+      "needsChanges": false,
+      "requiredGroups": []
+    },
+    {
+      "id": "r_cd5081effdb39f0303e46da3",
+      "statement": "由新增同事接手接口联调。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "D6",
+          "title": "联调交接"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.214Z",
+      "type": "decision",
+      "topic": "交接",
+      "scope": "一期",
+      "choice": "accept",
+      "needsChanges": false,
+      "requiredGroups": []
+    },
+    {
+      "id": "r_fe03712de294da53f45553f2",
+      "statement": "双路分别跑通后可以先展示小样本。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "Q4",
+          "title": "一期交付"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.214Z",
+      "type": "decision",
+      "topic": "首次展示条件",
+      "scope": "一期",
+      "choice": "accept",
+      "needsChanges": false,
+      "requiredGroups": []
+    },
+    {
+      "id": "r_68eb1999780da71eb7cb8e08",
+      "statement": "负责人转述上级在进度会上要求尽快展示效果。",
+      "source": "reported",
+      "targets": [
+        {
+          "nodeId": "Q8",
+          "title": "批次容量"
+        },
+        {
+          "nodeId": "D6",
+          "title": "联调交接"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.271Z",
+      "type": "basis",
+      "kind": "reported",
+      "explains": [
+        "r_c8bdb5e420b1244f606cd0eb",
+        "r_cd5081effdb39f0303e46da3"
+      ]
+    },
+    {
+      "id": "r_d4b960e6ea332cfaea874760",
+      "statement": "保留分项配置。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "CONFIG",
+          "title": "分项预算配置"
+        }
+      ],
+      "recordedAt": "2026-12-18T11:35:05.328Z",
+      "type": "decision",
+      "topic": "删除分项",
+      "scope": "一期",
+      "choice": "reject",
+      "needsChanges": false,
+      "reason": "需要逐项核对预算。",
+      "requiredGroups": []
+    }
+  ],
+  "applications": [
+    {
+      "id": "a_3e88cfe93cb80e1f774ca6b5",
+      "patchId": "20261218-193505-agent-patch-2fe1",
+      "requestId": "estimate",
+      "appliedAt": "2026-12-18T11:35:05.145Z",
+      "beforeRev": 1,
+      "selectedIndices": [
+        0
+      ],
+      "recordIds": [
+        "r_a2f878776f18619f1e3b4db0"
+      ],
+      "groups": [],
+      "nodeIds": [],
+      "edgeKeys": [],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_310de014dd840594f86b76b7",
+      "patchId": "20261218-193505-agent-patch-53f0",
+      "requestId": "scope",
+      "appliedAt": "2026-12-18T11:35:05.214Z",
+      "beforeRev": 2,
+      "selectedIndices": [
+        0,
+        1,
+        2
+      ],
+      "recordIds": [
+        "r_c8bdb5e420b1244f606cd0eb",
+        "r_cd5081effdb39f0303e46da3",
+        "r_fe03712de294da53f45553f2"
+      ],
+      "groups": [],
+      "nodeIds": [],
+      "edgeKeys": [],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_836e145c0ca7ce36484375a5",
+      "patchId": "20261218-193505-agent-patch-1099",
+      "requestId": "meeting",
+      "appliedAt": "2026-12-18T11:35:05.271Z",
+      "beforeRev": 3,
+      "selectedIndices": [
+        0
+      ],
+      "recordIds": [
+        "r_68eb1999780da71eb7cb8e08"
+      ],
+      "groups": [],
+      "nodeIds": [],
+      "edgeKeys": [],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_bf1d0f4d44401c3ef32691be",
+      "patchId": "20261218-193505-agent-patch-22b0",
+      "requestId": "config",
+      "appliedAt": "2026-12-18T11:35:05.328Z",
+      "beforeRev": 4,
+      "selectedIndices": [
+        0
+      ],
+      "recordIds": [
+        "r_d4b960e6ea332cfaea874760"
+      ],
+      "groups": [],
+      "nodeIds": [],
+      "edgeKeys": [],
+      "unlockedNodeIds": []
+    }
+  ]
+}

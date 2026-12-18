@@ -468,7 +468,11 @@ export function TopBar() {
             <GitPullRequest size={15} />
             <strong>收到 AI 变更提案「{latestPatch.patch.title}」</strong>
             <span>
-              （{formatSummaryBadges(latestPatch.evaluation?.summary)}
+              （{[
+                latestPatch.patch.recordPlan?.records.length ? `${latestPatch.patch.recordPlan.records.length} 条记录` : "",
+                latestPatch.patch.recordPlan?.groups.length ? `${latestPatch.patch.recordPlan.groups.length} 个实施组` : "",
+                latestPatch.patch.ops.length ? formatSummaryBadges(latestPatch.evaluation?.summary) : ""
+              ].filter(Boolean).join(" / ")}
               {latestPatch.evaluation?.hasConflicts
                 ? ` · ${latestPatch.evaluation.conflictCount} 项冲突`
                 : ""}

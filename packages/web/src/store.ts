@@ -15,6 +15,7 @@ import {
   computeTaskLanes,
   deriveGraph,
   getDefaultCollapsed,
+  patchSelectionItems,
   toggleOpSelection,
   type Diagnostic,
   type EdgeKind,
@@ -22,6 +23,8 @@ import {
   type HistoryEntry,
   type NewlyUnlockedNode,
   type Op,
+  type RestoreSnapshot,
+  patchItemCount,
   type ViewMode
 } from "@tchain/core";
 import { getSwimlaneCollapsibleContainerIds } from "./layout/swimlaneLayout.js";
@@ -74,8 +77,8 @@ export interface SelectedEdgeState {
 
 export interface UndoStackEntry {
   label: string;
-  inverse: Op[];
-  forward: Op[];
+  inverse: (Op | RestoreSnapshot)[];
+  forward: (Op | RestoreSnapshot)[];
 }
 
 export type ReviewTarget =
@@ -287,7 +290,7 @@ interface WorkbenchState {
   toggleReviewDetailFullscreen: () => void;
   toggleReviewOp: (index: number, checked: boolean) => void;
   selectAllReviewOps: (checked: boolean) => void;
-  applyActivePatch: () => Promise<void>;
+  applyActivePatch: (mode?: "recordsOnly") => Promise<void>;
   rejectActivePatch: () => Promise<void>;
   rejectInvalidPatches: () => Promise<void>;
   acceptExternalChange: () => Promise<void>;
@@ -1100,7 +1103,9 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             nextDetailIndex = null;
             nextDetailFullscreen = false;
           } else {
-            if (found.evaluation && detail.hash !== state.graphHash) {
+            // Joint review keeps explicit deferrals across live updates. New
+            // conflicts must be resolved in the preview, never silently dropped.
+            if (!found.patch.recordPlan && found.evaluation && detail.hash !== state.graphHash) {
               nextSelectedIndices = found.evaluation.defaultSelectedIndices;
             }
             if (nextDetailIndex !== null && nextDetailIndex >= found.patch.ops.length) {
@@ -1480,7 +1485,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       : pendingPatches[0];
     if (!target) return;
     const defaultIndices =
-      target.evaluation?.defaultSelectedIndices ?? target.patch.ops.map((_, i) => i);
+      target.evaluation?.defaultSelectedIndices ?? Array.from({ length: patchItemCount(target.patch) }, (_, i) => i);
     const preview = graph ? patchPreviewGraph(graph, target.patch, defaultIndices) : null;
     const navigation =
       graph && preview
@@ -1489,7 +1494,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             reviewNodeIds(
               graph,
               preview,
-              defaultIndices.map((i) => target.patch.ops[i]!)
+              target.patch.ops.filter((_, i) => defaultIndices.includes(i))
             ),
             state
           )
@@ -1575,12 +1580,12 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     })),
 
   toggleReviewOp: (index, checked) => {
-    const { reviewTarget, pendingPatches, reviewSelectedIndices } = get();
-    if (reviewTarget?.kind !== "patch") return;
+    const { reviewTarget, pendingPatches, reviewSelectedIndices, mutating } = get();
+    if (reviewTarget?.kind !== "patch" || mutating) return;
     const item = pendingPatches.find((p) => p.patch.id === reviewTarget.patchId);
     if (!item) return;
     const nextSet = toggleOpSelection(
-      item.patch.ops,
+      patchSelectionItems(item.patch),
       new Set(reviewSelectedIndices),
       index,
       checked
@@ -1595,7 +1600,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             reviewNodeIds(
               state.graph,
               preview,
-              indices.map((i) => item.patch.ops[i]!)
+              item.patch.ops.filter((_, i) => indices.includes(i))
             ),
             state
           )
@@ -1612,7 +1617,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     const patchId = state.reviewTarget.patchId;
     const item = state.pendingPatches.find((p) => p.patch.id === patchId);
     if (!item) return;
-    const indices = checked ? item.patch.ops.map((_, i) => i) : [];
+    const indices = checked ? Array.from({ length: patchItemCount(item.patch) }, (_, i) => i) : [];
     const preview = state.graph ? patchPreviewGraph(state.graph, item.patch, indices) : null;
     const navigation =
       state.graph && preview
@@ -1621,7 +1626,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
             reviewNodeIds(
               state.graph,
               preview,
-              indices.map((i) => item.patch.ops[i]!)
+              item.patch.ops.filter((_, i) => indices.includes(i))
             ),
             state
           )
@@ -1629,7 +1634,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     set({ ...navigation, reviewSelectedIndices: indices });
   },
 
-  applyActivePatch: async () => {
+  applyActivePatch: async (mode) => {
     const {
       activeWorkspaceId,
       activeGraphId,
@@ -1641,7 +1646,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     if (!activeGraphId || reviewTarget?.kind !== "patch" || mutating) return;
     const item = pendingPatches.find((p) => p.patch.id === reviewTarget.patchId);
     if (!item) return;
-    if (reviewSelectedIndices.length === 0) {
+    const selected = mode === "recordsOnly"
+      ? reviewSelectedIndices.filter(index => index >= item.patch.ops.length)
+      : reviewSelectedIndices;
+    if (selected.length === 0) {
       get().showToast("error", "请至少勾选一条要应用的变更操作");
       return;
     }
@@ -1651,7 +1659,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const res = await applyPatchApi(
         activeGraphId,
         item.patch.id,
-        reviewSelectedIndices,
+        selected,
         activeWorkspaceId
       );
       const newlyUnlocked = res.newlyUnlockedNodes ?? [];
@@ -1690,7 +1698,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (get().historyOpen) await get().refreshHistory();
       get().showToast(
         "success",
-        `已应用提案「${item.patch.title}」（${res.appliedIndices.length}/${item.patch.ops.length} 项；快照 rev-${String(res.savedRev.rev).padStart(4, "0")} 已留存）`
+        `已应用提案「${item.patch.title}」（${res.appliedIndices.length}/${patchItemCount(item.patch)} 项；快照 rev-${String(res.savedRev.rev).padStart(4, "0")} 已留存）`
       );
     } catch (err) {
       set({ mutating: false });
@@ -2047,7 +2055,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
           const item = state.pendingPatches.find((p) => p.patch.id === patchId);
           if (item) {
             preview = patchPreviewGraph(state.graph, item.patch, state.reviewSelectedIndices);
-            ops = state.reviewSelectedIndices.map((i) => item.patch.ops[i]!);
+            ops = item.patch.ops.filter((_, i) => state.reviewSelectedIndices.includes(i));
           }
         }
         ids = reviewNodeIds(state.graph, preview, ops);

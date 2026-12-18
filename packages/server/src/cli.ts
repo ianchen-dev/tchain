@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Command } from "commander";
+import { decisionContextOptions } from "./decisionContext.js";
 import { z } from "zod";
 import {
   ActivityTimeRangeError,
@@ -15,8 +16,11 @@ import {
   computeFocus,
   DecouplingBriefError,
   evaluatePatchAgainstGraph,
+  hasPrivateLocator,
   hashGraph,
   parseActivityWindow,
+  parseRecordPlan,
+  resolveRecordPlan,
   PlanningBriefError,
   serializeGraph,
   validateGraph,
@@ -261,13 +265,14 @@ export function createProgram(): Command {
   program
     .command("context <graph>")
     .description("Compile a token-efficient AI context brief for a target node")
+    .option("--record-id <id>", "Expand a related decision, basis or observation")
     .option("-n, --node <id>", "Target node id (defaults to first active focus node)")
     .option("-f, --format <format>", "Output format: md or json", "md")
     .option("--max-tokens <n>", "Maximum estimated tokens (truncates ⑥ → ④ → ②)")
     .action(
       (
         graphArg: string,
-        opts: { node?: string; format?: string; maxTokens?: string }
+        opts: { node?: string; format?: string; maxTokens?: string; recordId?: string }
       ) => {
         const globalOpts = program.opts<{ dir?: string }>();
         const workspace = resolveWorkspaceRoot(globalOpts.dir);
@@ -333,6 +338,8 @@ export function createProgram(): Command {
 
         try {
           const result = compileContext(graph, targetNodeId, {
+            ...decisionContextOptions(workspace, graph.id),
+            recordId: opts.recordId,
             format,
             maxTokens
           });
@@ -1110,11 +1117,18 @@ export function createProgram(): Command {
         let author = opts.author;
         let fileSupersedes: unknown;
         let fileAllowOverlap: unknown;
+        let recordPlan: unknown;
 
         if (Array.isArray(parsed.data)) {
           ops = parsed.data as Op[];
         } else if (parsed.data && typeof parsed.data === "object") {
           const obj = parsed.data as Record<string, unknown>;
+          if (obj.recordPlan !== undefined && (hasPrivateLocator(obj) ||
+              (obj.graphId !== undefined && obj.graphId !== graphArg))) {
+            printJson({ ok: false, code: "INVALID_PATCH_FILE", error: "含不可共享的字段、定位或图谱不匹配" });
+            process.exitCode = 1;
+            return;
+          }
           if (!Array.isArray(obj.ops)) {
             printJson({
               ok: false,
@@ -1131,6 +1145,7 @@ export function createProgram(): Command {
           author = author ?? (typeof obj.author === "string" ? obj.author : undefined);
           fileSupersedes = obj.supersedes;
           fileAllowOverlap = obj.allowOverlap;
+          recordPlan = obj.recordPlan;
         } else {
           printJson({ ok: false, code: "INVALID_PATCH_FILE", error: "Invalid JSON root" });
           process.exitCode = 1;
@@ -1157,11 +1172,16 @@ export function createProgram(): Command {
             rationale: rationale ?? "",
             author: author ?? "cli",
             ...governance.data,
+            recordPlan: recordPlan === undefined ? undefined : parseRecordPlan(recordPlan),
             ops
           });
           printJson({
             ok: true,
             patchId: result.patch.id,
+            ...(result.patch.recordPlan ? {
+              state: result.patch.state, deduplicated: !!result.deduplicated,
+              resolved: resolveRecordPlan(result.patch.graphId, result.patch.recordPlan)
+            } : {}),
             graphId: result.patch.graphId,
             baseHash: result.patch.baseHash,
             file: result.relFile,
@@ -1212,6 +1232,16 @@ export function createProgram(): Command {
           createdAt: r.patch.createdAt,
           file: r.relFile,
           opCount: r.patch.ops.length,
+          ...(r.patch.recordPlan ? {
+            recordCount: r.patch.recordPlan.records.length,
+            records: r.patch.recordPlan.records.map((record, i) => ({
+              index: r.patch.ops.length + i, id: r.evaluation?.records?.[i]?.id,
+              type: record.type, source: record.source, statement: record.statement, targets: record.targets,
+              conflict: r.evaluation?.records?.[i]?.conflictReason
+            })),
+            groups: r.patch.recordPlan.groups,
+            upgradeToV2: r.evaluation?.upgradeToV2
+          } : {}),
           touchedNodeIds: r.touched.nodeIds,
           touchedEdgeKeys: r.touched.edgeKeys,
           overlappingPatchIds: r.overlap.overlappingPatchIds,
@@ -1260,24 +1290,22 @@ export function createProgram(): Command {
 
   patchCmd
     .command("apply <patchId>")
-    .description("Apply a pending patch (all non-conflicted ops or --only 0,2)")
-    .option("--only <indices>", "Comma-separated 0-based op indices to apply (e.g. 0,2)")
-    .action(async (patchId: string, opts: { only?: string }) => {
+    .description("Apply a patch (full selection for record plans, otherwise all non-conflicted ops)")
+    .option("--only <indices>", "0-based indices, graph ops then records. Select complete groups and prerequisites.")
+    .option("--records-only", "Apply all proposed records and defer graph changes. Archives the proposal.")
+    .action(async (patchId: string, opts: { only?: string; recordsOnly?: boolean }) => {
       const globalOpts = program.opts<{ dir?: string }>();
       const workspace = resolveWorkspaceRoot(globalOpts.dir);
 
       let only: number[] | undefined;
       if (opts.only !== undefined) {
-        const parts = opts.only
-          .split(",")
-          .map((s) => s.trim())
-          .filter((s) => s.length > 0);
-        const nums = parts.map((p) => Number.parseInt(p, 10));
-        if (nums.length === 0 || nums.some((n) => !Number.isInteger(n) || n < 0)) {
+        const parts = opts.only.split(",").map((s) => s.trim());
+        const nums = parts.map(Number);
+        if (opts.recordsOnly || parts.some(p => !/^\d+$/.test(p)) || nums.some(n => !Number.isSafeInteger(n))) {
           printJson({
             ok: false,
             code: "INVALID_ONLY",
-            error: `Invalid --only indices: ${opts.only}`
+            error: "Use --records-only or --only with comma-separated non-negative integer indices"
           });
           process.exitCode = 1;
           return;
@@ -1289,6 +1317,7 @@ export function createProgram(): Command {
         const result = await applyPatchById({
           workspaceRoot: workspace,
           patchId,
+          recordsOnly: opts.recordsOnly,
           only
         });
         printJson({
@@ -1298,6 +1327,9 @@ export function createProgram(): Command {
           graphId: result.patch.graphId,
           hash: result.hash,
           appliedIndices: result.appliedIndices,
+          ...(result.patch.recordPlan ? {
+            application: result.graph.applications?.find(a => a.patchId === result.patch.id)
+          } : {}),
           skippedIndices: result.skippedIndices,
           savedRev: result.savedRev,
           newlyUnlockedNodes: result.newlyUnlockedNodes,

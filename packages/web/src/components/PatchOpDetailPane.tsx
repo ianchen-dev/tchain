@@ -7,7 +7,8 @@ import {
   type Graph,
   type Metric,
   type Node,
-  type PatchOp
+  type PatchOp,
+  type RecordPlan
 } from "@tchain/core";
 import {
   ArrowRight,
@@ -87,6 +88,7 @@ export interface PatchOpDetailPaneProps {
   mode: "patch" | "external";
   checked?: boolean;
   onToggleChecked?: (checked: boolean) => void;
+  group?: RecordPlan["groups"][number];
   conflicted?: boolean;
   conflictReason?: string;
   fullscreen: boolean;
@@ -559,6 +561,7 @@ export function PatchOpDetailPane({
   mode,
   checked,
   onToggleChecked,
+  group,
   conflicted,
   conflictReason,
   fullscreen,
@@ -751,6 +754,12 @@ export function PatchOpDetailPane({
               />
               <span>{checked ? "已勾选应用" : "未勾选（跳过）"}</span>
             </label>
+          )}
+
+          {group && (
+            <span className="tc-op-deps">
+              {group.kind === "required" ? "必需修改" : "可选建议"} · {group.goal}（整组 {group.opIndices.length} 项联动）
+            </span>
           )}
 
           {deps.length > 0 && (

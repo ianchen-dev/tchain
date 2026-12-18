@@ -1,0 +1,21 @@
+{
+  "id": "a_e063eb90ae3dfb6a7e9088df",
+  "patchId": "20261218-193505-agent-patch-4d8a",
+  "requestId": "review",
+  "appliedAt": "2026-12-18T11:38:29.605Z",
+  "beforeRev": 1,
+  "selectedIndices": [
+    18,
+    19,
+    20
+  ],
+  "recordIds": [
+    "r_3fb7c8cd3bd85fd70b3cf221",
+    "r_1325c8143bd8bb31bd0cb43d",
+    "r_d31850f039ea01001afa8e0f"
+  ],
+  "groups": [],
+  "nodeIds": [],
+  "edgeKeys": [],
+  "unlockedNodeIds": []
+}

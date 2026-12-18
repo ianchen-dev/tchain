@@ -652,6 +652,9 @@ export class WorkspaceStore {
 
       const metadataChanged =
         existing.lastValidGraph.title !== graph.title ||
+        existing.lastValidGraph.schemaVersion !== graph.schemaVersion ||
+        JSON.stringify(existing.lastValidGraph.records) !== JSON.stringify(graph.records) ||
+        JSON.stringify(existing.lastValidGraph.applications) !== JSON.stringify(graph.applications) ||
         JSON.stringify(existing.lastValidGraph.layout ?? null) !==
           JSON.stringify(graph.layout ?? null);
 
