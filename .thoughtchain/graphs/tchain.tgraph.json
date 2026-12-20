@@ -1,0 +1,1969 @@
+{
+  "$schema": "../tgraph.schema.json",
+  "schemaVersion": 2,
+  "id": "tchain",
+  "title": "tchain 思维链决策工作台演进图谱",
+  "layout": {
+    "direction": "RIGHT"
+  },
+  "nodes": [
+    {
+      "id": "G",
+      "type": "goal",
+      "title": "构建本地优先、AI 原生的思维链决策工作台（tchain）",
+      "status": "active",
+      "description": "将复杂工作的思考链路、决策依据、节点状态与调研证据从大脑和零散 Markdown 中沉淀为可下钻的纯文本结构化图谱，服务个人日常推进、AI Agent 上下文协作与现场投屏汇报。",
+      "conclusion": "已完成 Phase 0–2 主体交付、周报自动生成、多图谱跨图跳转引用（Linked Graph）、Patch 生命周期与多待审提案治理、任务与架构解耦诊断与双块局部 Mermaid 拓扑对照提案、多工作区统一 Local Hub / 单 Web 双级切换 / 共享 HTTP MCP（commit 7d1a2af）、横向泳道视图（commit 0732c74）、Patch 审查聚焦差异预览与【变更详情】分栏（commit 4a0cb36）和泳道画布拖动优化（N10，commit c15d8e4）。全量 42 个文件 295 项测试通过，构建 44590df6031a 已发布。4377 全局 Hub 已实时托管多个活跃业务工作区。",
+      "metrics": [
+        {
+          "label": "交付进度",
+          "value": "Phase 0-2 + 周报/多图谱/Patch治理/解耦/多工作区Hub + 横向泳道视图",
+          "tone": "positive"
+        },
+        {
+          "label": "自动化测试",
+          "value": "295 项通过",
+          "tone": "positive"
+        },
+        {
+          "label": "MCP 工具",
+          "value": "10 个（共享 /mcp）",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "README.md",
+          "title": "项目 README 与共享服务说明"
+        }
+      ],
+      "report": true,
+      "updatedAt": "2026-12-16T03:49:15.420Z"
+    },
+    {
+      "id": "S1",
+      "type": "decision",
+      "title": "01 痛点识别与方案选型",
+      "description": "以业务文档《新需求-思维链图.md》为起点，复盘 Markdown + Mermaid 瓶颈并评估开源工具是否可替代。",
+      "conclusion": "现有开源工具无法同时满足“递归复合 DAG + 状态/决策语义 + 本地纯文本 AI 读写”，拍板自研独立本地工具。",
+      "report": true
+    },
+    {
+      "id": "P1",
+      "parentId": "S1",
+      "type": "task",
+      "title": "梳理 Markdown + Mermaid 四大痛点",
+      "status": "done",
+      "description": "总结日常记录思考链路、与 Codex 等 AI 协作及每周工作汇报中的真实瓶颈。",
+      "conclusion": "明确四大痛点：父子多层分支割裂（同节点跨图重复）、状态与废弃/搁置记忆缺失、调研证据平铺文末、汇报整理内耗与 AI 缺乏结构化上下文。"
+    },
+    {
+      "id": "X1",
+      "parentId": "S1",
+      "type": "option",
+      "title": "采用现成开源工具（Markmap / D2 / XMind 等）",
+      "status": "discarded",
+      "statusNote": "Markmap 仅支持树不支持汇合边；D2 缺少状态与决策语义且语法另起炉灶；XMind/白板/闭源笔记数据封闭或排版负担重，Codex 等 AI Agent 无法原生读写。",
+      "description": "调研 Markmap、D2、Obsidian Canvas、XMind、Heptabase、Miro 等现成工具。"
+    },
+    {
+      "id": "O1",
+      "parentId": "S1",
+      "type": "option",
+      "title": "自研独立仓库本地工作台（tchain）",
+      "status": "done",
+      "description": "脱离 Markdown 渲染形态，保留低录入摩擦与本地纯文本可 Git 追踪基因，作为跨项目独立工具开发。",
+      "conclusion": "确立独立仓库 c:\\aProject\\tchain，采用 TypeScript Monorepo（core / server / web），CLI 统一命名为 tchain。",
+      "report": true
+    },
+    {
+      "id": "S2",
+      "type": "milestone",
+      "title": "02 需求澄清与 PRD 定稿（v1.0 → v1.2）",
+      "description": "围绕 5 大构想做自洽性审视、范围收敛与深度技术审阅，形成可落地的 PRD v1.2 与 0 号样板图。",
+      "conclusion": "确立 5 条架构公理与 4 阶段路线图，补齐统一 ops 管线、三道信任防线、投影流水线及本地安全边界，并用 0 号样板验证模型无歧义。",
+      "attachments": [
+        {
+          "path": "docs/思维链决策工作台-PRD.md",
+          "title": "思维链决策工作台 PRD v1.2"
+        }
+      ],
+      "report": true
+    },
+    {
+      "id": "D1",
+      "parentId": "S2",
+      "type": "decision",
+      "title": "范围收敛与核心设计公理（PRD v1.1）",
+      "status": "done",
+      "description": "审视五大点子间的 4 处内在冲突，对技术复杂度与人机信任边界做果断取舍。",
+      "conclusion": "确立单源三视图、工具零 LLM 调用、AI 协作三道信任防线（Patch 审查 / 历史回退 / 人工直改）与 100% 自动排版。",
+      "report": true
+    },
+    {
+      "id": "X2",
+      "parentId": "S2",
+      "type": "option",
+      "title": "手工拖拽排版与演进回放（Timeline Replay）",
+      "status": "discarded",
+      "statusNote": "存储像素坐标会破坏 AI 自动写入并大幅推高布局复杂度；高频微调下演进回放信噪比低，改为只保留面向数据安全的历史版本与可逆回退。",
+      "description": "早期构想中曾讨论画布节点自由拖拽定位与时间轴故事回放模式。"
+    },
+    {
+      "id": "D2",
+      "parentId": "S2",
+      "type": "decision",
+      "title": "技术审阅与架构加固（PRD v1.2）",
+      "status": "done",
+      "description": "从数据结构、变更管线、投影算法、并发安全与研发顺序全面审阅 PRD 并直接修订落地。",
+      "conclusion": "新增 parked 状态与容器状态汇总；写入统一为 5 类 ops 管线 + 锁/CAS；Patch 增加 baseHash/before/deps；外部直改纳入审查；补齐 edgeBypass 与本地 Token/Host/Origin 安全；路线图重排为 Phase 0→1(只读)→2→3。",
+      "attachments": [
+        {
+          "path": "docs/思维链决策工作台-PRD.md",
+          "title": "PRD v1.2 修订记录与规格"
+        }
+      ],
+      "report": true
+    },
+    {
+      "id": "M1",
+      "parentId": "S2",
+      "type": "milestone",
+      "title": "0 号样板建模与校验通过",
+      "status": "done",
+      "description": "将《新需求-思维链图.md》完整映射为标准 .tgraph.json，验证唯一位置原则、跨层边与回流边（revises）。",
+      "conclusion": "fixtures/announcement-pipeline.tgraph.json 零错误零警告通过校验，彻底解决 K 节点重复与跨层依赖难题，作为核心快照测试夹具。",
+      "attachments": [
+        {
+          "path": "fixtures/announcement-pipeline.tgraph.json",
+          "title": "0 号样板图 announcement-pipeline"
+        }
+      ]
+    },
+    {
+      "id": "S3",
+      "type": "milestone",
+      "title": "03 核心实现（Phase 0 – Phase 2）",
+      "description": "按 PRD v1.2 路线图分三阶段交付纯函数数据内核、只读工作台与 AI 读写闭环。",
+      "conclusion": "全部完成 Phase 0–2 验收项，形成从语义建模、ELK 自动可视化到 MCP 提案审查与可逆回退的完整闭环。",
+      "report": true
+    },
+    {
+      "id": "T0",
+      "parentId": "S3",
+      "type": "task",
+      "title": "Phase 0：数据内核与基础 CLI",
+      "status": "done",
+      "description": "落地 @tchain/core 纯函数包（Zod v4 Schema、derive、validate、canonicalize、apply/diff、focus、compileContext）与 init/validate/fmt/context CLI。",
+      "conclusion": "导出 JSON Schema，0 号样板验收、上下文编译与 fast-check 不变量测试全部通过（commit 7844b9b）。",
+      "attachments": [
+        {
+          "path": "packages/core/src/schema.ts",
+          "title": "核心 Zod Schema 定义"
+        }
+      ],
+      "report": true
+    },
+    {
+      "id": "T1",
+      "parentId": "S3",
+      "type": "task",
+      "title": "Phase 1：只读工作台与现场汇报",
+      "status": "done",
+      "description": "实现 project() 投影流水线、Hono + SSE + chokidar 安全服务、React Flow 绝对坐标画布、ELK Worker 布局、三视图与 Markdown/Mermaid 预览。",
+      "conclusion": "支持折叠上提、双击下钻、外部桩、焦点降噪与汇报态穿透；37 项自动化测试与真实业务目录桌面浏览器实测通过（commit 7844b9b）。",
+      "attachments": [
+        {
+          "path": "packages/core/src/project.ts",
+          "title": "project() 投影流水线"
+        }
+      ],
+      "report": true
+    },
+    {
+      "id": "T2",
+      "parentId": "S3",
+      "type": "task",
+      "title": "Phase 2：AI 读写闭环与三道信任防线",
+      "status": "done",
+      "description": "实现锁 + baseHash CAS 原子写、历史快照可逆回退、Patch 因果 deps 与冲突 rebase、外部直改审查、5 工具 MCP 及前端审查抽屉与最小人工编辑/撤销。",
+      "conclusion": "完整落地事前把关、事后兜底与即时修正三道信任防线，通过自动化测试、MCP 端到端与桌面浏览器实测（commit 70b0669）。",
+      "attachments": [
+        {
+          "path": "packages/core/src/patch.ts",
+          "title": "Patch 依赖与冲突评估"
+        },
+        {
+          "path": "packages/server/src/mcp.ts",
+          "title": "5 工具 MCP 服务"
+        }
+      ],
+      "report": true
+    },
+    {
+      "id": "S4",
+      "type": "milestone",
+      "title": "04 实战功能迭代与体验优化",
+      "description": "在公告分析管道与新闻因子论文等真实工作区使用后，围绕多客户端共享、鉴权体验与画布可读性持续打磨。",
+      "conclusion": "完成共享 HTTP MCP 幂等服务、180 天持久 Cookie、容器默认折叠 + 一键展开及节点长文本完整展示，自动化测试增至 78 项。",
+      "report": true
+    },
+    {
+      "id": "I1",
+      "parentId": "S4",
+      "type": "task",
+      "title": "共享 HTTP MCP 与工作区幂等启动",
+      "status": "done",
+      "description": "解决 stdio 模式每连接拉起独立子进程、Codex / Cursor / Antigravity 无法共享同一工作区服务的问题。",
+      "conclusion": "在 tchain serve 同进程提供鉴权无状态 /mcp、启动锁、实例复用与持久化 .server-token；在 3 个真实工作区验证多客户端共享（commit 213319f）。",
+      "attachments": [
+        {
+          "path": "packages/server/src/service.ts",
+          "title": "工作区幂等服务与实例管理"
+        }
+      ],
+      "report": true
+    },
+    {
+      "id": "I2",
+      "parentId": "S4",
+      "type": "task",
+      "title": "安全边界评估与登录 Cookie 延至 180 天",
+      "status": "done",
+      "description": "评估本地单人场景下 Token 鉴权的必要性，定位关浏览器后重复使用 ?token= 链接登录的体验痛点。",
+      "conclusion": "保留 Token 作为 CSRF/DNS 重绑定/本机进程兜底，将登录 Cookie Max-Age 延长至 180 天，兼顾安全与免重复登录（commit e81b1f0）。",
+      "attachments": [
+        {
+          "path": "packages/server/src/server.ts",
+          "title": "本地服务鉴权与 Cookie 设置"
+        }
+      ]
+    },
+    {
+      "id": "I3",
+      "parentId": "S4",
+      "type": "task",
+      "title": "审阅定位、默认折叠与一键全部展开",
+      "status": "done",
+      "description": "优化大图日常浏览降噪与变更审阅体验，减少已完成、已搁置与已否决容器的视觉占用。",
+      "conclusion": "审阅变更自动定位目标节点；打开图谱默认折叠 done/parked/discarded 容器；顶栏新增“全部展开”按钮（commits 5572130 / 3b7fddc / 81904fd / 1e31114）。"
+    },
+    {
+      "id": "I4",
+      "parentId": "S4",
+      "type": "task",
+      "title": "画布节点长标题与核心结论完整展示",
+      "status": "done",
+      "description": "修复带指标和长结论卡片的留白失衡与文本截断问题，提升画布直接阅读效率。",
+      "conclusion": "收紧指标留白、取消标题与结论截断，按真实测量高度更新 ELK 布局与缓存，78 项测试通过（commits a467fd4 / e101928）。"
+    },
+    {
+      "id": "S5",
+      "type": "option",
+      "title": "05 后续演进与待规划方向",
+      "description": "基于真实业务工作区使用反馈，推进时间维度周报能力、多图谱跨图协作、已知布局修复、Patch 治理闭环与 PRD Phase 3 体验精修。",
+      "conclusion": "已完成节点级时间戳/周报自动生成（N1）、多图谱跨图跳转引用（N3）、窄容器标题修复 FIX-CONTAINER-TITLE-01（N4）、Patch 生命周期规范与多待审提案治理（N5）、任务与架构解耦诊断与双块局部 Mermaid 可视化提案（N6，commits 54c7b80 / c494c26）、多工作区统一枢纽与单 MCP 路由（N7，commit 7d1a2af）、布局视图优化类的横向泳道视图（N8，commit 0732c74）、Patch 审查差异聚焦预览与【变更详情】分栏（N9，commit 4a0cb36），以及泳道画布拖动优化（N10，commit c15d8e4）。后续推进 Phase 3 体验精修（N2）。",
+      "report": true,
+      "updatedAt": "2026-12-16T03:49:15.420Z"
+    },
+    {
+      "id": "S5_AI",
+      "parentId": "S5",
+      "type": "option",
+      "title": "AI 协作、决策与复盘",
+      "description": "围绕节点上下文、周报、解耦诊断与 Agent 会话派发，串起记住决定、理解决定的影响、呈现思维演进和从结果中学习四个方向。",
+      "conclusion": "N12 已通过首版隔离验收，并完成首次真实图谱的跨会话读回。判断依据、执行状态与业务验证仍须分开。N13～N15 的进度与交付范围以各自节点为准。",
+      "report": true,
+      "createdAt": "2026-12-14T10:13:32.759Z",
+      "updatedAt": "2026-12-18T13:48:31.110Z"
+    },
+    {
+      "id": "N1",
+      "parentId": "S5_AI",
+      "type": "decision",
+      "title": "节点级轻量时间戳与周报自动化设计",
+      "status": "done",
+      "description": "当前仅历史快照和 Patch 含时间，无法直接查询单节点何时创建或完成；正在讨论增加节点级 createdAt/updatedAt/statusChangedAt 并由变更管线自动维护（边暂不加）。",
+      "conclusion": "已完成节点级时间戳（createdAt/updatedAt/statusChangedAt）自动维护与周报素材编译全链路（core/CLI/HTTP/MCP/Web 顶栏入口），101 项回归测试、47 项接口与规则实测及 9 项浏览器验收全部通过（PRD v1.4）。",
+      "metrics": [
+        {
+          "label": "接口与规则实测",
+          "value": "47/47 通过",
+          "tone": "positive"
+        },
+        {
+          "label": "浏览器验收",
+          "value": "9/9 通过",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/weekly-report.md",
+          "title": "周报自动生成（Activity）功能规范"
+        },
+        {
+          "path": "docs/testing/weekly-report-2026-11-27/测试报告.md",
+          "title": "周报素材功能实测报告"
+        }
+      ],
+      "report": true,
+      "updatedAt": "2026-12-02T06:08:33.019Z",
+      "statusChangedAt": "2026-12-02T06:08:33.019Z"
+    },
+    {
+      "id": "N6",
+      "parentId": "S5_AI",
+      "type": "milestone",
+      "title": "任务与架构解耦诊断与可视化提案（Task Decoupling Brief）",
+      "status": "done",
+      "description": "针对复杂思维链图谱隐性伪串行与容器粗粒度依赖阻塞问题，零 Schema 变更落地 Core 确定性图论诊断内核（反事实瓶颈边增益、容器大坝边透视、单点门神与支流画像）、MCP 工具 get_decoupling_brief + Prompt decouple_tasks、CLI tchain decouple-brief、HTTP API 及顶栏「AI 素材」第 3 枚「解耦素材」Tab，并将解耦提案升级为每条改边紧邻附带改前/改后两张局部 Mermaid flowchart LR 对照图与节点带标题护栏。",
+      "conclusion": "全栈完成 Core / MCP / CLI / HTTP / Web 实施及双块局部 Mermaid 拓扑前后对照图升级（commits 54c7b80 / c494c26）：MCP 工具扩展至 9 个（8 只读 + 1 提案），严格执行「先出局部可视化提案审阅、用户同意后再提 Patch」两阶段协作；Core/Server 147 项自动化测试与发布构建全部通过，服务已重启生效。",
+      "metrics": [
+        {
+          "label": "MCP 工具数",
+          "value": "9 个（8 只读 + 1 提案）",
+          "tone": "neutral"
+        },
+        {
+          "label": "Core/Server 测试",
+          "value": "22 文件 / 147 项通过",
+          "tone": "positive"
+        },
+        {
+          "label": "Schema 变更",
+          "value": "零变更（向后兼容）",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/task-decoupling.md",
+          "title": "任务与架构解耦诊断功能规范（已实施）"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-03T13:50:23.852Z",
+      "updatedAt": "2026-12-03T13:50:23.852Z",
+      "statusChangedAt": "2026-12-03T13:50:23.852Z"
+    },
+    {
+      "id": "N11",
+      "parentId": "S5_AI",
+      "type": "milestone",
+      "title": "Agent 会话现场感知与节点一键派发（Agent Session Runtime & Dispatch）",
+      "description": "打通工作台与本地 Coding Agents（Codex / Antigravity / Claude Code）之间的执行现场断点：通过纯旁路 Hooks 与 MCP 嗅探零配置自动绑定「会话 ↔ DAG 节点」，在画布/泳道/顶栏/详情抽屉呈现活体状态灯与历史 resume 溯源（P1），并衔接节点一键派发（P2）与 Patch 审批解锁联动（P3）。",
+      "conclusion": "方案已拍板（冷热分离 ~/.tchain/runtime/ + Hooks 纯旁路零注入 + 零原生依赖 + P1~P3 分阶段推进）。P1 活体会话感知与历史溯源已完成全栈落地并重启 4377 Hub 生效，P2/P3 待按序推进。",
+      "attachments": [
+        {
+          "path": "docs/features/agent-session-runtime.md",
+          "title": "Agent 会话现场感知与节点一键派发功能设计文档（v0.3 · 防误绑加固）"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-18T03:33:13.027Z",
+      "updatedAt": "2026-12-18T03:48:42.276Z"
+    },
+    {
+      "id": "N11_SPEC",
+      "parentId": "N11",
+      "type": "decision",
+      "title": "需求梳理与方案定稿（Agent Session Runtime & Dispatch v0.3）",
+      "status": "done",
+      "description": "基于 finance-news-flash 多线并行开工与 Trace Canvas 实测对比，评估将「Hooks 静默采集会话现场」与「节点一键派发」削薄整合进 tchain 的可行性，完成需求边界、架构设计、3 项设计取舍拍板与 6 类防误绑机制加固。",
+      "conclusion": "完成 docs/features/agent-session-runtime.md（v0.1 → v0.3）方案定稿，直接支撑 N11_P1 与 N11_P2 落地：\n1. 冷热彻底分离（~/.tchain/runtime/sessions.json 保留 30 天 + 按月 JSONL 归档，零 .tgraph.json 变更、零原生 C++ 依赖、Hooks 纯旁路零上下文注入）。\n2. 桌面端为主（Split Button 主按钮默认复制标准开工指令，下拉提供 Windows Terminal CLI 启动与可选 git worktree 隔离）；旧 Trace Canvas Hook 暂不清理、保持幂等共存。\n3. 防误绑分级（v0.3）：强绑定（primary + active）仅由首行 > tchain-dispatch: 锚点、CLI 子进程作用域一次性环境变量或人工转正触发并亮灯；PostToolUse 成功的 MCP 调用仅记 referenced/patched 弱溯源，完工置 done 自动熄灯。",
+      "attachments": [
+        {
+          "path": "docs/features/agent-session-runtime.md",
+          "title": "Agent 会话现场感知与节点一键派发功能设计文档（v0.3 · 防误绑加固）"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-18T04:12:24.525Z",
+      "updatedAt": "2026-12-18T04:12:24.525Z",
+      "statusChangedAt": "2026-12-18T04:12:24.525Z"
+    },
+    {
+      "id": "N11_P1",
+      "parentId": "N11",
+      "type": "task",
+      "title": "P1：活体会话感知、自动绑节点与历史溯源",
+      "status": "done",
+      "description": "落地 ~/.tchain/runtime/ 热态存储与 30 天 JSONL 归档、双端 Hook 归一化与 MCP 嗅探自动绑定、AGY 子 Agent 折叠、僵死回收、tchain hook/hooks CLI、Hub API/SSE 广播，以及工作台卡片/泳道/顶栏状态灯与详情抽屉历史会话 resume 溯源。",
+      "conclusion": "已完成 P1 全栈落地并按 v0.3 防误绑分级规范完成加固，已重启 4377 Hub 生效（构建 5c5b102d3cb2）：\n1. 强弱分级防误绑：引入 BindingRole（primary / referenced / patched）与 BindingState（active / completed / unbound）。仅桌面端首行 > tchain-dispatch: 锚点（dispatch_prompt）、SessionStart 一次性 TCHAIN_DISPATCH_*（dispatch_env）或人工转正（manual）建立 primary + active 强绑定并点亮画布状态灯；PreToolUse 永不建绑，PostToolUse 仅在确认无报错（排除 isError / ok:false / WORKSPACE_AMBIGUOUS）且校验目标工作区存在对应 graphId 后写入 referenced / patched 弱溯源。\n2. 完工自动熄灯：同会话粘贴下一条 tchain-dispatch: 指令、propose_graph_patch 将主节点置 done，或在工作台审批 Patch / 手动操作置 done 时，自动将对应 primary + active 绑定转为 completed 熄灯并保留历史 resume 入口。\n3. 前端三分区交互：ThoughtNode / 泳道严格仅对 primary + active 活跃会话亮灯；InspectorDrawer「执行现场与会话溯源」拆分为「正在执行（解除绑定）」「正在查阅（轻量折叠 + 一键设为正在执行）」「历史会话记录（主执行 / 提交提案 / 曾查阅 + 复制恢复命令 / 移除记录）」。\n4. 验证：全量 45 文件 310 项测试（runtime 专项 13 项覆盖全部 v0.3 防误绑规则）、typecheck 与发布构建通过，.thoughtchain/ 与 .tgraph.json 零污染。",
+      "metrics": [
+        {
+          "label": "自动化测试",
+          "value": "45 文件 / 310 项通过",
+          "tone": "positive"
+        },
+        {
+          "label": "防误绑规范",
+          "value": "v0.3 强弱分级 + 完工熄灯",
+          "tone": "positive"
+        },
+        {
+          "label": "前端构建",
+          "value": "5c5b102d3cb2",
+          "tone": "neutral"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-18T03:33:13.027Z",
+      "updatedAt": "2026-12-18T03:48:42.276Z",
+      "statusChangedAt": "2026-12-18T03:33:13.027Z"
+    },
+    {
+      "id": "N11_P2",
+      "parentId": "N11",
+      "type": "task",
+      "title": "P2：节点一键派发（复制开工指令 + Windows Terminal CLI + 可选 worktree）",
+      "status": "done",
+      "description": "在 InspectorDrawer 非终态节点提供 Split Button：主按钮默认一键复制标准开工指令（compileDispatchPrompt，适配 Codex 桌面端与 Antigravity IDE），下拉菜单支持通过 Windows Terminal（wt.exe）启动 CLI 并注入 TCHAIN_DISPATCH_* 实现 0 秒绑定，附可选 git worktree 物理隔离。",
+      "conclusion": "已完成 P2 节点一键派发全栈落地并重启 4377 Hub 生效（构建 f973833f1331，PID 54752）：\n1. @tchain/core：新增 compileDispatchPrompt(graph, nodeId, options)，生成首行带 > `tchain-dispatch`: `<ws>` / `<graphId>` / `<nodeId>` 锚点的标准开工指令，完整包含四元组、3 条执行约定与可选补充说明，与 P1 hookAdapter 无缝往返解析。\n2. @tchain/server：新增 runtime/dispatcher.ts 与回环限定接口 POST /api/workspaces/:wsId/graphs/:graphId/nodes/:nodeId/dispatch（Zod 校验 + 白名单 CLI 映射 + 非容器/非终态校验）。支持 Windows Terminal（wt.exe）拉起 UTF-8 BOM 自删一次性 .ps1，Base64 传参杜绝命令注入，仅在子进程作用域注入 TCHAIN_DISPATCH_* 并在 finally 清理、剥离 CLAUDECODE/TMUX，无 wt.exe 时降级返回可复制命令与开工指令；支持可选 git worktree 物理隔离（.tchain-worktrees/<ws>/<nodeId> + 分支 tchain/<nodeId>，干净仓库校验与复用提示），并在 SessionStart 捕获 TCHAIN_DISPATCH_WORKTREE 写入 AgentSessionRecord.worktreePath。\n3. @tchain/web：在 InspectorDrawer 非终态叶子节点新增可复用 NodeDispatchButton Split Button（主按钮一键复制开工指令适配 Codex 桌面端与 Antigravity IDE，下拉支持启动 Codex/Claude/AGY CLI、可选 git worktree 隔离、补充指令与降级回退面板），并在会话卡片展示 worktree 标签。\n4. 验证：typecheck、pnpm build 与全量 46 文件 320 项测试全部通过（含新增 dispatch 专项 7 项 + core/web 用例），已重启 4377 Hub 并完成跨会话健康与接口冒烟复检。",
+      "createdAt": "2026-12-18T03:33:13.027Z",
+      "updatedAt": "2026-12-18T04:03:39.267Z",
+      "statusChangedAt": "2026-12-18T04:03:39.267Z"
+    },
+    {
+      "id": "N11_P3",
+      "parentId": "N11",
+      "type": "task",
+      "title": "P3：Patch 审批 done 后下游解锁联动",
+      "status": "done",
+      "description": "在 applyPatchById 复用 buildUnfinishedDag 计算 newlyUnlockedNodes 增量返回，前端在 Patch 审批通过后弹出可关闭解锁提示条，支持一键定位或直接调用 P2 派发下一波下游任务。",
+      "conclusion": "已完成 P3 Patch 审批 done 后下游解锁联动全栈落地并重启 4377 Hub 生效（构建 a447593e0f51，PID 50200）：\n1. @tchain/core：在 unfinishedDag.ts 新增并导出 computeNewlyUnlockedNodes(beforeGraph, afterGraph) 与 NewlyUnlockedNode 类型，复用 buildUnfinishedDag 严格筛选从 waiting / following_active 变为 ready 的非容器未终态叶子节点（覆盖单前置 done、多前置汇合、删阻塞边、容器依赖传递；排除 parked/discarded、已就绪、纯新增无前置与重开节点）。\n2. @tchain/server：在 applyPatchById 锁内基于变更前后图谱计算 newlyUnlockedNodes，并透出至 HTTP POST /api/workspaces/:wsId/graphs/:graphId/patches/:patchId/apply（及 legacy 路由）与 CLI `tchain patch apply` 返回体。\n3. @tchain/web：扩展 api/store 维护 patchUnlockNotice（支持关闭并在切工作区/切图/回退时自动清理）；新增底部画布联动组件 PatchUnlockBanner（汇报模式隐藏，展示期间 Toast 自动上移避让），为每项新解锁下游提供「定位节点」与复用 P2 NodeDispatchButton（支持 menuPlacement=\"up\" / menuAlign=\"right\" 与紧凑样式）一键复制开工指令或启动终端 CLI。\n4. 验证：pnpm build、pnpm typecheck 与全量 49 文件 332 项测试全部通过（含新增 core 6 项 + server 3 项 + web 3 项共 12 项 P3 专项测试），已重启 4377 Hub 并完成跨会话 PID 与健康检查复检。",
+      "metrics": [
+        {
+          "label": "全量测试",
+          "value": "49 文件 / 332 通过 (+12)",
+          "tone": "positive"
+        },
+        {
+          "label": "Hub 构建指纹",
+          "value": "a447593e0f51 (PID 50200)",
+          "tone": "positive"
+        }
+      ],
+      "createdAt": "2026-12-18T03:33:13.027Z",
+      "updatedAt": "2026-12-18T05:35:56.045Z",
+      "statusChangedAt": "2026-12-18T05:35:56.045Z"
+    },
+    {
+      "id": "N12",
+      "parentId": "S5_AI",
+      "type": "milestone",
+      "title": "记住决定「决策记录、联合审阅与跨会话复用」",
+      "description": "目标是让人照常拍板、审一次 Patch。下一位 Agent 只凭节点入口能读到适用的决定、图上是否落实、现实还缺什么证据，并能追溯为什么。\n首版在同一张图里保存依据、决定和验证，复用 Patch 抽屉与节点侧栏。关键操作同组生效，支持仅记录决定。保留外部 Agent 提炼、工作台确定性校验和本机溯源边界。暂不建设全量会话采集、个人画像或独立决策大屏。",
+      "conclusion": "首版已交付。负责人可在一次 Patch 中联合审阅决定和实施组，也可仅记录决定。接手者从节点区分已审约束、执行图缺项与实际证据，并可回查前版和来源。A01～A15、H01～H03 已通过隔离验收。\n首次采纳记录才升级单图。仅保存共享摘要，未建立全量会话采集或原话映射。",
+      "attachments": [
+        {
+          "path": "docs/features/decision-records.md",
+          "title": "N12 · 记住决定「决策记录、联合审阅与跨会话复用」 · 首版规范",
+          "note": "首版已实施并完成隔离验收。第 7 节保留 15 项功能标准与 3 项协作标准。"
+        },
+        {
+          "path": "docs/features/decision-records-p3.md",
+          "title": "P3 决策数据模型与人机交互设计",
+          "note": "含 P1 和 P2 案例、依据/决定/验证的归属，以及 18 项操作的五组选择重放。"
+        },
+        {
+          "path": "docs/features/decision-records-review.md",
+          "title": "N12_REVIEW · 联合审阅与 CLI 选择说明"
+        },
+        {
+          "path": "docs/features/decision-records-context.md",
+          "title": "N12_CONTEXT · 开工与回查契约"
+        },
+        {
+          "path": "docs/testing/n12/README.md",
+          "title": "N12 首版验收报告与独立会话答复",
+          "note": "A01～A15、H01～H03，含脱敏快照、编译结果、应用凭据与差异归因。"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-18T10:24:34.730Z",
+      "updatedAt": "2026-12-18T13:48:31.110Z"
+    },
+    {
+      "id": "N12_SPEC",
+      "parentId": "N12",
+      "type": "decision",
+      "title": "P4 · 编写首版功能规范与验收标准",
+      "status": "done",
+      "description": "从 P1 历史对照、P2 现场纠偏和 P3 交互设计确定首版最小范围、零额外填表的正常流程、受影响操作组和下一次开工读回标准。",
+      "conclusion": "P3 设计方向已确认，P4 已交付 N12 功能规范 v0.1 供评审。规格区分人的决定、图谱应用状态与实际验证证据，明确仅记录时的两种结果和 100 股门槛的联合审阅样本。此处完成仅指规格编写，尚未实现或验收。",
+      "attachments": [
+        {
+          "path": "docs/features/decision-records.md",
+          "title": "N12 · 记住决定「决策记录、联合审阅与跨会话复用」 · 首版规范",
+          "note": "P4 规格已编写，待评审。第 6 节对应实施分支，第 7 节列出 15 项功能验收与 3 项人机协作验收。"
+        },
+        {
+          "path": "docs/features/decision-records-p3.md",
+          "title": "P3 决策数据模型与人机交互设计",
+          "note": "含 P1 和 P2 案例、依据/决定/验证的归属，以及 18 项操作的五组选择重放。"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-18T10:24:34.730Z",
+      "updatedAt": "2026-12-18T13:48:31.110Z",
+      "statusChangedAt": "2026-12-18T10:24:34.730Z"
+    },
+    {
+      "id": "N12_CORE",
+      "parentId": "N12",
+      "type": "task",
+      "title": "记录、实施组与应用凭据的核心规则",
+      "status": "done",
+      "description": "按规范第 3～5 节落实 v1 兼容和首次写入升级、单图三类记录、版本与补录引用、稳定 ID、必需组及可选建议、应用凭据和回退。统一写入前校验，在服务端拒绝半组修改，保留无关项独立应用。先明确审阅与查询共用的数据契约。重点核对 A01～A03、A05～A06、A08～A11、A15。",
+      "conclusion": "P5 已交付 v1 兼容与首条记录升级 v2、单图依据/决定/验证、前版与补录、稳定 ID、必需组与可选建议、应用凭据及回退。预览和服务端落盘共用选择校验，半组与过期替代被拒绝，无关项可独立实施。readDecisions 与 verificationFor 分别提供执行同步状态和分范围证据。\n隔离验证覆盖只记决定后跨案补齐、100 股门槛按两路完成顺序解锁、并发替代、删除目标、归档失败重试、版本回退与会话撤销。新增 19 项专项测试。pnpm build、pnpm typecheck 通过，pnpm test --maxWorkers=3 --minWorkers=1 全量 51 文件 351 项通过。N12 整体验收仍待后续节点。",
+      "attachments": [
+        {
+          "path": "docs/features/decision-records-core.md",
+          "title": "P5 · N12_CORE 提案与读回契约",
+          "note": "审阅与上下文共用的字段、索引、凭据、回退与查询语义。"
+        },
+        {
+          "path": "packages/core/test/decisionRecords.test.ts",
+          "title": "核心测试 · 补录、版本、证据与共享组"
+        },
+        {
+          "path": "packages/server/test/decisionRecords.test.ts",
+          "title": "服务端测试 · 隔离门槛、并发与恢复"
+        }
+      ],
+      "createdAt": "2026-12-18T10:24:34.730Z",
+      "updatedAt": "2026-12-18T11:25:57.262Z",
+      "statusChangedAt": "2026-12-18T11:25:57.262Z"
+    },
+    {
+      "id": "N12_REVIEW",
+      "parentId": "N12",
+      "type": "task",
+      "title": "在现有 Patch 抽屉审决定与关联修改",
+      "status": "done",
+      "description": "按规范第 2、4 节扩展原提案入口和审阅流程。区分用户表态、会外转述、AI 实现建议。支持一次采纳、只记决定、独立暂缓、纠偏替代。UI、HTTP 与 CLI 选择均须通过同一校验，待审文件写入前处理信息边界。重点核对 A04～A10、A13、H01。",
+      "conclusion": "现有 Patch 抽屉可复核来源、前版、组内操作及完整共享内容。支持一并采纳、只记录决定、暂缓建议、纠偏替代及首次升级提示。CLI 增加 --records-only。服务端拒绝半组、过期版本及可识别的敏感输入。\n隔离浏览器实测整案 21/21、暂缓 101 股后 19/21、只写 3 条记录。勾选或取消单条门槛操作会联动全部 10 项。",
+      "attachments": [
+        {
+          "path": "docs/features/decision-records-review.md",
+          "title": "N12_REVIEW · 联合审阅与 CLI 选择说明"
+        },
+        {
+          "path": "packages/web/test/recordPlanReview.test.ts",
+          "title": "联合审阅和选择联动测试"
+        },
+        {
+          "path": "docs/testing/n12/screenshots/review.png",
+          "title": "隔离工作台 · 联合审阅"
+        }
+      ],
+      "createdAt": "2026-12-18T10:24:34.730Z",
+      "updatedAt": "2026-12-18T13:48:31.110Z",
+      "statusChangedAt": "2026-12-18T11:50:05.832Z"
+    },
+    {
+      "id": "N12_CONTEXT",
+      "parentId": "N12",
+      "type": "task",
+      "title": "让下一次开工继承决定并可回查依据",
+      "status": "done",
+      "description": "按规范第 5 节扩展 get_node_context、get_nodes、工作台上下文复制和节点侧栏。默认聚焦本任务的有效约束、待审冲突和验证缺口，点“为什么”查看前版、会后补充、实施和证据。保留派发锚点，不向 Hook 注入内容。重点核对 A06、A11～A14、H02。",
+      "conclusion": "get_node_context、get_nodes、CLI、工作台完整复制和节点侧栏共用记录投影。可按 recordId 展开前版、依据、补录、实施和分范围证据。低预算仍保留分歧数量和定位。无明确会话映射时仅显示项目摘要。\n已验证同名节点跨工作区隔离、报告缺失、汇报过滤与待审跳转，保留 N11 派发锚点。",
+      "attachments": [
+        {
+          "path": "docs/features/decision-records-context.md",
+          "title": "N12_CONTEXT · 开工与回查契约"
+        },
+        {
+          "path": "packages/server/test/decisionContext.test.ts",
+          "title": "跨工作区、MCP 与 HTTP 对照测试"
+        },
+        {
+          "path": "docs/testing/n12/screenshots/evidence.png",
+          "title": "节点侧栏 · 为什么与证据定位"
+        }
+      ],
+      "createdAt": "2026-12-18T10:24:34.730Z",
+      "updatedAt": "2026-12-18T13:48:31.110Z",
+      "statusChangedAt": "2026-12-18T11:50:05.832Z"
+    },
+    {
+      "id": "N12_ACCEPT",
+      "parentId": "N12",
+      "type": "task",
+      "title": "隔离样本重放与新会话盲验",
+      "status": "done",
+      "description": "按规范第 7 节核对 A01～A15、H01～H03。用 P1 事后补录与 P2 三类表态重放，验证半组操作不能使里程碑提前就绪。新会话仅给图和节点，在待审、只记决定、完整应用未验证、补齐证据四种状态下盲验。留存脱敏证据、额外交互计数和回归结果。不得以设计样例代替产品验收。",
+      "conclusion": "A01～A15 与 H01～H03 通过。重放 18 项图操作，三种半组均未写入，任一单路完成不解锁联合验证，两路完成后只解锁联合验证。四个独立会话区分待审、只记录、改图未验证与补齐证据，第五个会话核对财报节点范围。\n构建和类型检查通过，55 个测试文件 367 项通过。证据为隔离模拟样本，未接入真实财报业务。",
+      "attachments": [
+        {
+          "path": "docs/features/decision-records.md",
+          "title": "N12 · 记住决定「决策记录、联合审阅与跨会话复用」 · 首版规范",
+          "note": "首版已实施并完成隔离验收。第 7 节保留 15 项功能标准与 3 项协作标准。"
+        },
+        {
+          "path": "docs/testing/n12/README.md",
+          "title": "N12 首版验收报告与独立会话答复",
+          "note": "A01～A15、H01～H03，含脱敏快照、编译结果、应用凭据与差异归因。"
+        },
+        {
+          "path": "packages/server/test/decisionReplay.test.ts",
+          "title": "P1 和 P2 隔离重放"
+        },
+        {
+          "path": "docs/testing/n12/regression.txt",
+          "title": "全量回归摘要"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-18T10:24:34.730Z",
+      "updatedAt": "2026-12-18T13:48:31.110Z",
+      "statusChangedAt": "2026-12-18T11:50:05.832Z"
+    },
+    {
+      "id": "N13",
+      "parentId": "S5_AI",
+      "type": "task",
+      "title": "理解决定的影响「决策影响分析与一致性复查」",
+      "status": "done",
+      "statusNote": "已按方案 A 收口：L0 四步工作约定与两条交互要求已落地至 TCHAIN_MCP_INSTRUCTIONS（第 8 条），368 项测试、构建与 4377 服务重启复检通过；T1/T2 保留为后续候选，探索重心转向 N14。",
+      "description": "【方向 A 已按方案 A 定案收口】定案一页见 docs/features/decision-impact-review-scope.md，完整研究与两轮盲验见 docs/features/decision-impact-review.md、docs/testing/n13/100-stock-blind-review.md 与 docs/testing/n13/d8-category-blind-ab.md。\n已完成全部交付与验证：\n1. 校准两轮盲验分界并提炼核心原则：“反例可以充分发散，进入 Patch 的内容必须充分收敛”。\n2. 落地最终 L0 工作约定（① 查关联 ② 想反例 ③ 查事实 ④ 做减法 + 静默/单问两条交互要求）至 TCHAIN_MCP_INSTRUCTIONS 第 8 条，不新增 .tgraph.json 字段、新边或新工具。\n3. 暂缓 T1（容器实时进度投影）与 T2（确定性拓扑提示）作为后续候选；通过 D8 反事实重放纠正原假阻塞判断，识别出排期视图（unfinishedDag.ts）与焦点视图（focus.ts）对 parked/discarded 前置的就绪判断不一致，另单列为独立缺陷候选。\n4. 补齐 MCP 握手指令单测并完成全量测试、类型检查、发布构建及 4377 服务重启生效，业务样本发现仅留档不回写。",
+      "conclusion": "已按方案 A 收口（仅落地 L0 工作约定），T1、T2 暂缓保留为后续候选；两轮实验的业务发现仅作 tchain 研究留档，不回写业务图谱。\n- 核心原则：反例可以充分发散，进入 Patch 的内容必须充分收敛。\n- L0 工作约定已落地至 packages/server/src/mcp.ts（TCHAIN_MCP_INSTRUCTIONS 第 8 条）：① 查关联 ② 想反例 ③ 查事实 ④ 做减法；未发现值得改变行动的问题时不汇报整套排查过程；多个未知优先自查，只问最影响当前决策的一个问题。\n- 实证与暂缓依据：两轮真实案例（100 股保留 3 项补充条件无须建新节点；D8 保留 {}/“未分类”与无分类过滤集成候选，撤回 DROP NOT NULL/二期缓存漂移/前端 UI，取消 7 条外围防御追加）已验证 L0 具备可行性，尚需日常使用观察稳定性、遗漏率与打扰成本。T1 无法消除过期手写结论；43 份历史 Patch 频次复测（任意前置变化 18/43、搁置节点依赖边 11/43）表明 T2 现阶段易重复提示，均暂缓。\n- 验证与发布：补齐 MCP 握手指令单元测试，全量 55 文件 368 项测试、类型检查与发布构建（fc6f80af8142）通过，4377 全局 Hub 已重启并跨会话验证线上 MCP 握手返回第 8 条。探索重心可转向 N14。",
+      "attachments": [
+        {
+          "path": "docs/features/decision-impact-review.md",
+          "title": "N13 · 方向 A 研究与首版定案入口",
+          "note": "v1.0 首版定案，先读第 0 节。汇总 61 份历史重放、两轮校准盲验与 L0 落地结论。"
+        },
+        {
+          "path": "docs/features/decision-impact-review-scope.md",
+          "title": "N13 · 首版定案：L0 工作约定、范围边界与不做项（一页）",
+          "note": "已拍板定案（方案 A，仅落地 L0）：含核心原则、四步工作约定与两条交互要求、校准分界、T1/T2 暂缓依据与 6 条不做项。"
+        },
+        {
+          "path": "docs/testing/n13/100-stock-blind-review.md",
+          "title": "100 股冷热启动 · 独立盲验与真实 Patch 对照",
+          "note": "三项验收/预检补充条件保留（失败项放行规则、无新增证据判定、单次篇页上限预检），均无须新建节点；仅作研究留档。"
+        },
+        {
+          "path": "docs/testing/n13/d8-category-blind-ab.md",
+          "title": "D8 公告分类 · 双盲 A/B 对照与裁定",
+          "note": "已完成负责人校准与 D8 反事实重放纠偏：保留 {}/“未分类”核查候选与过滤集成验证候选，撤回已处理/不成立项并取消 7 条外围防御追加。"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-18T13:48:31.110Z",
+      "updatedAt": "2026-12-18T14:27:16.827Z",
+      "statusChangedAt": "2026-12-18T14:27:16.827Z"
+    },
+    {
+      "id": "N14",
+      "parentId": "S5_AI",
+      "type": "milestone",
+      "title": "呈现思维演进「决策脉络与版本对照」",
+      "description": "呈现思维演进「决策脉络与版本对照」：基于 N12 已审记录、应用凭据与历史快照，按四档归因与四种时间呈现版本演变、实际后果与关键取舍，并提供独立脉络视图（view=spine）。日常零录入，遵循“当时决定了什么 / 后来实际发生了什么 / 学到了什么”三层证据边界。",
+      "conclusion": "已完成方案定稿（v0.4）、零代码演进试行与独立盲读（N14_TRIAL）以及共享核心底座 N14_HISTORY（compileDecisionHistory 与应用时 effect 记账已合入主仓库，56 文件 376 项测试通过，4377 Hub 构建 d2b5a5c15111 已重启生效）。待按序推进 N14_SURFACE（侧栏演进 + 周报关键取舍）、N14_SPINE（独立脉络视图 view=spine）与 N14_ACCEPT。",
+      "metrics": [
+        {
+          "label": "主仓库回归",
+          "value": "56 文件 / 376 通过 (+8)",
+          "tone": "positive"
+        },
+        {
+          "label": "Hub 构建",
+          "value": "d2b5a5c15111 (PID 52500)",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/decision-evolution-and-learning.md",
+          "title": "N14–N15 下半场方案稿（v0.4）",
+          "note": "v0.4 方案稿：含负责人四项拍板、Codex 评审修订、N14_TRIAL/N15_TRIAL 结果与 N14_HISTORY 落地状态。"
+        },
+        {
+          "path": "docs/testing/n14/trial-evolution.md",
+          "title": "N14_TRIAL · 零代码演进试行与独立盲读记录",
+          "note": "三例手工版本带、面向领导关键取舍、独立会话盲读（B08 通过）与脉络视图确定性重放。"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-18T13:48:31.110Z",
+      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "N14_SPEC",
+      "parentId": "N14",
+      "type": "decision",
+      "title": "方案定稿与四项拍板（v0.4）",
+      "status": "done",
+      "description": "围绕 N12 底座与 Backlog.md 启发编撰下半场方案，经负责人四项拍板与 Codex 方案评审修订定稿。",
+      "conclusion": "完成 v0.1 → v0.4 方案定稿：纳入负责人四项拍板（先做 N14、个人+工作区两层原则库、独立脉络视图 view=spine、复盘允许显式指定单个会话），并全部采纳 Codex 评审修订（四档归因、应用时 effect 记账、四种时间分栏、三层复盘结构、个人原则输出矩阵守卫与分期采纳凭据）。",
+      "attachments": [
+        {
+          "path": "docs/features/decision-evolution-and-learning.md",
+          "title": "N14–N15 下半场方案稿（v0.4）"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "N14_TRIAL",
+      "parentId": "N14",
+      "type": "task",
+      "title": "零代码演进试行与独立会话盲读",
+      "status": "done",
+      "description": "在真实公告图与 tchain 图上做只读零代码演进试行，并通过独立无上下文子会话验证领导视角盲读（B08）。",
+      "conclusion": "完成零代码演进试行与独立新会话盲读（B08 通过）：产出首展条件、D9 100 股、D10-5 三例版本带与关键取舍简报；提前暴露并校准四处规则（搁置容器保持折叠、口径修订单独计数、依据不跨议题混用、面向领导简报去归因术语）；确定性重放显示公告图 79 → 34 节点、tchain 图 49 → 30 节点。",
+      "attachments": [
+        {
+          "path": "docs/testing/n14/trial-evolution.md",
+          "title": "N14_TRIAL 零代码演进试行与盲读记录"
+        },
+        {
+          "path": "docs/testing/n14/spine-count.mjs",
+          "title": "脉络视图六步规则重放脚本"
+        }
+      ],
+      "createdAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "N14_HISTORY",
+      "parentId": "N14",
+      "type": "task",
+      "title": "决策历程投影与应用时记账底座",
+      "status": "done",
+      "description": "在 @tchain/core 实现决策历程共享纯投影（compileDecisionHistory）与应用时 effect 记账，供 N14 呈现与 N15 线索复用。",
+      "conclusion": "已完成全量合入主仓库并验证生效：\n1. recordSchema / recordPlan：为 Application 与实施组新增向后兼容可选 effect（增删节点/边、状态变化、口径修订、解锁与 hasUngroupedChanges），在 Patch 写锁内逐组计算落盘，旧版 v2 首次写入发 UPGRADE_APPLICATION_EFFECT 提示。\n2. decisionHistory.ts：实现纯函数 compileDecisionHistory，覆盖四档归因（direct/joint/concurrent/undetermined）、四种时间与三栏分桶（拍板/补录/落实且按议题折叠同窗修订）、依据隔离与折叠关联背景、零 Schema 备选推导、reasonStatus 与 basisOnlyEstimates 标记、去重实施效果汇总及只读图历史推断。\n3. 验证：新增 8 项核心单测覆盖 B01/B02/B03/B04/B07/B11/B12/B13 及旧版兼容；主仓库 pnpm build、typecheck 与 56 文件 376 项回归全通过；公告图 50 份快照只读重放准确分离三栏并验证 Q4 视图；4377 Hub 已重启生效（PID 52500，构建 d2b5a5c15111）。",
+      "metrics": [
+        {
+          "label": "新增单测",
+          "value": "8 项通过",
+          "tone": "positive"
+        },
+        {
+          "label": "全量回归",
+          "value": "56 文件 / 376 通过",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "packages/core/src/decisionHistory.ts",
+          "title": "compileDecisionHistory 核心纯投影"
+        },
+        {
+          "path": "packages/core/test/decisionHistory.test.ts",
+          "title": "N14_HISTORY 单元测试（8 项）"
+        },
+        {
+          "path": "docs/testing/n14/replay-history.mjs",
+          "title": "真实公告图 50 份快照只读重放脚本"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "N14_SURFACE",
+      "parentId": "N14",
+      "type": "task",
+      "title": "侧栏「演进」与周报「关键取舍」",
+      "status": "done",
+      "description": "将 compileDecisionHistory 接入节点侧栏「为什么 → 演进」与周报素材「关键取舍」（三栏分列、面向领导措辞规则、冲突优先与预算截断），并用编译器生成的简报重测 B08。",
+      "conclusion": "已完成 N14_SURFACE 全链路实现与验证，并重启 4377 全局 Hub 生效：\n1. Core（decisionHistory / context / activity）：compileContext 在 Inspector 模式（expandDecisions/includeDecisionHistory）下返回同源 decisionHistory；compileActivity / compileWorkspaceActivity 接入 compileDecisionHistory 产出 keyTradeoffs（本周拍板/本周补录/本周落实三栏、每议题严格 ≤2 行、冲突与待同步优先、预算截断保留剩余条数、B11 去重合计、默认 leader 视角零归因术语与缺失/复述理由转「原因未记录」+ reviewCues，可选 agent 视角展示四档归因标签；v1 无记录图完全不输出）。\n2. Server（storage / decisionContext / server / mcp / cli）：新增 loadDecisionHistorySnapshots 与按需快照加载器，打通 HTTP `/context`、`/activity`、`/graphs/:id/activity`、MCP `get_graph_activity`（不新增工具，支持可选 audience）与 CLI `tchain activity`。\n3. Web（NodeDecisionsSection / activity utils）：侧栏「为什么」内嵌「演进」版本带（版本序列、四时间汇总、直接依据隔离与「依据为测算，未实测」提示、推导备选跳转、四档归因徽标与同期快照摘要、默认折叠的关联背景与只读图历史推断；汇报态完全隐藏），周报复制提示在含取舍时附带条数。\n4. 验证与发布：新增核心/服务端/前端单测与集成测试，全量 typecheck 与 58 文件 384 项测试全通过；真实公告图（含 50 份快照）编译器直出简报通过零上下文独立会话 B08 盲读重测；pnpm build 发布构建 0b298155e036 并经 WMI 重启 4377 Hub（PID 60288），跨会话健康检查与实时 Q4/周报 API 核验通过。",
+      "attachments": [
+        {
+          "path": "packages/core/src/activity.ts",
+          "title": "周报「关键取舍」三栏编译、领导措辞守卫与预算截断"
+        },
+        {
+          "path": "packages/web/src/components/NodeDecisionsSection.tsx",
+          "title": "节点侧栏「为什么 → 演进」版本带与折叠关联背景"
+        },
+        {
+          "path": "packages/core/test/decisionSurface.test.ts",
+          "title": "N14_SURFACE 核心单测（B01/B04/B06/B11/B12/B13）"
+        },
+        {
+          "path": "packages/server/test/decisionSurface.test.ts",
+          "title": "N14_SURFACE 侧栏/Markdown/JSON/MCP 三处对照集成测试"
+        },
+        {
+          "path": "docs/testing/n14/surface-b08-retest.md",
+          "title": "B08 编译器简报独立盲读重测与三处对照记录"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-20T13:30:50.832Z",
+      "statusChangedAt": "2026-12-20T13:30:50.832Z"
+    },
+    {
+      "id": "N14_SPINE",
+      "parentId": "N14",
+      "type": "task",
+      "title": "独立「脉络」视图（view=spine）",
+      "status": "todo",
+      "description": "落地独立第四视图「脉络」视图（view=spine），实现六步确定性可见性规则、搁置容器折叠卡、纯执行叶子穿透、角标与投屏安全过滤。",
+      "report": true,
+      "createdAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "N14_ACCEPT",
+      "parentId": "N14",
+      "type": "task",
+      "title": "N14 隔离重放与全流程验收",
+      "status": "todo",
+      "description": "在隔离工作区使用脱敏副本完成 B01～B13 全项验收与编译器简报盲读重测。",
+      "createdAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "N15",
+      "parentId": "S5_AI",
+      "type": "milestone",
+      "title": "从结果中学习「决策复盘与方法论提炼」",
+      "description": "从结果中学习「决策复盘与方法论提炼」：按「客观事件 → 多解释复盘线索 → 负责人确认经验」三层结构运行。复盘由用户主动发起（最多 3 问，允许显式指定单个会话仅产出带轮次摘要）；原则库按工作区/个人两层隔离，满足独立性四条件与反例边界并经门槛验证后才进入开发。",
+      "conclusion": "已完成首轮真实三问复盘试行（N15_TRIAL）：3 问复盘成功补出此前未记录的“包装成接口供量化组试用”交付背景，并直接证伪 AI 对 D10-5 的过度解读；确认 2 条单实例观察（1/2），0 条晋升原则。按 v0.4 门槛暂缓 N15_PRINCIPLES 开发；N15_SIGNALS 待 N14 主体完成后推进，月度纠偏趋势因归档滚动上限暂缓。",
+      "attachments": [
+        {
+          "path": "docs/features/decision-evolution-and-learning.md",
+          "title": "N14–N15 下半场方案稿（v0.4 · 第 4 节）"
+        },
+        {
+          "path": "docs/testing/n15/trial-pruning-retro.md",
+          "title": "N15_TRIAL · 删繁就简真实复盘试行记录",
+          "note": "三问复盘补出量化组接口试用背景、证伪 D10-5 过度解读；0/3 条原则晋升，N15_PRINCIPLES 按门槛暂缓。"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-18T13:48:31.110Z",
+      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "N15_TRIAL",
+      "parentId": "N15",
+      "type": "task",
+      "title": "删繁就简真实三问复盘试行",
+      "status": "done",
+      "description": "按三层结构对公告图删繁就简做一次真实 3 问复盘，产出问题清单、负责人确认与可选补录草稿（不修改业务图）。",
+      "conclusion": "首轮三问复盘完成并留档（未修改业务图）：① 补出关键遗漏背景（最终包装成接口交量化组试用，100 股是试用可用性与零额外扩容工程量的交集），解开首展矛盾；② 负责人确认 D10-5 无深意，直接证伪 AI 过度归纳；③ 确认“启发式锚点散落多文档漂移成隐性承诺”等 2 条单实例观察（1/2），0/3 晋升。验证了三层结构与人确认边界，暂缓 N15_PRINCIPLES。",
+      "attachments": [
+        {
+          "path": "docs/testing/n15/trial-pruning-retro.md",
+          "title": "N15_TRIAL 删繁就简真实复盘试行记录"
+        }
+      ],
+      "createdAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "N15_SIGNALS",
+      "parentId": "N15",
+      "type": "task",
+      "title": "客观事件与多解释复盘线索（N15_SIGNALS）",
+      "status": "todo",
+      "description": "基于 N14_HISTORY 实现 compileOutcomeSignals，仅产出带定位的客观事件与多解释复盘线索（排除 supersedes），不做定性判断或评分。",
+      "createdAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "N15_PRINCIPLES",
+      "parentId": "N15",
+      "type": "task",
+      "title": "两层原则库、晋升与注入（按门槛暂缓）",
+      "status": "parked",
+      "statusNote": "按 v0.4 开发门槛暂缓：首轮 N15_TRIAL 0/3 条候选原则被采纳（2 条观察仅 1/2 独立实例，D10-5 候选已证伪撤回）。须在后续真实复盘中采纳 ≥3 条独立原则并通过独立案例盲验后再唤醒开发。",
+      "description": "两层原则库（工作区 + 个人）、实例独立性四条件校验、个人原则输出矩阵守卫、工作台采纳凭据与晋升/降级机制。",
+      "createdAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "S5_HUB",
+      "parentId": "S5",
+      "type": "option",
+      "title": "多图谱与多工作区枢纽",
+      "description": "围绕单工作区多图谱跨图引用、多活跃工作区统一枢纽（Local Hub）与共享 HTTP MCP 路由的架构演进。",
+      "conclusion": "已完成单工作区多图谱跨图跳转与进度叠加（N3），以及多工作区统一 Local Hub、双级切换与单 MCP 路由（N7）。",
+      "report": true,
+      "createdAt": "2026-12-14T10:13:32.759Z",
+      "updatedAt": "2026-12-14T10:13:32.759Z"
+    },
+    {
+      "id": "N3",
+      "parentId": "S5_HUB",
+      "type": "milestone",
+      "title": "多图谱与跨图跳转引用（Linked Graph）",
+      "status": "done",
+      "description": "梳理单工作区多图谱需求背景与四大组织范式，融合落地节点 linkedGraph 一等字段、跨图低摩擦跳转（门户入口/叶子双击/返回栈/URL 路由/汇报态继承）与父图实时只读进度叠加及背离轻提醒（PRD v1.5）。",
+      "conclusion": "全栈完成 core/server/web/MCP 实现并新增 42 项测试（全量 153 项通过）；12 组内部浏览器端到端验证及用户系统级全屏实测全部通过。",
+      "metrics": [
+        {
+          "label": "新增自动化测试",
+          "value": "42 项（全量 153 通过）",
+          "tone": "positive"
+        },
+        {
+          "label": "端到端验收",
+          "value": "12 组 + 全屏通过",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/multi-graph.md",
+          "title": "多图谱与跨图跳转引用功能规范"
+        },
+        {
+          "path": "docs/testing/multi-graph-2026-12-01/测试报告.md",
+          "title": "Multi-graph 内部浏览器端到端测试报告"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-02T06:08:33.019Z",
+      "updatedAt": "2026-12-02T06:08:33.019Z",
+      "statusChangedAt": "2026-12-02T06:08:33.019Z"
+    },
+    {
+      "id": "N7",
+      "parentId": "S5_HUB",
+      "type": "milestone",
+      "title": "多工作区统一枢纽与单 MCP 路由（Multi-Workspace Hub）",
+      "status": "done",
+      "description": "针对单机多活跃工作区场景下端口记忆、Web 无法切换工作区与 N 套重复 MCP 工具的问题，保持 .tgraph.json 零 Schema 变更，收敛为单一全局本地 Hub（默认 4377）+ Web 顶栏「工作区 / 图谱」双级切换与跨工作区待审 Patch 提醒 + 统一共享 HTTP MCP（/mcp 按 workspace ID/路径精确路由 + list_workspaces + 写前防歧义门禁 + 同端口硬绑定 /w/:wsId/mcp），保留 --isolated 开发自举隔离。",
+      "conclusion": "已完成多工作区统一枢纽与单 MCP 路由全栈实施并提交（commit 7d1a2af），@tchain/core 与 .tgraph.json 零改动：落地 ~/.tchain/ 纯索引注册表（registry.ts）、LRU Watcher 池（workspaceManager.ts）、单实例 Hub 生命周期与优雅停服（hub.ts）、/api/workspaces/* 与统一 Hub SSE（server.ts）、共享 HTTP MCP /mcp 与强隔离 /w/:wsId/mcp（工具数 9→10，新增 list_workspaces 与全工具可选 workspace ID/路径自动注册及写前防歧义门禁）、CLI workspace/hub 子命令与 --isolated 隔离，以及 Web 顶栏「工作区 / 图谱」双级选择器、跨工作区待审角标、汇报态净化与管理弹窗。全量 32 文件 228 项测试、typecheck 与发布构建通过，4377 全局 Hub 已上线托管 tchain / ai-todo / finance-news-flash 3 个工作区；经评估砍掉冗余的 P1/P2 计划项，该里程碑已闭环完成。",
+      "metrics": [
+        {
+          "label": "Commit",
+          "value": "7d1a2af",
+          "tone": "positive"
+        },
+        {
+          "label": "自动化测试",
+          "value": "32 文件 228 项通过",
+          "tone": "positive"
+        },
+        {
+          "label": "MCP 工具",
+          "value": "10 个（9→10）",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/multi-workspace.md",
+          "title": "多工作区统一枢纽与单 MCP 路由功能规范（已实施，PRD v1.9）"
+        },
+        {
+          "path": "docs/思维链决策工作台-PRD.md",
+          "title": "思维链决策工作台 PRD v1.9（修订记录与索引）"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-06T03:39:51.675Z",
+      "updatedAt": "2026-12-06T06:27:23.830Z",
+      "statusChangedAt": "2026-12-06T06:27:23.830Z"
+    },
+    {
+      "id": "S5_PATCH",
+      "parentId": "S5",
+      "type": "option",
+      "title": "Patch 治理与审查体验",
+      "description": "围绕 AI 变更提案生命周期闭环、多待审提案冲突治理、版本回退恢复与精细化差异审查分栏的演进。",
+      "conclusion": "已完成 Patch 生命周期规范与多待审提案治理（N5），以及聚焦差异预览与左侧【变更详情】分栏（N9）。",
+      "report": true,
+      "createdAt": "2026-12-14T10:13:32.759Z",
+      "updatedAt": "2026-12-14T10:13:32.759Z"
+    },
+    {
+      "id": "N5",
+      "parentId": "S5_PATCH",
+      "type": "milestone",
+      "title": "Patch 生命周期规范与多待审提案治理",
+      "status": "done",
+      "description": "针对多轮推进中未审提案反复叠加、旧版易误应用及版本回退后提案未返回待审区的问题，独立收拢 Patch 功能规范（PRD v1.7）并落地四层治理闭环：可替代提案（supersedes / superseded）、节点与边级写时重叠门禁（409 PENDING_PATCH_OVERLAP）、8 工具 MCP 待审可见性、单锁批量驳回及 Web 审阅时序/重叠警示/失效一键清理/标签页标题提醒；保持 .tgraph.json Schema 零变更。",
+      "conclusion": "全链路从真实堆积痛点诊断、四层规范定稿到 P0/P1 落地均已完成（commits c6a704a / 9303dfc）：版本回退自动将被撤销提案恢复至 Patch 区待审，多待审提案通过写时门禁与显式替代保持队列唯一干净。全量 201 项测试（4 workers，新增 27 项）、类型检查、生产构建及 Playwright 浏览器验收全部通过。",
+      "metrics": [
+        {
+          "label": "自动化测试",
+          "value": "新增 27 项（全量 201 通过）",
+          "tone": "positive"
+        },
+        {
+          "label": "MCP 工具数",
+          "value": "8 个（7 只读 + 1 提案）",
+          "tone": "neutral"
+        },
+        {
+          "label": "浏览器验收",
+          "value": "6 项全流程通过",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/patch.md",
+          "title": "Patch 审查、回退同步与多待审提案治理规范（§1–§10）"
+        },
+        {
+          "path": "docs/testing/patch-governance-2026-12-02/README.md",
+          "title": "多待审提案治理验收记录（含截图）"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-03T12:19:35.310Z",
+      "updatedAt": "2026-12-03T12:19:35.310Z",
+      "statusChangedAt": "2026-12-03T12:19:35.310Z"
+    },
+    {
+      "id": "N9",
+      "parentId": "S5_PATCH",
+      "type": "milestone",
+      "title": "Patch 审查差异聚焦预览与【变更详情】分栏",
+      "status": "done",
+      "description": "针对 Patch 审查列表中长文本固定前 48 字盲截断、量化指标/文档仅显示「N 项 → N 项」、点击 #N 误触勾选框且缺少单条操作完整变更详情入口的痛点，优化为：1）勾选框、查看变更详情与画布定位三者交互解耦；2）列表卡片自动聚焦首个实际差异片段并展示结构化变更摘要；3）左侧停靠式【变更详情】分栏完整无截断展示行内/左右精细 Diff、结构化字段及增删节点/连线快照，支持全屏与 Esc 分层退出。",
+      "conclusion": "已完成 Patch 审查差异预览优化与左侧停靠式【变更详情】分栏实施并提交（commit 4a0cb36），零 Schema 变更：新增 patchDiff.ts（行级 + 词/字符级 LCS Diff、聚焦差异片段与 metrics/attachments 结构化对比）、PatchOpDetailPane.tsx（AI 提案与外部修改审查共用，支持行内对比 / 左右对照、复制新值、结构化指标与文档逐项 Diff、上下项翻页、依赖跳转与全屏切换）、升级 PatchReviewDrawer.tsx 与 styles.css（解耦复选框/详情/定位交互），并在 store.ts / App.tsx 落地 reviewDetailOpIndex 生命周期与 Esc 分层退出。同步更新 docs/features/patch.md 与 PRD §7.6，新增 patchDiff.test.ts（9 项测试），全量 39 文件 280 项测试、类型检查、生产构建 9ec836584864 与真实待审提案浏览器实测通过，4377 服务已重启生效。",
+      "metrics": [
+        {
+          "label": "Commit",
+          "value": "4a0cb36",
+          "tone": "neutral"
+        },
+        {
+          "label": "自动化测试",
+          "value": "新增 9 项（全量 39 文件 280 项通过）",
+          "tone": "positive"
+        },
+        {
+          "label": "Schema 变更",
+          "value": "零变更（向后兼容）",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/patch.md",
+          "title": "Patch 审查、变更详情分栏与生命周期规范（§8.2 / §9）"
+        },
+        {
+          "path": "docs/思维链决策工作台-PRD.md",
+          "title": "思维链决策工作台 PRD（§7.6）"
+        }
+      ],
+      "createdAt": "2026-12-14T10:08:39.841Z",
+      "updatedAt": "2026-12-14T10:08:39.841Z",
+      "statusChangedAt": "2026-12-14T10:08:39.841Z"
+    },
+    {
+      "id": "S5_UI",
+      "parentId": "S5",
+      "type": "option",
+      "title": "画布布局、视图与交互体验",
+      "description": "围绕画布自动排版修复、多维布局视图（横向泳道）及 Phase 3 交互与视觉精修的体验演进。",
+      "conclusion": "已完成窄容器标题排版修复（N4）、横向泳道视图（N8）和泳道画布拖动优化（N10）。全图拖动平均更新间隔由 66.1 ms 降至 16.7 ms。Phase 3 体验精修（N2）仍待推进。",
+      "report": true,
+      "createdAt": "2026-12-14T10:13:32.759Z",
+      "updatedAt": "2026-12-16T03:49:15.420Z"
+    },
+    {
+      "id": "N4",
+      "parentId": "S5_UI",
+      "type": "task",
+      "title": "修复窄容器标题被挤压为竖排（FIX-CONTAINER-TITLE-01）",
+      "status": "done",
+      "description": "端到端排查中独立归档的既有布局缺陷：窄容器标题栏空间不足时标题宽度归零、被挤压为逐字竖排，需统筹容器头部徽标/按钮横向空间分配并覆盖三视图。",
+      "conclusion": "FIX-CONTAINER-TITLE-01 已修复并获用户确认完成。容器头部与操作区按需换行，标题保留可读宽度，长 ID 可换行；继续按实际头部高度更新 ELK 留白。内置浏览器三视图 21 组布局与 10 项交互通过，前端类型检查、8 项布局测试及完整发布构建通过。修复代码和说明已暂存，尚未提交；测试报告无需提交或保留。",
+      "metrics": [
+        {
+          "label": "布局验收",
+          "value": "三视图 21 组通过",
+          "tone": "positive"
+        },
+        {
+          "label": "交互验收",
+          "value": "10 项通过",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/fixes/container-title-squeezed.md",
+          "title": "FIX-CONTAINER-TITLE-01 缺陷追踪单"
+        }
+      ],
+      "createdAt": "2026-12-02T06:08:33.019Z",
+      "updatedAt": "2026-12-02T06:08:33.019Z",
+      "statusChangedAt": "2026-12-02T06:08:33.019Z"
+    },
+    {
+      "id": "N8",
+      "parentId": "S5_UI",
+      "type": "milestone",
+      "title": "【布局视图优化】横向泳道视图（任务线×波次网格、悬浮图例与模块折叠）",
+      "status": "done",
+      "description": "【布局视图优化类】针对大型多模块并行图谱在默认 ELK 自由拓扑下节点排布离散、难以直观评估独立任务线数量、进度点与可并行人力规模的痛点，保持 .tgraph.json 零 Schema 变更与零 LLM 调用，新增「横向泳道视图」：行 = 确定性切分的独立任务线泳道（隔离多路汇合与跨模块接驳、保留局部菱形、拆分同模块断开支流并合并孪生兄弟），列 = 左→右拓扑波次（已完成列 + L0 可开工 → Ln），配备默认展开的右上角悬浮图例（并发/关键链指标、悬浮预览、点击独显与定位聚焦）、正交通道走线，以及独立于自由拓扑的模块容器单点/全局折叠与展开能力。",
+      "conclusion": "全栈完成 Core 确定性工作线切分与波次投影（computeTaskLanes）及 Web 2D 横向泳道矩阵布局（swimlaneLayout.ts / SwimlaneNodes.tsx / TaskLaneLegend.tsx / TopBar.tsx / WorkbenchCanvas.tsx / store.ts），已提交 commit 0732c74：顶栏收敛为单一「泳道」按钮（移除试错阶段的独立「任务线」模式及冗余代码），进入泳道默认展开全部任务叶子与右上角悬浮图例卡，支持泳道表头与顶栏「全部折叠/全部展开」独立折叠模块容器（边自动提升、空列自动紧缩、不污染自由拓扑折叠态）。全量 35 个测试文件 244 项测试通过，前端构建 b82c9817cd8e 已发布并重启 4377/4381/4382 服务生效。",
+      "metrics": [
+        {
+          "label": "分类",
+          "value": "布局视图优化类",
+          "tone": "neutral"
+        },
+        {
+          "label": "Commit",
+          "value": "0732c74",
+          "tone": "positive"
+        },
+        {
+          "label": "自动化测试",
+          "value": "35 文件 244 项通过",
+          "tone": "positive"
+        },
+        {
+          "label": "Schema 变更",
+          "value": "零变更（向后兼容）",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/swimlane-view.md",
+          "title": "横向泳道视图（Swimlane View）功能规范（已实施）"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-07T12:15:07.495Z",
+      "updatedAt": "2026-12-07T12:15:07.495Z",
+      "statusChangedAt": "2026-12-07T12:15:07.495Z"
+    },
+    {
+      "id": "N10",
+      "parentId": "S5_UI",
+      "type": "task",
+      "title": "优化泳道画布拖动，减少重复绘制与高亮重算",
+      "status": "done",
+      "description": "全图显示 11 条泳道、43 张卡片和 106 条连线时，拖动平均每 66.12 毫秒才更新一次画布。浏览器重复绘制卡片和连线，鼠标经过其他卡片或悬浮图例还会触发高亮重算。",
+      "conclusion": "已提交 c15d8e4，构建 44590df6031a 已在 4377 服务生效。泳道视口预建合成层，拖动时复用绘制结果并捕获鼠标指针，松开后恢复悬停与清晰缩放。\n本机 Chrome 在 1440 × 900 窗口下交替测试新旧版本各三轮。全图平均更新间隔的中位数从 66.12 ms 降至 16.67 ms，放大后从 61.55 ms 降至 16.87 ms。全图三轮共 237 个间隔，超过 25 ms 的从 231 个降到 0 个。\n295 项自动化测试、全项目类型检查、发布构建和浏览器交互回归均通过。",
+      "metrics": [
+        {
+          "label": "全图更新频率",
+          "value": "约 15 → 60 次/秒",
+          "tone": "positive"
+        },
+        {
+          "label": "全图单轮栅格化耗时",
+          "value": "289.81 → 13.10 ms",
+          "tone": "positive"
+        },
+        {
+          "label": "Commit",
+          "value": "c15d8e4",
+          "tone": "neutral"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "packages/web/src/components/WorkbenchCanvas.tsx",
+          "title": "泳道拖动时捕获鼠标指针"
+        },
+        {
+          "path": "packages/web/src/styles.css",
+          "title": "泳道视口合成层与拖动样式"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-16T03:49:15.420Z",
+      "updatedAt": "2026-12-16T03:49:15.420Z",
+      "statusChangedAt": "2026-12-16T03:49:15.420Z"
+    },
+    {
+      "id": "N16",
+      "parentId": "S5_UI",
+      "type": "task",
+      "title": "修复焦点视图与排期视图对搁置/否决前置的就绪判断不一致",
+      "status": "todo",
+      "statusNote": "N13 反事实重放发现的已有功能独立缺陷，待独立排期修复。",
+      "description": "N13 探索期对 D8 旧图做反事实重放时发现的已有功能独立缺陷：当某前置节点置为 parked 且保留指向下游任务的依赖边时，排期计算（packages/core/src/unfinishedDag.ts 第 251 行）已跳过 parked/discarded 前置并将下游判为就绪，而焦点视图（packages/core/src/focus.ts 第 31 行 isReadyFrontier）仍仅接受 done/active 前置、未将其列为下一步（与同文件第 17 行注释声明跳过 parked/discarded 不一致）。需统一焦点视图与排期视图对 parked/discarded 前置的就绪判断逻辑并补齐单元测试。",
+      "createdAt": "2026-12-18T14:27:16.827Z",
+      "updatedAt": "2026-12-18T14:27:16.827Z",
+      "statusChangedAt": "2026-12-18T14:27:16.827Z"
+    },
+    {
+      "id": "N2",
+      "parentId": "S5_UI",
+      "type": "task",
+      "title": "Phase 3：体验精修",
+      "status": "todo",
+      "description": "按 PRD §10 补齐完整快捷键建图（Tab/Enter/Ctrl+Enter）、Ctrl/Cmd+K 全文检索、幽灵节点 Diff 布局与重排过渡动画、附件健康度角标及深浅色主题。",
+      "attachments": [
+        {
+          "path": "docs/思维链决策工作台-PRD.md",
+          "title": "PRD §10 Phase 3 规划"
+        }
+      ],
+      "report": true
+    }
+  ],
+  "edges": [
+    {
+      "source": "G",
+      "target": "S1"
+    },
+    {
+      "source": "S1",
+      "target": "S2"
+    },
+    {
+      "source": "P1",
+      "target": "X1"
+    },
+    {
+      "source": "P1",
+      "target": "O1"
+    },
+    {
+      "source": "S2",
+      "target": "S3"
+    },
+    {
+      "source": "D1",
+      "target": "X2"
+    },
+    {
+      "source": "D1",
+      "target": "D2"
+    },
+    {
+      "source": "D2",
+      "target": "M1"
+    },
+    {
+      "source": "S3",
+      "target": "S4"
+    },
+    {
+      "source": "T0",
+      "target": "T1"
+    },
+    {
+      "source": "T1",
+      "target": "T2"
+    },
+    {
+      "source": "S4",
+      "target": "S5"
+    },
+    {
+      "source": "I1",
+      "target": "I2",
+      "kind": "depends_on"
+    },
+    {
+      "source": "I3",
+      "target": "I4"
+    },
+    {
+      "source": "N1",
+      "target": "N3"
+    },
+    {
+      "source": "N11_SPEC",
+      "target": "N11_P1",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N11_P1",
+      "target": "N11_P2",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N11_P2",
+      "target": "N11_P3",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N12",
+      "target": "N13"
+    },
+    {
+      "source": "N12_SPEC",
+      "target": "N12_CORE",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N12_CORE",
+      "target": "N12_REVIEW",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N12_CORE",
+      "target": "N12_CONTEXT",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N12_REVIEW",
+      "target": "N12_ACCEPT",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N12_CONTEXT",
+      "target": "N12_ACCEPT",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N13",
+      "target": "N14"
+    },
+    {
+      "source": "N14",
+      "target": "N15"
+    },
+    {
+      "source": "N14_SPEC",
+      "target": "N14_HISTORY",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N14_TRIAL",
+      "target": "N14_HISTORY",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N14_HISTORY",
+      "target": "N14_SURFACE",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N14_HISTORY",
+      "target": "N14_SPINE",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N14_HISTORY",
+      "target": "N15_SIGNALS",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N14_SURFACE",
+      "target": "N14_ACCEPT",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N14_SPINE",
+      "target": "N14_ACCEPT",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N15_TRIAL",
+      "target": "N15_PRINCIPLES",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N15_SIGNALS",
+      "target": "N15_PRINCIPLES",
+      "kind": "depends_on"
+    }
+  ],
+  "records": [
+    {
+      "id": "r_96762f410420ca3fbd0e53ef",
+      "statement": "沿用“通俗短名「功能名」”双命名。依次为 N12 记住决定、N13 理解决定的影响、N14 呈现思维演进、N15 从结果中学习。当前集中探索 N13 的决策影响分析与一致性复查，N14 和 N15 先预建。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "S5_AI",
+          "title": "AI 协作、决策与复盘"
+        }
+      ],
+      "recordedAt": "2026-12-18T13:48:31.110Z",
+      "type": "decision",
+      "topic": "决策辅助产品路线与命名",
+      "scope": "tchain · N12 至 N15",
+      "choice": "accept",
+      "needsChanges": true,
+      "requiredGroups": [
+        {
+          "id": "g_67992e00ebae888489dce382",
+          "goal": "更新 N12 名称和父级摘要，建立 N13 交接任务、N14 和 N15 方向及推进顺序",
+          "recordIds": [
+            "r_96762f410420ca3fbd0e53ef"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r_4c2d221028449ec6d1439cb0",
+      "statement": "两轮隔离盲验（100 股冷热启动、D8 公告分类 A/B 对照）及 61 份历史 Patch 重放验证了 L0 四步复查约定具备可行性，尚需在日常使用中观察其稳定性、遗漏率和打扰成本；43 份历史 Patch 频次复测表明 T2 现阶段易重复提示，T1 无法消除过期手写结论；D8 反事实重放另发现排期视图与焦点视图对搁置/否决前置的就绪判断不一致。",
+      "source": "document",
+      "targets": [
+        {
+          "nodeId": "N13",
+          "title": "理解决定的影响「决策影响分析与一致性复查」"
+        }
+      ],
+      "recordedAt": "2026-12-18T14:27:16.827Z",
+      "type": "basis",
+      "kind": "document"
+    },
+    {
+      "id": "r_bb9bea51739ccd7d97e6509e",
+      "statement": "N13 按方案 A 收口，仅落地 L0 四步工作约定（查关联、想反例、查事实、做减法）与两条交互要求，确立“反例可以充分发散，进入 Patch 的内容必须充分收敛”；T1、T2 暂缓保留为后续候选；两轮实验的业务发现仅作研究留档，不回写业务项目。完成后转向 N14 探索。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "N13",
+          "title": "理解决定的影响「决策影响分析与一致性复查」"
+        },
+        {
+          "nodeId": "S5_AI",
+          "title": "AI 协作、决策与复盘"
+        }
+      ],
+      "recordedAt": "2026-12-18T14:27:16.827Z",
+      "type": "decision",
+      "topic": "N13 首版范围与 L0 工作约定定案",
+      "scope": "tchain · N13",
+      "choice": "accept",
+      "needsChanges": true,
+      "basedOn": [
+        "r_4c2d221028449ec6d1439cb0"
+      ],
+      "reason": "先以轻量化 L0 工作约定在日常使用中验证稳定性、遗漏率与打扰成本，避免提前引入易重复提示或无法消除过期手写结论的工具改造。",
+      "reconsiderWhen": "日常使用中观察到 L0 约定仍存在高频机械漏看或重复手写进度问题，且触发规则已能稳定收敛时，再评估启用 T1 或 T2。",
+      "requiredGroups": [
+        {
+          "id": "g_d20a247c178c58d96180ec03",
+          "goal": "收口 N13 置 done 并同步定案文档附件，更新 N14 状态备注以转向后续探索",
+          "recordIds": [
+            "r_bb9bea51739ccd7d97e6509e"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r_73c4b603e1121f3a28c7bfb6",
+      "statement": "完成 N14 零代码演进试行与独立会话盲读（B08 通过，公告图脉络重放 79 → 34 节点）、Codex 评审修订（四档归因、应用时 effect 记账、三层复盘结构、隐私输出矩阵、分期采纳凭据）以及 N15 删繁就简三问复盘试行（补出量化组接口试用背景、证伪 D10-5 候选、确认 2 条 1/2 独立观察、0/3 条原则晋升）。",
+      "source": "document",
+      "occurredAt": "2026-12-19",
+      "targets": [
+        {
+          "nodeId": "N14",
+          "subtree": true,
+          "title": "呈现思维演进「决策脉络与版本对照」"
+        },
+        {
+          "nodeId": "N15",
+          "subtree": true,
+          "title": "从结果中学习「决策复盘与方法论提炼」"
+        }
+      ],
+      "recordedAt": "2026-12-19T04:24:39.124Z",
+      "type": "basis",
+      "kind": "document"
+    },
+    {
+      "id": "r_2270b38bac9347546b89a6d4",
+      "statement": "下半场先开发 N14 再推进 N15；N14 采用独立「脉络」视图（view=spine）；N15 原则库保留个人级并按输出矩阵与共享输出严格隔离，复盘允许负责人显式指定单个会话（仅产出带轮次摘要，不存原话与会话定位）；按试行结果暂缓 N15_PRINCIPLES 与月度纠偏趋势开发。",
+      "source": "owner",
+      "occurredAt": "2026-12-18",
+      "targets": [
+        {
+          "nodeId": "N14",
+          "subtree": true,
+          "title": "呈现思维演进「决策脉络与版本对照」"
+        },
+        {
+          "nodeId": "N15",
+          "subtree": true,
+          "title": "从结果中学习「决策复盘与方法论提炼」"
+        }
+      ],
+      "recordedAt": "2026-12-19T04:24:39.124Z",
+      "type": "decision",
+      "topic": "N14–N15 下半场范围、视图与复盘边界",
+      "scope": "tchain · N14 至 N15",
+      "choice": "accept",
+      "needsChanges": true,
+      "basedOn": [
+        "r_73c4b603e1121f3a28c7bfb6"
+      ],
+      "reason": "先以共享底座和可见演进视图交付即时价值，通过归因分级、隐私矩阵与独立性门槛避免错误因果归因和 AI 过度归纳方法论。",
+      "reconsiderWhen": "后续真实复盘累计采纳至少 3 条独立原则，并通过独立案例盲验证明原则能减少真实错误建议时，唤醒 N15_PRINCIPLES 开发。",
+      "requiredGroups": [
+        {
+          "id": "g_a74e04271bac9eea68700aed",
+          "goal": "展开 N14 与 N15 阶段结构、记录已完成项并按门槛暂缓原则库开发",
+          "recordIds": [
+            "r_2270b38bac9347546b89a6d4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r_3782bdeb53ded1a5867163ee",
+      "statement": "N14_HISTORY 8 项单测、主仓库全量 56 文件 376 项回归、类型检查、发布构建与公告图 50 份快照只读重放均通过，4377 Hub 已重启验证生效。",
+      "source": "test",
+      "targets": [
+        {
+          "nodeId": "N14",
+          "title": "呈现思维演进「决策脉络与版本对照」"
+        }
+      ],
+      "recordedAt": "2026-12-19T04:24:39.124Z",
+      "type": "observation",
+      "decisionId": "r_2270b38bac9347546b89a6d4",
+      "coverage": "N14_HISTORY 核心投影与应用时记账",
+      "result": "passed",
+      "evidence": {
+        "path": "packages/core/test/decisionHistory.test.ts",
+        "revision": "d2b5a5c15111",
+        "observedAt": "2026-12-19T03:17:00.000Z"
+      }
+    },
+    {
+      "id": "r_bd18a7e69eddaacdb087b9b9",
+      "statement": "N14_SURFACE 全量 58 文件 384 项测试、typecheck、发布构建 0b298155e036、4377 Hub 重启复检（PID 60288）及公告图编译器直出简报独立盲读重测（B08）均通过。",
+      "source": "test",
+      "targets": [
+        {
+          "nodeId": "N14_SURFACE",
+          "title": "侧栏「演进」与周报「关键取舍」"
+        }
+      ],
+      "recordedAt": "2026-12-20T13:30:50.832Z",
+      "type": "observation",
+      "decisionId": "r_2270b38bac9347546b89a6d4",
+      "coverage": "N14_SURFACE 侧栏演进、周报关键取舍与 B08 编译器重测",
+      "result": "passed",
+      "evidence": {
+        "path": "docs/testing/n14/surface-b08-retest.md",
+        "revision": "0b298155e036",
+        "observedAt": "2026-12-20T08:08:15.000Z"
+      }
+    }
+  ],
+  "applications": [
+    {
+      "id": "a_f8385fe04ff76ddcf4aa0908",
+      "patchId": "20261218-214638-codex-n12-n15-n13-8460",
+      "requestId": "tchain-n13-a-direction-20261218-first",
+      "appliedAt": "2026-12-18T13:48:31.110Z",
+      "beforeRev": 19,
+      "selectedIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "recordIds": [
+        "r_96762f410420ca3fbd0e53ef"
+      ],
+      "groups": [
+        {
+          "id": "g_67992e00ebae888489dce382",
+          "kind": "required",
+          "goal": "更新 N12 名称和父级摘要，建立 N13 交接任务、N14 和 N15 方向及推进顺序",
+          "recordIds": [
+            "r_96762f410420ca3fbd0e53ef"
+          ],
+          "opIndices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "addedTargets": [
+            {
+              "nodeId": "N13",
+              "title": "理解决定的影响「决策影响分析与一致性复查」"
+            },
+            {
+              "nodeId": "N14",
+              "title": "呈现思维演进「决策脉络与版本对照」"
+            },
+            {
+              "nodeId": "N15",
+              "title": "从结果中学习「决策复盘与方法论提炼」"
+            }
+          ]
+        },
+        {
+          "id": "g_f863f5a0725a87dbc90c04bb",
+          "kind": "optional",
+          "goal": "修复 N12 审阅与上下文节点的两张验收截图路径",
+          "source": "agent",
+          "recordIds": [
+            "r_96762f410420ca3fbd0e53ef"
+          ],
+          "opIndices": [
+            10,
+            11
+          ],
+          "addedTargets": []
+        }
+      ],
+      "nodeIds": [
+        "N12",
+        "N12_ACCEPT",
+        "N12_CONTEXT",
+        "N12_REVIEW",
+        "N12_SPEC",
+        "N13",
+        "N14",
+        "N15",
+        "S5_AI"
+      ],
+      "edgeKeys": [
+        "N12->N13",
+        "N13->N14",
+        "N14->N15"
+      ],
+      "unlockedNodeIds": []
+    },
+    {
+      "id": "a_15e424f04b5d2e8699dd115c",
+      "patchId": "20261218-222521-antigravity-n13-a-l0-8cce",
+      "requestId": "n13-l0-closeout-20261218",
+      "appliedAt": "2026-12-18T14:27:16.827Z",
+      "beforeRev": 21,
+      "selectedIndices": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "recordIds": [
+        "r_4c2d221028449ec6d1439cb0",
+        "r_bb9bea51739ccd7d97e6509e"
+      ],
+      "groups": [
+        {
+          "id": "g_d20a247c178c58d96180ec03",
+          "kind": "required",
+          "goal": "收口 N13 置 done 并同步定案文档附件，更新 N14 状态备注以转向后续探索",
+          "recordIds": [
+            "r_bb9bea51739ccd7d97e6509e"
+          ],
+          "opIndices": [
+            0,
+            1
+          ],
+          "addedTargets": []
+        },
+        {
+          "id": "g_30923779e0d5d49d4e198d29",
+          "kind": "optional",
+          "goal": "登记焦点视图与排期视图对搁置/否决前置就绪判断不一致的独立缺陷（N16）",
+          "source": "agent",
+          "recordIds": [
+            "r_4c2d221028449ec6d1439cb0"
+          ],
+          "opIndices": [
+            2
+          ],
+          "addedTargets": [
+            {
+              "nodeId": "N16",
+              "title": "修复焦点视图与排期视图对搁置/否决前置的就绪判断不一致"
+            }
+          ]
+        }
+      ],
+      "nodeIds": [
+        "N13",
+        "N14",
+        "N16"
+      ],
+      "edgeKeys": [],
+      "unlockedNodeIds": [
+        "N14"
+      ]
+    },
+    {
+      "id": "a_0cbeaad8f29428c6178a01ae",
+      "patchId": "20261219-111938-antigravity-n14-n14-history-n15-a203",
+      "requestId": "sync-n14-history-and-n15-trial-20261219",
+      "appliedAt": "2026-12-19T04:24:39.124Z",
+      "beforeRev": 22,
+      "selectedIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "recordIds": [
+        "r_73c4b603e1121f3a28c7bfb6",
+        "r_2270b38bac9347546b89a6d4",
+        "r_3782bdeb53ded1a5867163ee"
+      ],
+      "groups": [
+        {
+          "id": "g_a74e04271bac9eea68700aed",
+          "kind": "required",
+          "goal": "展开 N14 与 N15 阶段结构、记录已完成项并按门槛暂缓原则库开发",
+          "recordIds": [
+            "r_2270b38bac9347546b89a6d4"
+          ],
+          "opIndices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19
+          ],
+          "addedTargets": [
+            {
+              "nodeId": "N14_SPEC",
+              "title": "方案定稿与四项拍板（v0.4）"
+            },
+            {
+              "nodeId": "N14_TRIAL",
+              "title": "零代码演进试行与独立会话盲读"
+            },
+            {
+              "nodeId": "N14_HISTORY",
+              "title": "决策历程投影与应用时记账底座"
+            },
+            {
+              "nodeId": "N14_SURFACE",
+              "title": "侧栏「演进」与周报「关键取舍」"
+            },
+            {
+              "nodeId": "N14_SPINE",
+              "title": "独立「脉络」视图（view=spine）"
+            },
+            {
+              "nodeId": "N14_ACCEPT",
+              "title": "N14 隔离重放与全流程验收"
+            },
+            {
+              "nodeId": "N15_TRIAL",
+              "title": "删繁就简真实三问复盘试行"
+            },
+            {
+              "nodeId": "N15_SIGNALS",
+              "title": "客观事件与多解释复盘线索（N15_SIGNALS）"
+            },
+            {
+              "nodeId": "N15_PRINCIPLES",
+              "title": "两层原则库、晋升与注入（按门槛暂缓）"
+            }
+          ],
+          "effect": {
+            "addedNodeIds": [
+              "N14_ACCEPT",
+              "N14_HISTORY",
+              "N14_SPEC",
+              "N14_SPINE",
+              "N14_SURFACE",
+              "N14_TRIAL",
+              "N15_PRINCIPLES",
+              "N15_SIGNALS",
+              "N15_TRIAL"
+            ],
+            "removedNodeIds": [],
+            "addedEdgeKeys": [
+              "N14_HISTORY->N14_SPINE",
+              "N14_HISTORY->N14_SURFACE",
+              "N14_HISTORY->N15_SIGNALS",
+              "N14_SPEC->N14_HISTORY",
+              "N14_SPINE->N14_ACCEPT",
+              "N14_SURFACE->N14_ACCEPT",
+              "N14_TRIAL->N14_HISTORY",
+              "N15_SIGNALS->N15_PRINCIPLES",
+              "N15_TRIAL->N15_PRINCIPLES"
+            ],
+            "removedEdgeKeys": [],
+            "statusChanges": [
+              {
+                "nodeId": "N14",
+                "from": "todo"
+              },
+              {
+                "nodeId": "N15",
+                "from": "todo"
+              }
+            ],
+            "wordingChangedNodeIds": [
+              "N14",
+              "N15"
+            ]
+          }
+        }
+      ],
+      "nodeIds": [
+        "N14",
+        "N14_ACCEPT",
+        "N14_HISTORY",
+        "N14_SPEC",
+        "N14_SPINE",
+        "N14_SURFACE",
+        "N14_TRIAL",
+        "N15",
+        "N15_PRINCIPLES",
+        "N15_SIGNALS",
+        "N15_TRIAL"
+      ],
+      "edgeKeys": [
+        "N14_HISTORY->N14_SPINE",
+        "N14_HISTORY->N14_SURFACE",
+        "N14_HISTORY->N15_SIGNALS",
+        "N14_SPEC->N14_HISTORY",
+        "N14_SPINE->N14_ACCEPT",
+        "N14_SURFACE->N14_ACCEPT",
+        "N14_TRIAL->N14_HISTORY",
+        "N15_SIGNALS->N15_PRINCIPLES",
+        "N15_TRIAL->N15_PRINCIPLES"
+      ],
+      "unlockedNodeIds": [],
+      "effect": {
+        "addedNodeIds": [
+          "N14_ACCEPT",
+          "N14_HISTORY",
+          "N14_SPEC",
+          "N14_SPINE",
+          "N14_SURFACE",
+          "N14_TRIAL",
+          "N15_PRINCIPLES",
+          "N15_SIGNALS",
+          "N15_TRIAL"
+        ],
+        "removedNodeIds": [],
+        "addedEdgeKeys": [
+          "N14_HISTORY->N14_SPINE",
+          "N14_HISTORY->N14_SURFACE",
+          "N14_HISTORY->N15_SIGNALS",
+          "N14_SPEC->N14_HISTORY",
+          "N14_SPINE->N14_ACCEPT",
+          "N14_SURFACE->N14_ACCEPT",
+          "N14_TRIAL->N14_HISTORY",
+          "N15_SIGNALS->N15_PRINCIPLES",
+          "N15_TRIAL->N15_PRINCIPLES"
+        ],
+        "removedEdgeKeys": [],
+        "statusChanges": [
+          {
+            "nodeId": "N14",
+            "from": "todo"
+          },
+          {
+            "nodeId": "N15",
+            "from": "todo"
+          }
+        ],
+        "wordingChangedNodeIds": [
+          "N14",
+          "N15"
+        ],
+        "unlockedNodeIds": [],
+        "hasUngroupedChanges": false
+      }
+    },
+    {
+      "id": "a_9f3957f465b0b65aaa497ed1",
+      "patchId": "20261220-160913-antigravity-n14-surface-b08-c7f3",
+      "requestId": "req_n14_surface_done_20261220",
+      "appliedAt": "2026-12-20T13:30:50.832Z",
+      "beforeRev": 23,
+      "selectedIndices": [
+        0,
+        1
+      ],
+      "recordIds": [
+        "r_bd18a7e69eddaacdb087b9b9"
+      ],
+      "groups": [],
+      "nodeIds": [
+        "N14_SURFACE"
+      ],
+      "edgeKeys": [],
+      "unlockedNodeIds": [],
+      "effect": {
+        "addedNodeIds": [],
+        "removedNodeIds": [],
+        "addedEdgeKeys": [],
+        "removedEdgeKeys": [],
+        "statusChanges": [
+          {
+            "nodeId": "N14_SURFACE",
+            "from": "todo",
+            "to": "done"
+          }
+        ],
+        "wordingChangedNodeIds": [
+          "N14_SURFACE"
+        ],
+        "unlockedNodeIds": [],
+        "hasUngroupedChanges": true
+      }
+    }
+  ]
+}
