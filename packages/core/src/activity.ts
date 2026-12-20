@@ -1,6 +1,20 @@
 import { estimateTokens } from "./context.js";
+import { decisionSources } from "./decisionContext.js";
+import {
+  ATTRIBUTION_LABELS,
+  compileDecisionHistory,
+  type DecisionEffectEntry,
+  type DecisionVersionHistory,
+  type DeduplicatedImplementedSummary,
+  type HistorySnapshotEntry,
+  type ReasonStatus,
+  type SnapshotCoverageInfo,
+  type VerificationSummary,
+  type WindowDecisionEntry
+} from "./decisionHistory.js";
 import { deriveGraph } from "./derive.js";
 import { computeFocus } from "./focus.js";
+import type { GraphRecord } from "./recordSchema.js";
 import type { Attachment, Graph, Metric, Node, Status } from "./schema.js";
 
 const DEFAULT_TIME_RANGE_HINT =
@@ -26,6 +40,8 @@ export interface ActivityWindow {
   tzOffsetMinutes: number;
 }
 
+export type ActivityAudience = "leader" | "agent";
+
 export interface CompileActivityOptions {
   since?: string;
   until?: string;
@@ -34,6 +50,70 @@ export interface CompileActivityOptions {
   format?: "md" | "json";
   maxTokens?: number;
   includeNext?: boolean;
+  /** Wording mode for key tradeoffs: "leader" (default, no attribution jargon) or "agent" (includes attribution tiers). */
+  audience?: ActivityAudience;
+  /** Optional retained history snapshots for decision evolution & concurrent diff checks. */
+  snapshots?: readonly HistorySnapshotEntry[];
+  snapshotCoverage?: SnapshotCoverageInfo;
+  fileExists?: (path: string) => boolean;
+}
+
+export interface ActivityTradeoffReviewCue {
+  kind: "missing_or_restatement_reason";
+  decisionId: string;
+  topic: string;
+  reasonStatus: "missing" | "restatement";
+  message: string;
+}
+
+export interface ActivityKeyTradeoffItem {
+  topicKey: string;
+  topic: string;
+  scope: string;
+  decisionId: string;
+  versionNumber: number;
+  changeKind: "new" | "revised" | "rejected";
+  source: GraphRecord["source"];
+  statement: string;
+  previousStatement?: string;
+  choice: "accept" | "reject";
+  needsChanges: boolean;
+  sync: DecisionVersionHistory["sync"];
+  hasConflict: boolean;
+  occurredAt?: string;
+  recordedAt: string;
+  implementedAt?: string;
+  reason?: string;
+  reasonStatus: ReasonStatus;
+  reasonText: string;
+  basisOnlyEstimates: boolean;
+  effectText: string;
+  verificationText: string;
+  effects: DecisionEffectEntry[];
+  verification: VerificationSummary;
+}
+
+export interface ActivityKeyTradeoffs {
+  audience: ActivityAudience;
+  counts: {
+    decided: number;
+    backfilled: number;
+    implemented: number;
+    total: number;
+    conflictOrPending: number;
+  };
+  buckets: {
+    decided: ActivityKeyTradeoffItem[];
+    backfilled: ActivityKeyTradeoffItem[];
+    implemented: ActivityKeyTradeoffItem[];
+  };
+  truncatedCounts: {
+    decided: number;
+    backfilled: number;
+    implemented: number;
+  };
+  deduplicatedEffects: DeduplicatedImplementedSummary;
+  reviewCues: ActivityTradeoffReviewCue[];
 }
 
 export interface ActivityNodeItem {
@@ -81,6 +161,7 @@ export interface CompiledActivityData {
     ongoingActiveUntouched: ActivityNodeItem[];
     nextReady: ActivityNodeItem[];
   };
+  keyTradeoffs?: ActivityKeyTradeoffs;
   truncatedSections: string[];
 }
 
@@ -114,6 +195,15 @@ export interface CompiledWorkspaceActivityResult {
 
 export interface CompileWorkspaceActivityOptions extends CompileActivityOptions {
   skippedGraphs?: SkippedGraphNotice[];
+  snapshotsByGraph?: Readonly<
+    Record<
+      string,
+      {
+        snapshots: readonly HistorySnapshotEntry[];
+        snapshotCoverage?: SnapshotCoverageInfo;
+      }
+    >
+  >;
 }
 
 const DAY_MS = 86_400_000;
@@ -421,10 +511,423 @@ function sortAscByEventAtUntouched(
   });
 }
 
+const CHANGE_KIND_LABELS: Record<WindowDecisionEntry["changeKind"], string> = {
+  new: "新立",
+  revised: "修订",
+  rejected: "否决"
+};
+
+function collapseSingleLine(raw: string): string {
+  return raw.replace(/\s*\r?\n\s*/g, " ").replace(/\s{2,}/g, " ").trim();
+}
+
+function shortenTitle(title: string, maxLen = 24): string {
+  const clean = collapseSingleLine(title);
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1)}…`;
+}
+
+function describeNodeRef(nodeId: string, nodeMap: ReadonlyMap<string, Node>): string {
+  const node = nodeMap.get(nodeId);
+  if (!node) return nodeId;
+  return `${nodeId}（${shortenTitle(node.title)}）`;
+}
+
+function formatDateTag(raw: string, tzOffsetMinutes: number): string {
+  const trimmed = raw.trim();
+  if (/^\d{4}(?:-\d{2}){0,2}$/.test(trimmed)) return trimmed;
+  return formatLocalDate(trimmed, tzOffsetMinutes);
+}
+
+function formatVerificationText(
+  verification: VerificationSummary,
+  basisOnlyEstimates: boolean
+): string {
+  const covList = verification.coverages
+    .map((c) => collapseSingleLine(c.coverage))
+    .filter(Boolean)
+    .slice(0, 2)
+    .join("、");
+  let base: string;
+  switch (verification.status) {
+    case "unseen":
+      base = "未见证据";
+      break;
+    case "passed":
+      base = covList ? `已通过（${covList}）` : "已通过";
+      break;
+    case "failed":
+      base = covList ? `未通过（${covList}）` : "未通过";
+      break;
+    case "insufficient":
+      base = covList ? `证据不足（${covList}）` : "证据不足";
+      break;
+    case "missing":
+      base = "证据文件缺失，待核对";
+      break;
+    case "conflict":
+      base = "验证结果冲突，待核对";
+      break;
+    default:
+      base = covList ? `部分验证（${covList}）` : "部分验证";
+      break;
+  }
+  return basisOnlyEstimates ? `${base}（依据为测算，未实测）` : base;
+}
+
+function summarizeAggregatedChanges(
+  agg: {
+    addedNodeIds: Set<string>;
+    removedNodeIds: Set<string>;
+    addedEdgeKeys: Set<string>;
+    removedEdgeKeys: Set<string>;
+    statusChangedNodeIds: Set<string>;
+    wordingChangedNodeIds: Set<string>;
+  },
+  nodeMap: ReadonlyMap<string, Node>,
+  opts: { leaderStyle: boolean; pastTense: boolean }
+): string[] {
+  const parts: string[] = [];
+  const addedNodes = [...agg.addedNodeIds].sort();
+  const removedNodes = [...agg.removedNodeIds].sort();
+  const verbPrefix = opts.pastTense ? "已" : "";
+
+  // Detect gate insertion pattern: newly added node wired as predecessor of an existing node (e.g. Q_VERIFY_100 -> Q4).
+  const explainedAddedNodes = new Set<string>();
+  if (addedNodes.length > 0 && addedNodes.length <= 2 && agg.addedEdgeKeys.size > 0) {
+    for (const addedId of addedNodes) {
+      const dependents: string[] = [];
+      for (const key of agg.addedEdgeKeys) {
+        const sep = key.indexOf("->");
+        if (sep < 0) continue;
+        const src = key.slice(0, sep);
+        const dst = key.slice(sep + 2);
+        if (src === addedId && !agg.addedNodeIds.has(dst)) {
+          dependents.push(dst);
+        }
+      }
+      if (dependents.length > 0 && dependents.length <= 2) {
+        explainedAddedNodes.add(addedId);
+        const depLabel = dependents.map((id) => describeNodeRef(id, nodeMap)).join("、");
+        parts.push(
+          `${verbPrefix}新增 ${describeNodeRef(addedId, nodeMap)}，${depLabel}现已前置依赖它`
+        );
+      }
+    }
+  }
+
+  const remainingAdded = addedNodes.filter((id) => !explainedAddedNodes.has(id));
+  if (remainingAdded.length > 0) {
+    if (remainingAdded.length <= 2) {
+      parts.push(
+        `${verbPrefix}新增 ${remainingAdded.map((id) => describeNodeRef(id, nodeMap)).join("、")}`
+      );
+    } else {
+      parts.push(`${verbPrefix}新增 ${remainingAdded.length} 个节点`);
+    }
+  }
+
+  if (removedNodes.length > 0) {
+    if (removedNodes.length <= 2) {
+      parts.push(`${verbPrefix}删除 ${removedNodes.join("、")}`);
+    } else {
+      parts.push(`${verbPrefix}删除 ${removedNodes.length} 个节点`);
+    }
+  }
+
+  if (
+    explainedAddedNodes.size === 0 &&
+    (agg.addedEdgeKeys.size > 0 || agg.removedEdgeKeys.size > 0)
+  ) {
+    if (opts.leaderStyle) {
+      parts.push(`调整了 ${agg.addedEdgeKeys.size + agg.removedEdgeKeys.size} 处前置依赖`);
+    } else if (agg.addedEdgeKeys.size > 0 && agg.removedEdgeKeys.size > 0) {
+      parts.push(`调整连线（+${agg.addedEdgeKeys.size}/-${agg.removedEdgeKeys.size}）`);
+    } else if (agg.addedEdgeKeys.size > 0) {
+      parts.push(`新增 ${agg.addedEdgeKeys.size} 条连线`);
+    } else {
+      parts.push(`移除 ${agg.removedEdgeKeys.size} 条连线`);
+    }
+  }
+
+  if (agg.statusChangedNodeIds.size > 0) {
+    parts.push(`状态变更 ${agg.statusChangedNodeIds.size} 处`);
+  }
+
+  if (agg.wordingChangedNodeIds.size > 0) {
+    // In leader mode, if we already described a clear structural gate change, skip noisy secondary wording count unless no other detail exists.
+    if (!opts.leaderStyle || parts.length === 0) {
+      parts.push(`口径修订 ${agg.wordingChangedNodeIds.size} 处`);
+    }
+  }
+
+  return parts;
+}
+
+function aggregateEffectEntries(entries: readonly DecisionEffectEntry[]) {
+  const addedNodeIds = new Set<string>();
+  const removedNodeIds = new Set<string>();
+  const addedEdgeKeys = new Set<string>();
+  const removedEdgeKeys = new Set<string>();
+  const statusChangedNodeIds = new Set<string>();
+  const wordingChangedNodeIds = new Set<string>();
+  const unlockedNodeIds = new Set<string>();
+
+  for (const e of entries) {
+    for (const id of e.effect.addedNodeIds) addedNodeIds.add(id);
+    for (const id of e.effect.removedNodeIds) removedNodeIds.add(id);
+    for (const k of e.effect.addedEdgeKeys) addedEdgeKeys.add(k);
+    for (const k of e.effect.removedEdgeKeys) removedEdgeKeys.add(k);
+    for (const sc of e.effect.statusChanges) statusChangedNodeIds.add(sc.nodeId);
+    for (const id of e.effect.wordingChangedNodeIds) wordingChangedNodeIds.add(id);
+    for (const id of e.effect.unlockedNodeIds) unlockedNodeIds.add(id);
+  }
+
+  return {
+    addedNodeIds,
+    removedNodeIds,
+    addedEdgeKeys,
+    removedEdgeKeys,
+    statusChangedNodeIds,
+    wordingChangedNodeIds,
+    unlockedNodeIds
+  };
+}
+
+function formatTradeoffEffectText(
+  entry: WindowDecisionEntry,
+  nodeMap: ReadonlyMap<string, Node>,
+  audience: ActivityAudience
+): string {
+  if (entry.effects.length === 0) {
+    if (entry.sync === "pending") return "执行图待同步";
+    if (!entry.needsChanges) return "无需改图";
+    return "暂无图变化记录";
+  }
+
+  const implGroupEffects = entry.effects.filter(
+    (e) => e.countsAsImplemented && e.scope === "group"
+  );
+  const implUnlockEffects = entry.effects.filter(
+    (e) => e.countsAsImplemented && e.scope === "unlock"
+  );
+  const snapshotEffects = entry.effects.filter((e) => e.scope === "snapshot");
+  const unattributedUnlockEffects = entry.effects.filter(
+    (e) => !e.countsAsImplemented && e.scope === "unlock"
+  );
+  const undeterminedEffects = entry.effects.filter((e) => e.attribution === "undetermined");
+
+  const segments: string[] = [];
+
+  if (implGroupEffects.length > 0) {
+    const agg = aggregateEffectEntries(implGroupEffects);
+    const parts = summarizeAggregatedChanges(agg, nodeMap, {
+      leaderStyle: audience === "leader",
+      pastTense: true
+    });
+    const body = parts.length > 0 ? parts.join("、") : "已落实实施组";
+    if (audience === "agent") {
+      const tiers = [...new Set(implGroupEffects.map((e) => ATTRIBUTION_LABELS[e.attribution]))].join("/");
+      segments.push(`[${tiers}] ${body}`);
+    } else {
+      segments.push(body);
+    }
+  }
+
+  if (implUnlockEffects.length > 0) {
+    const agg = aggregateEffectEntries(implUnlockEffects);
+    const count = agg.unlockedNodeIds.size;
+    const isJoint = implUnlockEffects.some((e) => e.attribution === "joint");
+    if (count > 0) {
+      if (audience === "agent") {
+        const tier = isJoint ? ATTRIBUTION_LABELS.joint : ATTRIBUTION_LABELS.direct;
+        segments.push(
+          `[${tier}] ${isJoint ? `本批共同解锁 ${count} 个任务` : `解锁 ${count} 个任务`}`
+        );
+      } else {
+        segments.push(isJoint ? `本批共同解锁 ${count} 个任务` : `解锁 ${count} 个任务`);
+      }
+    }
+  }
+
+  if (snapshotEffects.length > 0) {
+    const agg = aggregateEffectEntries(snapshotEffects);
+    const parts = summarizeAggregatedChanges(agg, nodeMap, {
+      leaderStyle: audience === "leader",
+      pastTense: false
+    });
+    const body = parts.length > 0 ? parts.join("、") : "存在关联图变更";
+    if (audience === "agent") {
+      const revs = snapshotEffects
+        .map((e) => e.snapshotRange)
+        .filter((r): r is { fromRev: number; toRev: number } => Boolean(r));
+      const rangeTag =
+        revs.length > 0
+          ? ` 快照 ${Math.min(...revs.map((r) => r.fromRev))}→${Math.max(...revs.map((r) => r.toRev))}`
+          : "";
+      segments.push(`[${ATTRIBUTION_LABELS.concurrent}，未计入实施效果]${rangeTag}：${body}`);
+    } else {
+      // Leader mode: describe current state without attribution jargon or causal phrasing (B13).
+      segments.push(`图上现状：${body}`);
+    }
+  }
+
+  if (unattributedUnlockEffects.length > 0) {
+    const agg = aggregateEffectEntries(unattributedUnlockEffects);
+    const count = agg.unlockedNodeIds.size;
+    if (count > 0) {
+      if (audience === "agent") {
+        segments.push(`[${ATTRIBUTION_LABELS.concurrent}，含未归组修改] 解锁 ${count} 个任务`);
+      } else {
+        segments.push(`图上另有 ${count} 个任务已就绪`);
+      }
+    }
+  }
+
+  if (segments.length === 0 && undeterminedEffects.length > 0) {
+    if (audience === "agent") {
+      segments.push(
+        `[${ATTRIBUTION_LABELS.undetermined}] ${undeterminedEffects[0]?.note ?? "未找到可核对的图变化"}`
+      );
+    } else {
+      segments.push("暂未查到对应图变化记录");
+    }
+  }
+
+  return segments.length > 0 ? segments.join("；") : "暂无图变化记录";
+}
+
+function buildKeyTradeoffs(
+  graph: Graph,
+  derived: ReturnType<typeof deriveGraph>,
+  window: ActivityWindow,
+  options: {
+    audience: ActivityAudience;
+    snapshots?: readonly HistorySnapshotEntry[];
+    snapshotCoverage?: SnapshotCoverageInfo;
+    fileExists?: (path: string) => boolean;
+  }
+): ActivityKeyTradeoffs | undefined {
+  // B01: v1 graph or graph without decision records -> omit keyTradeoffs entirely.
+  if (graph.schemaVersion === 1 || !graph.records?.some((r) => r.type === "decision")) {
+    return undefined;
+  }
+
+  const history = compileDecisionHistory(graph, {
+    snapshots: options.snapshots,
+    snapshotCoverage: options.snapshotCoverage,
+    fileExists: options.fileExists,
+    window: {
+      sinceIso: window.sinceIso,
+      untilIso: window.untilIso,
+      tzOffsetMinutes: window.tzOffsetMinutes
+    }
+  });
+
+  const wb = history.windowBuckets;
+  if (!history.hasDecisionHistory || !wb) return undefined;
+
+  const total = wb.decided.length + wb.backfilled.length + wb.implemented.length;
+  if (total === 0) return undefined;
+
+  const cueByDecisionId = new Map<string, ActivityTradeoffReviewCue>();
+
+  const toItem = (entry: WindowDecisionEntry): ActivityKeyTradeoffItem => {
+    const reasonText =
+      entry.reasonStatus === "present" && entry.reason?.trim()
+        ? collapseSingleLine(entry.reason)
+        : "原因未记录";
+    if (
+      (entry.reasonStatus === "missing" || entry.reasonStatus === "restatement") &&
+      !cueByDecisionId.has(entry.decisionId)
+    ) {
+      cueByDecisionId.set(entry.decisionId, {
+        kind: "missing_or_restatement_reason",
+        decisionId: entry.decisionId,
+        topic: entry.topic,
+        reasonStatus: entry.reasonStatus,
+        message:
+          entry.reasonStatus === "restatement"
+            ? `「${entry.topic}」理由仅复述变化，建议复盘补充真实拍板原因`
+            : `「${entry.topic}」未记录拍板理由，建议复盘补充`
+      });
+    }
+
+    return {
+      topicKey: entry.topicKey,
+      topic: entry.topic,
+      scope: entry.scope,
+      decisionId: entry.decisionId,
+      versionNumber: entry.versionNumber,
+      changeKind: entry.changeKind,
+      source: entry.source,
+      statement: collapseSingleLine(entry.statement),
+      ...(entry.previousStatement
+        ? { previousStatement: collapseSingleLine(entry.previousStatement) }
+        : {}),
+      choice: entry.choice,
+      needsChanges: entry.needsChanges,
+      sync: entry.sync,
+      hasConflict: entry.hasConflict,
+      ...(entry.occurredAt ? { occurredAt: entry.occurredAt } : {}),
+      recordedAt: entry.recordedAt,
+      ...(entry.implementedAt ? { implementedAt: entry.implementedAt } : {}),
+      ...(entry.reason ? { reason: entry.reason } : {}),
+      reasonStatus: entry.reasonStatus,
+      reasonText,
+      basisOnlyEstimates: entry.basisOnlyEstimates,
+      effectText: formatTradeoffEffectText(entry, derived.nodeMap, options.audience),
+      verificationText: formatVerificationText(entry.verification, entry.basisOnlyEstimates),
+      effects: entry.effects,
+      verification: entry.verification
+    };
+  };
+
+  const decided = wb.decided.map(toItem);
+  const backfilled = wb.backfilled.map(toItem);
+  const implemented = wb.implemented.map(toItem);
+
+  const conflictOrPendingIds = new Set<string>();
+  for (const item of [...decided, ...backfilled, ...implemented]) {
+    if (item.hasConflict || item.sync === "pending") {
+      conflictOrPendingIds.add(item.decisionId);
+    }
+  }
+
+  return {
+    audience: options.audience,
+    counts: {
+      decided: decided.length,
+      backfilled: backfilled.length,
+      implemented: implemented.length,
+      total,
+      conflictOrPending: conflictOrPendingIds.size
+    },
+    buckets: {
+      decided,
+      backfilled,
+      implemented
+    },
+    truncatedCounts: {
+      decided: 0,
+      backfilled: 0,
+      implemented: 0
+    },
+    deduplicatedEffects: wb.deduplicatedEffects,
+    reviewCues: [...cueByDecisionId.values()]
+  };
+}
+
 function buildActivityData(
   graph: Graph,
   window: ActivityWindow,
-  includeNext: boolean
+  includeNext: boolean,
+  tradeoffOpts: {
+    audience: ActivityAudience;
+    snapshots?: readonly HistorySnapshotEntry[];
+    snapshotCoverage?: SnapshotCoverageInfo;
+    fileExists?: (path: string) => boolean;
+  }
 ): CompiledActivityData {
   const derived = deriveGraph(graph);
   const focus = computeFocus(graph);
@@ -604,6 +1107,8 @@ function buildActivityData(
     (item) => item.effectiveStatus === "discarded" || item.status === "discarded"
   ).length;
 
+  const keyTradeoffs = buildKeyTradeoffs(graph, derived, window, tradeoffOpts);
+
   return {
     graphId: graph.id,
     graphTitle: graph.title,
@@ -632,6 +1137,7 @@ function buildActivityData(
       ongoingActiveUntouched: sortedOngoingActive,
       nextReady: nextReadyItems
     },
+    ...(keyTradeoffs ? { keyTradeoffs } : {}),
     truncatedSections: []
   };
 }
@@ -730,6 +1236,136 @@ function appendNodeDetails(
   else if (item.conclusion) lines.push(`${indent}- 结论：${item.conclusion}`);
 }
 
+function formatDeduplicatedTotalsSummary(summary: DeduplicatedImplementedSummary): string | null {
+  if (summary.entries.length === 0) return null;
+  const t = summary.totals;
+  const parts: string[] = [];
+  if (t.addedNodeIds.length > 0) parts.push(`新增 ${t.addedNodeIds.length} 个节点`);
+  if (t.removedNodeIds.length > 0) parts.push(`删除 ${t.removedNodeIds.length} 个节点`);
+  if (t.addedEdgeKeys.length > 0 || t.removedEdgeKeys.length > 0) {
+    parts.push(`连线变更 +${t.addedEdgeKeys.length}/-${t.removedEdgeKeys.length}`);
+  }
+  if (t.statusChangedNodeIds.length > 0) parts.push(`状态变更 ${t.statusChangedNodeIds.length} 处`);
+  if (t.wordingChangedNodeIds.length > 0) parts.push(`口径修订 ${t.wordingChangedNodeIds.length} 处`);
+  if (t.unlockedNodeIds.length > 0) parts.push(`解锁 ${t.unlockedNodeIds.length} 个任务`);
+  return parts.length > 0 ? parts.join("、") : null;
+}
+
+function renderTradeoffBucket(
+  lines: string[],
+  subHeadingPrefix: "###" | "####",
+  label: string,
+  bucketKind: "decided" | "backfilled" | "implemented",
+  items: readonly ActivityKeyTradeoffItem[],
+  totalCount: number,
+  truncatedCount: number,
+  tz: number,
+  audience: ActivityAudience
+): void {
+  lines.push(`${subHeadingPrefix} ${label}（${formatSectionCount(items.length, totalCount)}）`);
+  if (items.length === 0 && truncatedCount === 0) {
+    lines.push("- （无）");
+    lines.push("");
+    return;
+  }
+  const effectLabel = audience === "agent" ? "后果" : "影响";
+  for (const item of items) {
+    const changeLabel = CHANGE_KIND_LABELS[item.changeKind];
+    const sourceLabel = decisionSources[item.source];
+    let datePart: string;
+    if (bucketKind === "decided") {
+      datePart = item.occurredAt ? `${formatDateTag(item.occurredAt, tz)} 拍板` : `${formatLocalDate(item.recordedAt, tz)} 拍板`;
+    } else if (bucketKind === "backfilled") {
+      const occurredPart = item.occurredAt
+        ? `${formatDateTag(item.occurredAt, tz)} 拍板，`
+        : "拍板日期待补，";
+      datePart = `${occurredPart}${formatLocalDate(item.recordedAt, tz)} 补录`;
+    } else {
+      const occurredPart = item.occurredAt ? `${formatDateTag(item.occurredAt, tz)} 拍板，` : "";
+      const implDate = item.implementedAt ? formatLocalDate(item.implementedAt, tz) : formatLocalDate(item.recordedAt, tz);
+      datePart = `${occurredPart}${implDate} 落实`;
+    }
+
+    const tags: string[] = [];
+    if (item.hasConflict) tags.push("⚠ 冲突");
+    else if (item.sync === "pending") tags.push("待同步");
+    if (item.basisOnlyEstimates) tags.push("依据为测算，未实测");
+    const tagStr = tags.length > 0 ? ` ${tags.map((t) => `\`[${t}]\``).join(" ")}` : "";
+
+    const scopeStr = item.scope ? `（${collapseSingleLine(item.scope)}）` : "";
+    // Strictly max 2 lines per topic (B06): Line 1 = header + statement; Line 2 = reason | effect | verification.
+    lines.push(
+      `- **[${changeLabel}] ${collapseSingleLine(item.topic)}**${scopeStr} \`[${sourceLabel} · ${datePart}]\`${tagStr}：${item.statement}`
+    );
+    lines.push(
+      `  - 理由：${item.reasonText} ｜ ${effectLabel}：${item.effectText} ｜ 验证：${item.verificationText}`
+    );
+  }
+  if (truncatedCount > 0) {
+    lines.push(`- …其余 ${truncatedCount} 条已按预算折叠`);
+  }
+  lines.push("");
+}
+
+function renderKeyTradeoffsSection(
+  lines: string[],
+  kt: ActivityKeyTradeoffs,
+  headingPrefix: "##" | "###",
+  tz: number
+): void {
+  const subPrefix: "###" | "####" = headingPrefix === "##" ? "###" : "####";
+  lines.push(
+    `${headingPrefix} 关键取舍（拍板 ${kt.counts.decided} / 补录 ${kt.counts.backfilled} / 落实 ${kt.counts.implemented}）`
+  );
+  lines.push("");
+
+  renderTradeoffBucket(
+    lines,
+    subPrefix,
+    "本周拍板",
+    "decided",
+    kt.buckets.decided,
+    kt.counts.decided,
+    kt.truncatedCounts.decided,
+    tz,
+    kt.audience
+  );
+  renderTradeoffBucket(
+    lines,
+    subPrefix,
+    "本周补录",
+    "backfilled",
+    kt.buckets.backfilled,
+    kt.counts.backfilled,
+    kt.truncatedCounts.backfilled,
+    tz,
+    kt.audience
+  );
+  renderTradeoffBucket(
+    lines,
+    subPrefix,
+    "本周落实",
+    "implemented",
+    kt.buckets.implemented,
+    kt.counts.implemented,
+    kt.truncatedCounts.implemented,
+    tz,
+    kt.audience
+  );
+
+  const dedupSummary = formatDeduplicatedTotalsSummary(kt.deduplicatedEffects);
+  if (dedupSummary) {
+    lines.push(`- **本区间落实合计（去重）**：${dedupSummary}`);
+    lines.push("");
+  }
+
+  if (kt.reviewCues.length > 0) {
+    const cueLabels = kt.reviewCues.map((c) => `「${collapseSingleLine(c.topic)}」原因未记录`).join("、");
+    lines.push(`- **待补复盘线索（${kt.reviewCues.length}）**：${cueLabels}`);
+    lines.push("");
+  }
+}
+
 function renderGraphSections(
   lines: string[],
   data: CompiledActivityData,
@@ -739,6 +1375,10 @@ function renderGraphSections(
   const tz = data.window.tzOffsetMinutes;
   const s = data.sections;
   const c = data.counts;
+
+  if (data.keyTradeoffs) {
+    renderKeyTradeoffsSection(lines, data.keyTradeoffs, headingPrefix, tz);
+  }
 
   // ① Done
   lines.push(`${headingPrefix} ① 本周完成（${formatSectionCount(s.done.length, c.done)}）`);
@@ -894,6 +1534,13 @@ function renderSingleMarkdown(data: CompiledActivityData, includeNext: boolean):
   lines.push(
     `- 概览：完成 ${c.done} | 推进 ${c.progressed} | 阻塞/搁置/否决 ${c.blockedOrParkedOrDiscarded} | 新增 ${c.created} | 持续阻塞 ${c.ongoingBlocked} | 进行中(无更新) ${c.ongoingActiveUntouched}`
   );
+  if (data.keyTradeoffs) {
+    const kc = data.keyTradeoffs.counts;
+    const conflictNote = kc.conflictOrPending > 0 ? ` | 冲突/待同步 ${kc.conflictOrPending}` : "";
+    lines.push(
+      `- 关键取舍：拍板 ${kc.decided} | 补录 ${kc.backfilled} | 落实 ${kc.implemented}${conflictNote}`
+    );
+  }
   if (cov.untrackedNodes > 0) {
     lines.push(
       `- 时间覆盖：${cov.timestampedNodes}/${cov.totalNodes} 个节点含时间记录（${cov.untrackedNodes} 个历史节点无时间戳，未参与时间筛选）`
@@ -922,14 +1569,22 @@ function hasSubstantiveActivity(g: CompiledActivityData): boolean {
       c.blockedOrParkedOrDiscarded +
       c.created +
       c.ongoingBlocked +
-      c.ongoingActiveUntouched >
+      c.ongoingActiveUntouched +
+      (g.keyTradeoffs?.counts.total ?? 0) >
     0
   );
 }
 
 function hasWindowChange(g: CompiledActivityData): boolean {
   const c = g.counts;
-  return c.done + c.progressed + c.blockedOrParkedOrDiscarded + c.created > 0;
+  return (
+    c.done +
+      c.progressed +
+      c.blockedOrParkedOrDiscarded +
+      c.created +
+      (g.keyTradeoffs?.counts.total ?? 0) >
+    0
+  );
 }
 
 function renderWorkspaceMarkdown(
@@ -1012,6 +1667,41 @@ function addUniqueLabel(list: string[], label: string): void {
   }
 }
 
+function tradeoffTailPriority(item: ActivityKeyTradeoffItem): number {
+  if (item.hasConflict) return 0;
+  if (item.sync === "pending") return 1;
+  if (item.verification.status === "failed" || item.verification.status === "missing") return 2;
+  if (item.verification.status === "unseen" || item.verification.status === "insufficient") return 3;
+  return 4;
+}
+
+/**
+ * Removes one lowest-priority tail entry from `keyTradeoffs` while preserving conflicts & pending sync items
+ * at the front and tracking remaining folded counts per bucket (B06).
+ */
+function trimOneKeyTradeoff(kt: ActivityKeyTradeoffs): boolean {
+  const bucketOrder: Array<keyof ActivityKeyTradeoffs["buckets"]> = [
+    "backfilled",
+    "implemented",
+    "decided"
+  ];
+  let bestBucket: keyof ActivityKeyTradeoffs["buckets"] | null = null;
+  let bestPriority = -1;
+  for (const key of bucketOrder) {
+    const arr = kt.buckets[key];
+    if (arr.length === 0) continue;
+    const p = tradeoffTailPriority(arr[arr.length - 1]!);
+    if (p > bestPriority) {
+      bestPriority = p;
+      bestBucket = key;
+    }
+  }
+  if (!bestBucket) return false;
+  kt.buckets[bestBucket].pop();
+  kt.truncatedCounts[bestBucket] += 1;
+  return true;
+}
+
 export function compileActivity(
   graph: Graph,
   options?: CompileActivityOptions
@@ -1024,7 +1714,13 @@ export function compileActivity(
   });
   const includeNext = options?.includeNext ?? true;
   const format = options?.format ?? "md";
-  const data = buildActivityData(graph, window, includeNext);
+  const audience: ActivityAudience = options?.audience ?? "leader";
+  const data = buildActivityData(graph, window, includeNext, {
+    audience,
+    snapshots: options?.snapshots,
+    snapshotCoverage: options?.snapshotCoverage,
+    fileExists: options?.fileExists
+  });
 
   const render = (): string =>
     format === "json"
@@ -1037,6 +1733,11 @@ export function compileActivity(
       while (estimateTokens(render()) > maxTokens && data.sections[stage.key].length > 0) {
         data.sections[stage.key].pop();
         addUniqueLabel(data.truncatedSections, stage.label);
+      }
+    }
+    if (data.keyTradeoffs) {
+      while (estimateTokens(render()) > maxTokens && trimOneKeyTradeoff(data.keyTradeoffs)) {
+        addUniqueLabel(data.truncatedSections, "关键取舍");
       }
     }
   }
@@ -1062,9 +1763,18 @@ export function compileWorkspaceActivity(
   });
   const includeNext = options?.includeNext ?? true;
   const format = options?.format ?? "md";
+  const audience: ActivityAudience = options?.audience ?? "leader";
   const skippedGraphs = options?.skippedGraphs;
 
-  const compiledGraphs = graphs.map((g) => buildActivityData(g, window, includeNext));
+  const compiledGraphs = graphs.map((g) => {
+    const snapEntry = options?.snapshotsByGraph?.[g.id];
+    return buildActivityData(g, window, includeNext, {
+      audience,
+      snapshots: snapEntry?.snapshots,
+      snapshotCoverage: snapEntry?.snapshotCoverage,
+      fileExists: options?.fileExists
+    });
+  });
   const data: CompiledWorkspaceActivityData = {
     window,
     graphCount: compiledGraphs.length,
@@ -1095,6 +1805,19 @@ export function compileWorkspaceActivity(
         }
         if (!removedAny) break;
       }
+    }
+    while (estimateTokens(render()) > maxTokens) {
+      let removedAny = false;
+      for (const g of compiledGraphs) {
+        if (!g.keyTradeoffs) continue;
+        if (trimOneKeyTradeoff(g.keyTradeoffs)) {
+          addUniqueLabel(g.truncatedSections, "关键取舍");
+          addUniqueLabel(data.truncatedSections, "关键取舍");
+          removedAny = true;
+          if (estimateTokens(render()) <= maxTokens) break;
+        }
+      }
+      if (!removedAny) break;
     }
   }
 

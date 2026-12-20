@@ -38,21 +38,25 @@ export function formatActivityCopyToast(
   let done = 0;
   let progressed = 0;
   let ongoingBlocked = 0;
+  let tradeoffs = 0;
 
   if ("graphs" in res.data) {
     for (const g of res.data.graphs) {
       done += g.counts.done;
       progressed += g.counts.progressed;
       ongoingBlocked += g.counts.ongoingBlocked;
+      tradeoffs += g.keyTradeoffs?.counts.total ?? 0;
     }
   } else {
     done = res.data.counts.done;
     progressed = res.data.counts.progressed;
     ongoingBlocked = res.data.counts.ongoingBlocked;
+    tradeoffs = res.data.keyTradeoffs?.counts.total ?? 0;
   }
 
   const scopePrefix = scope === "all" ? "全部图谱" : "";
-  return `已复制${scopePrefix}${rangeLabel}周报素材（完成 ${done} / 推进 ${progressed} / 持续阻塞 ${ongoingBlocked}）`;
+  const tradeoffPart = tradeoffs > 0 ? ` / 取舍 ${tradeoffs}` : "";
+  return `已复制${scopePrefix}${rangeLabel}周报素材（完成 ${done} / 推进 ${progressed} / 持续阻塞 ${ongoingBlocked}${tradeoffPart}）`;
 }
 
 export function formatPlanBriefCopyToast(

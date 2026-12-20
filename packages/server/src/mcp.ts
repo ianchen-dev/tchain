@@ -1,7 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { decisionContextOptions } from "./decisionContext.js";
+import {
+  decisionContextOptions,
+  decisionHistoryOptions,
+  workspaceDecisionHistoryOptions
+} from "./decisionContext.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
@@ -71,7 +75,8 @@ export const TCHAIN_MCP_INSTRUCTIONS = [
   "4. 整理周报、近期进展或卡点复盘 → 调用 get_graph_activity。",
   "5. 修改图谱结构、状态、结论或附件 → 必须调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
   "6. 目标图谱已有待审 Patch 时，提交前先调用 list_pending_patches 检查重叠；迭代取代未审旧案时用 supersedes 原子替代。仅确需分别审查重叠提案时传 allowOverlap: true。每次提交成功后，在回复末尾简短提醒用户前往工作台审查。",
-  "7. 开工区分已审决定、待审分歧、图上落实和匹配证据。明确影响后续取舍的表态随同一次提案用 recordPlan 记录，不要求重复确认或填表。普通进度略过。只提炼可共享摘要，排除私聊、凭据、会话 ID、恢复命令和绝对路径。估算、转述、Agent 建议不能当作负责人表态，任务完成不能当作实测。"
+  "7. 开工区分已审决定、待审分歧、图上落实和匹配证据。明确影响后续取舍的表态随同一次提案用 recordPlan 记录，不要求重复确认或填表。普通进度略过。只提炼可共享摘要，排除私聊、凭据、会话 ID、恢复命令和绝对路径。估算、转述、Agent 建议不能当作负责人表态，任务完成不能当作实测。",
+  "8. 决策影响复查（L0 约定，反例可充分发散，进入 Patch 须充分收敛）：遇到新决定、交付门槛或范围变更时按四步核对——① 查关联（直接受影响节点、执行依赖、当前计划、必要附件及实际就绪结果）；② 想反例（假设相关任务全完成，决定仍可能因何落空）；③ 查事实（先查代码、文档与已有证据，主动撤回不成立猜测）；④ 做减法（已覆盖保持安静，缺条件在现有节点补一句，确有独立交付责任才建议新建任务；勿为提醒复查添加 depends_on，减少在父节点重复手写实时进度）。未发现值得改变行动的问题时不汇报整套排查过程；多个未知优先自查，只问最影响当前决策的一个问题。"
 ].join("\n");
 
 const WORKSPACE_ARG_SCHEMA = z
@@ -816,7 +821,7 @@ export function createThoughtChainMcpServer(
   // 5. get_graph_activity
   server.tool(
     "get_graph_activity",
-    "时间维度的活动简报 / 周报素材编译器。按节点 createdAt / updatedAt / statusChangedAt 提取指定时间窗内的完成、推进、阻塞/搁置/否决与新增节点，并附带当前持续阻塞、无更新进行中节点及下一步就绪前沿；省略 graphId 时自动汇总工作区全部图谱。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
+    "时间维度的活动简报 / 周报素材编译器。按节点 createdAt / updatedAt / statusChangedAt 提取指定时间窗内的完成、推进、阻塞/搁置/否决与新增节点，并附带当前持续阻塞、无更新进行中节点、下一步就绪前沿以及 v2 决策图的「关键取舍」（三栏：本周拍板 / 本周补录 / 本周落实）；省略 graphId 时自动汇总工作区全部图谱。修改图谱请调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
     {
       workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z.string().min(1).optional().describe("可选，图谱 ID；省略时自动汇总工作区所有有效图谱"),
@@ -831,10 +836,14 @@ export function createThoughtChainMcpServer(
         .int()
         .positive()
         .optional()
-        .describe("最大估算 token 数；超出时按 ⑥ → ④ → ⑤(进行中) → ② 顺序裁剪"),
-      includeNext: z.boolean().optional().describe("是否包含「⑥ 下一步就绪前沿」，默认 true")
+        .describe("最大估算 token 数；超出时按 ⑥ → ④ → ⑤(进行中) → ② → 关键取舍低优先级顺序裁剪"),
+      includeNext: z.boolean().optional().describe("是否包含「⑥ 下一步就绪前沿」，默认 true"),
+      audience: z
+        .enum(["leader", "agent"])
+        .optional()
+        .describe("可选：关键取舍措辞视角；leader（默认，面向领导、不含归因术语）或 agent（附四档归因标签）")
     },
-    async ({ workspace, graphId, since, until, format, maxTokens, includeNext }) => {
+    async ({ workspace, graphId, since, until, format, maxTokens, includeNext, audience }) => {
       const resolved = await resolveWorkspace(workspace);
       if (!resolved.ok) return jsonTextResult(resolved.error, true);
       const ws = resolved.workspace;
@@ -845,11 +854,15 @@ export function createThoughtChainMcpServer(
           until,
           format: format ?? ("md" as const),
           maxTokens,
-          includeNext: includeNext ?? true
+          includeNext: includeNext ?? true,
+          ...(audience ? { audience } : {})
         };
         if (graphId) {
           const loaded = readValidatedGraph(ws.root, graphId);
-          const compiled = compileActivity(loaded.graph, opts);
+          const compiled = compileActivity(loaded.graph, {
+            ...opts,
+            ...decisionHistoryOptions(ws.root, loaded.graph)
+          });
           if (compiled.format === "md") {
             return {
               content: [{ type: "text" as const, text: workspaceMarkdownBanner(ws) + compiled.text }]
@@ -867,6 +880,7 @@ export function createThoughtChainMcpServer(
         const { graphs, skipped } = loadWorkspaceValidGraphs(ws.root);
         const compiled = compileWorkspaceActivity(graphs, {
           ...opts,
+          ...workspaceDecisionHistoryOptions(ws.root, graphs),
           skippedGraphs: skipped
         });
         if (compiled.format === "md") {

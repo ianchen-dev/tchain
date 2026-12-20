@@ -11,6 +11,7 @@ export * from "./diff.js";
 export * from "./focus.js";
 export * from "./context.js";
 export * from "./decisionContext.js";
+export * from "./decisionHistory.js";
 export * from "./project.js";
 export * from "./patch.js";
 export * from "./query.js";

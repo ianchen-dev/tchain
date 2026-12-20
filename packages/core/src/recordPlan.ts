@@ -4,8 +4,8 @@ import { edgeKey } from "./derive.js";
 import { diffGraphs } from "./diff.js";
 import type { PatchFile } from "./patch.js";
 import { hasPrivateLocator } from "./records.js";
-import { RecordPlanSchema, type RecordPlan, type GraphRecord, type Application } from "./recordSchema.js";
-import type { Graph } from "./schema.js";
+import { RecordPlanSchema, type RecordPlan, type GraphRecord, type Application, type ChangeEffect, type StatusChange } from "./recordSchema.js";
+import type { Graph, Node } from "./schema.js";
 import { sha256Hex } from "./sha256.js";
 import { computeNewlyUnlockedNodes } from "./unfinishedDag.js";
 import { validateGraph } from "./validate.js";
@@ -46,6 +46,76 @@ export function resolveRecordPlan(graphId: string, plan: RecordPlan) {
     return { ...r, id, basedOn: r.basedOn && [...new Set(r.basedOn.map(ref))], replaces: r.replaces && ref(r.replaces), requiredGroups };
   });
   return { records, groups };
+}
+
+export const WORDING_FIELDS = ["title", "description", "conclusion", "statusNote"] as const;
+
+function collectNodeSubtreeIds(nodes: readonly Node[], rootId: string): Set<string> {
+  const result = new Set<string>([rootId]);
+  const children = new Map<string, string[]>();
+  for (const n of nodes) {
+    if (!n.parentId) continue;
+    const list = children.get(n.parentId);
+    if (list) list.push(n.id);
+    else children.set(n.parentId, [n.id]);
+  }
+  const queue = [rootId];
+  while (queue.length) {
+    const cur = queue.shift()!;
+    for (const cid of children.get(cur) ?? []) {
+      if (!result.has(cid)) {
+        result.add(cid);
+        queue.push(cid);
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Computes deterministic, net graph changes between two graphs (canonicalized).
+ * Used both at Patch apply time (to persist group/application effects) and when
+ * comparing retained history snapshots.
+ */
+export function computeGraphEffect(before: Graph, after: Graph): ChangeEffect {
+  const a = canonicalizeGraph(before);
+  const b = canonicalizeGraph(after);
+  const aNodes = new Map(a.nodes.map(n => [n.id, n]));
+  const bNodes = new Map(b.nodes.map(n => [n.id, n]));
+  const aEdges = new Map(a.edges.map(e => [edgeKey(e.source, e.target), e]));
+  const bEdges = new Map(b.edges.map(e => [edgeKey(e.source, e.target), e]));
+
+  const addedNodeIds = [...bNodes.keys()].filter(id => !aNodes.has(id)).sort();
+  const removedNodeIds = [...aNodes.keys()].filter(id => !bNodes.has(id)).sort();
+  const addedEdgeKeys = [...bEdges.keys()].filter(k => !aEdges.has(k)).sort();
+  const removedEdgeKeys = [...aEdges.keys()].filter(k => !bEdges.has(k)).sort();
+  const statusChanges: StatusChange[] = [];
+  const wordingChangedNodeIds: string[] = [];
+
+  for (const id of [...bNodes.keys()].sort()) {
+    const aNode = aNodes.get(id);
+    if (!aNode) continue;
+    const bNode = bNodes.get(id)!;
+    if (aNode.status !== bNode.status) {
+      statusChanges.push({
+        nodeId: id,
+        ...(aNode.status !== undefined ? { from: aNode.status } : {}),
+        ...(bNode.status !== undefined ? { to: bNode.status } : {})
+      });
+    }
+    if (WORDING_FIELDS.some(f => aNode[f] !== bNode[f])) {
+      wordingChangedNodeIds.push(id);
+    }
+  }
+
+  return {
+    addedNodeIds,
+    removedNodeIds,
+    addedEdgeKeys,
+    removedEdgeKeys,
+    statusChanges,
+    wordingChangedNodeIds
+  };
 }
 
 export function patchItemCount(patch: Pick<PatchFile, "ops" | "recordPlan">) {
@@ -166,17 +236,123 @@ export function applyRecordPlan(
     }
     if (!changed) recordError("EMPTY_IMPLEMENTATION", "实施组未产生实际图修改，不能记为已落实");
   }
-  const executed = included.map(g => ({
-    ...g, addedTargets: g.opIndices.flatMap(i => {
+  const canonBefore = canonicalizeGraph(before);
+  const canonAfter = canonicalizeGraph(graph);
+  const beforeNodes = new Map(canonBefore.nodes.map(n => [n.id, n]));
+  const afterNodes = new Map(canonAfter.nodes.map(n => [n.id, n]));
+  const beforeEdges = new Map(canonBefore.edges.map(e => [edgeKey(e.source, e.target), e]));
+  const afterEdges = new Map(canonAfter.edges.map(e => [edgeKey(e.source, e.target), e]));
+  const wholeEffect = computeGraphEffect(canonBefore, canonAfter);
+
+  const explicitRemoveEdgeOwners = new Map<string, Set<string>>();
+  for (const g of included) {
+    for (const i of g.opIndices) {
       const op = patch.ops[i]!;
-      return op.op === "add_node" && nodes.has(op.node.id) ? [snapshot(op.node.id)] : [];
-    })
-  }));
+      if (op.op === "remove_edge") {
+        const k = edgeKey(op.source, op.target);
+        const set = explicitRemoveEdgeOwners.get(k) ?? new Set<string>();
+        set.add(g.id);
+        explicitRemoveEdgeOwners.set(k, set);
+      }
+    }
+  }
+
+  const executed = included.map(g => {
+    const gAddedNodes = new Set<string>();
+    const gRemovedNodes = new Set<string>();
+    const gAddedEdges = new Set<string>();
+    const gRemovedEdges = new Set<string>();
+    const gStatusChangeIds = new Set<string>();
+    const gWordingChangedIds = new Set<string>();
+
+    for (const i of g.opIndices) {
+      const op = patch.ops[i]!;
+      if (op.op === "add_node") {
+        if (!beforeNodes.has(op.node.id) && afterNodes.has(op.node.id)) gAddedNodes.add(op.node.id);
+      } else if (op.op === "remove_node") {
+        const ids = op.cascade ? collectNodeSubtreeIds(canonBefore.nodes, op.id) : new Set([op.id]);
+        for (const id of ids) {
+          if (beforeNodes.has(id) && !afterNodes.has(id)) gRemovedNodes.add(id);
+        }
+      } else if (op.op === "add_edge") {
+        const k = edgeKey(op.source, op.target);
+        if (!beforeEdges.has(k) && afterEdges.has(k)) gAddedEdges.add(k);
+      } else if (op.op === "remove_edge") {
+        const k = edgeKey(op.source, op.target);
+        if (beforeEdges.has(k) && !afterEdges.has(k)) gRemovedEdges.add(k);
+      } else if (op.op === "update_node") {
+        const aNode = beforeNodes.get(op.id);
+        const bNode = afterNodes.get(op.id);
+        if (!aNode || !bNode) continue;
+        const touched = new Set<string>([...Object.keys(op.set ?? {}), ...(op.unset ?? [])]);
+        if (touched.has("status") && aNode.status !== bNode.status) gStatusChangeIds.add(op.id);
+        if (WORDING_FIELDS.some(f => touched.has(f) && aNode[f] !== bNode[f])) gWordingChangedIds.add(op.id);
+      }
+    }
+
+    // Include edges implicitly removed by node deletion in this group unless another group explicitly removed them.
+    if (gRemovedNodes.size) {
+      for (const [k, edge] of beforeEdges) {
+        if (afterEdges.has(k)) continue;
+        if (!gRemovedNodes.has(edge.source) && !gRemovedNodes.has(edge.target)) continue;
+        const ownersOfEdge = explicitRemoveEdgeOwners.get(k);
+        if (!ownersOfEdge || ownersOfEdge.has(g.id)) gRemovedEdges.add(k);
+      }
+    }
+
+    const gStatusChanges: StatusChange[] = [...gStatusChangeIds].sort().map(id => {
+      const aNode = beforeNodes.get(id)!;
+      const bNode = afterNodes.get(id)!;
+      return {
+        nodeId: id,
+        ...(aNode.status !== undefined ? { from: aNode.status } : {}),
+        ...(bNode.status !== undefined ? { to: bNode.status } : {})
+      };
+    });
+
+    const effect: ChangeEffect = {
+      addedNodeIds: [...gAddedNodes].sort(),
+      removedNodeIds: [...gRemovedNodes].sort(),
+      addedEdgeKeys: [...gAddedEdges].sort(),
+      removedEdgeKeys: [...gRemovedEdges].sort(),
+      statusChanges: gStatusChanges,
+      wordingChangedNodeIds: [...gWordingChangedIds].sort()
+    };
+
+    return {
+      ...g,
+      addedTargets: g.opIndices.flatMap(i => {
+        const op = patch.ops[i]!;
+        return op.op === "add_node" && nodes.has(op.node.id) ? [snapshot(op.node.id)] : [];
+      }),
+      effect
+    };
+  });
+
+  const includedOpIndices = new Set(included.flatMap(g => g.opIndices));
+  let hasUngroupedChanges = false;
+  for (const i of selected) {
+    if (i >= patch.ops.length || includedOpIndices.has(i)) continue;
+    const op = patch.ops[i]!;
+    if (op.op === "update_node") {
+      for (const field of [...Object.keys(op.set ?? {}), ...(op.unset ?? [])]) {
+        if (changedFields.get(op.id)?.has(field)) hasUngroupedChanges = true;
+      }
+    } else if ("source" in op) {
+      if (edgeKeys.has(edgeKey(op.source, op.target))) hasUngroupedChanges = true;
+    } else {
+      const id = op.op === "add_node" ? op.node.id : op.id;
+      if (nodeIds.has(id)) hasUngroupedChanges = true;
+    }
+  }
+
+  const unlockedNodeIds = computeNewlyUnlockedNodes(before, graph).map(n => n.id);
   const receipt: Application = {
     id: stableId("a", graph.id, patch.id), patchId: patch.id, requestId: plan.requestId,
     appliedAt: now, beforeRev, selectedIndices: indices, recordIds: appended.map(r => r.id),
     groups: executed, nodeIds: [...nodeIds].sort(), edgeKeys: [...edgeKeys].sort(),
-    unlockedNodeIds: computeNewlyUnlockedNodes(before, graph).map(n => n.id)
+    unlockedNodeIds,
+    effect: { ...wholeEffect, unlockedNodeIds, hasUngroupedChanges }
   };
   const result: Graph = { ...graph, schemaVersion: 2, records: combined,
     applications: [...(graph.applications ?? []), receipt] };
@@ -185,6 +361,10 @@ export function applyRecordPlan(
   if (before.schemaVersion === 1) applied.warnings.push({
     level: "warning", path: "schemaVersion", code: "UPGRADE_TO_V2",
     message: "采纳记录会保存升级前快照并升级到 v2，旧版客户端无法读写。"
+  });
+  else if (!(before.applications ?? []).some(a => a.effect)) applied.warnings.push({
+    level: "warning", path: "applications", code: "UPGRADE_APPLICATION_EFFECT",
+    message: "本次写入将新增应用效果摘要字段，写入前会保存快照，旧版构建可能无法读写该图谱。"
   });
   return { ...applied, graph: canonicalizeGraph(result) };
 }

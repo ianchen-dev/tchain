@@ -68,6 +68,31 @@ export const GraphRecordSchema = z.discriminatedUnion("type", [
 export type GraphRecord = z.infer<typeof GraphRecordSchema>;
 export type DecisionRecord = Extract<GraphRecord, { type: "decision" }>;
 
+const status = z.enum(["todo", "active", "blocked", "done", "parked", "discarded"]);
+
+export const StatusChangeSchema = z.strictObject({
+  nodeId,
+  from: status.optional(),
+  to: status.optional()
+});
+export type StatusChange = z.infer<typeof StatusChangeSchema>;
+
+export const ChangeEffectSchema = z.strictObject({
+  addedNodeIds: z.array(nodeId),
+  removedNodeIds: z.array(nodeId),
+  addedEdgeKeys: z.array(z.string().min(1)),
+  removedEdgeKeys: z.array(z.string().min(1)),
+  statusChanges: z.array(StatusChangeSchema),
+  wordingChangedNodeIds: z.array(nodeId)
+});
+export type ChangeEffect = z.infer<typeof ChangeEffectSchema>;
+
+export const ApplicationEffectSchema = ChangeEffectSchema.extend({
+  unlockedNodeIds: z.array(nodeId),
+  hasUngroupedChanges: z.boolean()
+});
+export type ApplicationEffect = z.infer<typeof ApplicationEffectSchema>;
+
 export const ApplicationSchema = z.strictObject({
   id: key,
   patchId: z.string().min(1),
@@ -76,10 +101,16 @@ export const ApplicationSchema = z.strictObject({
   beforeRev: z.number().int().positive(),
   selectedIndices: indices,
   recordIds: z.array(key),
-  groups: z.array(z.strictObject({ id: key, ...group, addedTargets: z.array(savedTarget) })),
+  groups: z.array(z.strictObject({
+    id: key,
+    ...group,
+    addedTargets: z.array(savedTarget),
+    effect: ChangeEffectSchema.optional()
+  })),
   nodeIds: z.array(nodeId),
   edgeKeys: z.array(z.string().min(1)),
-  unlockedNodeIds: z.array(nodeId)
+  unlockedNodeIds: z.array(nodeId),
+  effect: ApplicationEffectSchema.optional()
 });
 export type Application = z.infer<typeof ApplicationSchema>;
 

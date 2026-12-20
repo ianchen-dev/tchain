@@ -102,6 +102,36 @@ describe("Web TopBar activity report helpers", () => {
       data: wsData
     });
     expect(wsMsg).toBe("已复制全部图谱本周周报素材（完成 3 / 推进 5 / 持续阻塞 3）");
+
+    const withTradeoffs = makeGraphData("g3", { done: 1, progressed: 2, ongoingBlocked: 0 });
+    withTradeoffs.keyTradeoffs = {
+      audience: "leader",
+      counts: { decided: 2, backfilled: 1, implemented: 0, total: 3, conflictOrPending: 0 },
+      buckets: { decided: [], backfilled: [], implemented: [] },
+      truncatedCounts: { decided: 0, backfilled: 0, implemented: 0 },
+      deduplicatedEffects: {
+        entries: [],
+        totals: {
+          addedNodeIds: [],
+          removedNodeIds: [],
+          addedEdgeKeys: [],
+          removedEdgeKeys: [],
+          statusChangedNodeIds: [],
+          wordingChangedNodeIds: [],
+          unlockedNodeIds: []
+        },
+        excludedNonAttributedCount: 0
+      },
+      reviewCues: []
+    };
+    const tradeoffMsg = formatActivityCopyToast("近 7 天", "current", {
+      ok: true,
+      format: "md",
+      text: "",
+      estimatedTokens: 120,
+      data: withTradeoffs
+    });
+    expect(tradeoffMsg).toBe("已复制近 7 天周报素材（完成 1 / 推进 2 / 持续阻塞 0 / 取舍 3）");
   });
 
   it("formats toast summary for planning brief responses", () => {

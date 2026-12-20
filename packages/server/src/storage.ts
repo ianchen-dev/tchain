@@ -32,6 +32,7 @@ import {
   type Diagnostic,
   type Graph,
   type HistoryEntry,
+  type HistorySnapshotEntry,
   type HistorySource,
   type NewlyUnlockedNode,
   type Op,
@@ -41,7 +42,8 @@ import {
   type PatchTouchedTargets,
   type PeerPatchOverlap,
   type PendingOverlapDetail,
-  type SkippedGraphNotice
+  type SkippedGraphNotice,
+  type SnapshotCoverageInfo
 } from "@tchain/core";
 import {
   HISTORY_SUBDIR,
@@ -290,6 +292,44 @@ export function readHistorySnapshot(
   } catch {
     return null;
   }
+}
+
+export function loadDecisionHistorySnapshots(
+  workspaceRoot: string,
+  graphId: string
+): {
+  snapshots: HistorySnapshotEntry[];
+  snapshotCoverage: SnapshotCoverageInfo;
+} {
+  const entries = readHistoryIndex(workspaceRoot, graphId).sort((a, b) => a.rev - b.rev);
+  if (entries.length === 0) {
+    return {
+      snapshots: [],
+      snapshotCoverage: { totalHistoryRevs: 0, truncated: false }
+    };
+  }
+  const snapshots: HistorySnapshotEntry[] = [];
+  for (const entry of entries) {
+    const graph = readHistorySnapshot(workspaceRoot, graphId, entry.rev);
+    if (!graph) continue;
+    snapshots.push({
+      rev: entry.rev,
+      at: entry.at,
+      title: entry.title,
+      graph
+    });
+  }
+  const earliestRetainedRev = entries[0]!.rev;
+  const latestRetainedRev = entries[entries.length - 1]!.rev;
+  return {
+    snapshots,
+    snapshotCoverage: {
+      totalHistoryRevs: entries.length,
+      earliestRetainedRev,
+      latestRetainedRev,
+      truncated: earliestRetainedRev > 1
+    }
+  };
 }
 
 export async function saveHistorySnapshotUnlocked(

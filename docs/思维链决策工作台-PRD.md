@@ -6,7 +6,9 @@
 > **0 号样板图**：[fixtures/announcement-pipeline.tgraph.json](../fixtures/announcement-pipeline.tgraph.json)  
 > **目标平台**：PC 桌面端浏览器（个人本机使用 + 现场投屏汇报）+ CLI / MCP 协议
 
-**决策记录扩展**　[N12 · 决策记录、联合审阅与跨会话复用](./features/decision-records.md) 已完成[隔离验收](./testing/n12/README.md)。普通图继续使用 v1。首次批准记录后，工作台保存快照并将该图升级为 v2。
+**决策记录扩展**　[N12 · 记住决定「决策记录、联合审阅与跨会话复用」](./features/decision-records.md) 已完成[隔离验收](./testing/n12/README.md)。普通图继续使用 v1。首次批准记录后，工作台保存快照并将该图升级为 v2。
+
+**后续演进**　[N13 · 理解决定的影响「决策影响分析与一致性复查」](./features/decision-impact-review.md) 已按 L0 四步工作约定定案收口（[首版定案](./features/decision-impact-review-scope.md)）；[N14 呈现思维演进与 N15 从结果中学习](./features/decision-evolution-and-learning.md)（v0.4 方案稿）已完成 `N14_TRIAL`、`N15_TRIAL`、`N14_HISTORY` 与 `N14_SURFACE`，`N14_SPINE` / `N15_SIGNALS` 待推进，`N15_PRINCIPLES` 按门槛暂缓。
 
 ### 修订记录
 

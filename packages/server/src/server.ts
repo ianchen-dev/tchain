@@ -6,7 +6,11 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { decisionContextOptions } from "./decisionContext.js";
+import {
+  decisionContextOptions,
+  decisionHistoryOptions,
+  workspaceDecisionHistoryOptions
+} from "./decisionContext.js";
 import { z } from "zod";
 import {
   ActivityTimeRangeError,
@@ -315,6 +319,17 @@ function parseActivityQuery(c: Context) {
     }
   }
 
+  const audienceRaw = c.req.query("audience");
+  if (audienceRaw !== undefined && audienceRaw !== "" && audienceRaw !== "leader" && audienceRaw !== "agent") {
+    return {
+      ok: false as const,
+      code: "INVALID_REQUEST",
+      message: `Invalid audience parameter: ${audienceRaw}`
+    };
+  }
+  const audience: "leader" | "agent" | undefined =
+    audienceRaw === "agent" ? "agent" : audienceRaw === "leader" ? "leader" : undefined;
+
   return {
     ok: true as const,
     options: {
@@ -322,7 +337,8 @@ function parseActivityQuery(c: Context) {
       ...(untilRaw !== undefined && untilRaw.trim() !== "" ? { until: untilRaw } : {}),
       format,
       maxTokens,
-      includeNext
+      includeNext,
+      ...(audience ? { audience } : {})
     }
   };
 }
@@ -502,10 +518,18 @@ export function createWorkspaceRoutes(
     const maxTokens = maxTokensRaw ? Number.parseInt(maxTokensRaw, 10) : undefined;
 
     try {
+      const expandDecisions = c.req.query("expandDecisions") === "1";
+      const includeDecisionHistory =
+        c.req.query("includeDecisionHistory") === "1" || expandDecisions;
+      const historyOpts = includeDecisionHistory
+        ? decisionHistoryOptions(store.workspaceRoot, graph)
+        : {};
       const result = compileContext(graph, nodeId, {
         ...decisionContextOptions(store.workspaceRoot, graph.id),
+        ...historyOpts,
         recordId: c.req.query("recordId"),
-        expandDecisions: c.req.query("expandDecisions") === "1",
+        expandDecisions,
+        includeDecisionHistory,
         collapseRemoteEvidence: c.req.query("collapseRemoteEvidence") === "1",
         format,
         workspaceId,
@@ -541,6 +565,7 @@ export function createWorkspaceRoutes(
       const { graphs, skipped } = store.listValidGraphs();
       const result = compileWorkspaceActivity(graphs, {
         ...parsedQuery.options,
+        ...workspaceDecisionHistoryOptions(store.workspaceRoot, graphs),
         skippedGraphs: skipped
       });
       return c.json({ ok: true, ...result });
@@ -585,7 +610,10 @@ export function createWorkspaceRoutes(
     }
 
     try {
-      const result = compileActivity(entry.lastValidGraph, parsedQuery.options);
+      const result = compileActivity(entry.lastValidGraph, {
+        ...parsedQuery.options,
+        ...decisionHistoryOptions(store.workspaceRoot, entry.lastValidGraph)
+      });
       return c.json({ ok: true, ...result });
     } catch (err) {
       if (err instanceof ActivityTimeRangeError) {

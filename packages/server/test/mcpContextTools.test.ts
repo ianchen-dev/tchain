@@ -325,4 +325,18 @@ describe("MCP context metadata, get_nodes, and cross-graph search_nodes", () => 
     expect(cross.hits[0].graphTitle).toBe("任务10：公告数据源替代与流程接入");
     expect(cross.hits.some((h: { graphId: string; id: string }) => h.graphId === "news-pipeline" && h.id === "N_REF_Q6")).toBe(true);
   });
+
+  it("exposes N13 L0 four-step impact review convention via MCP server instructions", async () => {
+    const dir = makeWorkspaceWithMultiGraphs();
+    const { client } = await connectService(dir);
+
+    const instructions = client.getInstructions() ?? "";
+    expect(instructions).toContain("反例可充分发散，进入 Patch 须充分收敛");
+    expect(instructions).toContain("① 查关联");
+    expect(instructions).toContain("② 想反例");
+    expect(instructions).toContain("③ 查事实");
+    expect(instructions).toContain("④ 做减法");
+    expect(instructions).toContain("未发现值得改变行动的问题时不汇报整套排查过程");
+    expect(instructions).toContain("只问最影响当前决策的一个问题");
+  });
 });

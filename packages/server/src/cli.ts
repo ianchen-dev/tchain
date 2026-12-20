@@ -2,7 +2,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { Command } from "commander";
-import { decisionContextOptions } from "./decisionContext.js";
+import {
+  decisionContextOptions,
+  decisionHistoryOptions,
+  workspaceDecisionHistoryOptions
+} from "./decisionContext.js";
 import { z } from "zod";
 import {
   ActivityTimeRangeError,
@@ -362,6 +366,7 @@ export function createProgram(): Command {
     .option("-f, --format <format>", "Output format: md or json", "md")
     .option("--max-tokens <n>", "Maximum estimated tokens (truncates ⑥ → ④ → ⑤(进行中) → ②)")
     .option("--no-next", "Omit section ⑥ next ready frontier")
+    .option("--audience <mode>", "Key-tradeoffs wording mode: leader (default) or agent")
     .action(
       (
         graphArg: string | undefined,
@@ -371,6 +376,7 @@ export function createProgram(): Command {
           format?: string;
           maxTokens?: string;
           next: boolean;
+          audience?: string;
         }
       ) => {
         const globalOpts = program.opts<{ dir?: string }>();
@@ -386,6 +392,18 @@ export function createProgram(): Command {
           return;
         }
         const format = opts.format === "json" ? "json" : "md";
+
+        if (opts.audience !== undefined && opts.audience !== "leader" && opts.audience !== "agent") {
+          printJson({
+            ok: false,
+            code: "INVALID_AUDIENCE",
+            error: `Invalid --audience value: ${opts.audience}`
+          });
+          process.exitCode = 1;
+          return;
+        }
+        const audience: "leader" | "agent" | undefined =
+          opts.audience === "agent" ? "agent" : opts.audience === "leader" ? "leader" : undefined;
 
         let maxTokens: number | undefined;
         if (opts.maxTokens !== undefined) {
@@ -428,7 +446,8 @@ export function createProgram(): Command {
           until: opts.until,
           format,
           maxTokens,
-          includeNext: opts.next
+          includeNext: opts.next,
+          ...(audience ? { audience } : {})
         } as const;
 
         if (!graphArg) {
@@ -436,6 +455,7 @@ export function createProgram(): Command {
             const { graphs, skipped } = loadWorkspaceValidGraphs(workspace);
             const result = compileWorkspaceActivity(graphs, {
               ...compileOpts,
+              ...workspaceDecisionHistoryOptions(workspace, graphs),
               skippedGraphs: skipped
             });
             process.stdout.write(result.text);
@@ -483,7 +503,11 @@ export function createProgram(): Command {
         }
 
         try {
-          const result = compileActivity(parsed.data as Graph, compileOpts);
+          const graph = parsed.data as Graph;
+          const result = compileActivity(graph, {
+            ...compileOpts,
+            ...decisionHistoryOptions(workspace, graph)
+          });
           process.stdout.write(result.text);
         } catch (err) {
           printJson({

@@ -1,5 +1,11 @@
 import { deriveGraph, type DerivedGraph } from "./derive.js";
 import { decisionMarkdown, executionMarkdown, getNodeDecisions, verificationMarkdown, type DecisionContextOptions, type NodeDecisions } from "./decisionContext.js";
+import {
+  compileDecisionHistory,
+  type DecisionHistoryData,
+  type HistorySnapshotEntry,
+  type SnapshotCoverageInfo
+} from "./decisionHistory.js";
 import type { Attachment, EdgeKind, Graph, LinkedGraph, Metric, Node, Status } from "./schema.js";
 
 export interface CompileContextOptions extends DecisionContextOptions {
@@ -8,6 +14,11 @@ export interface CompileContextOptions extends DecisionContextOptions {
   workspaceId?: string;
   collapseRemoteEvidence?: boolean;
   remoteEvidenceThreshold?: number;
+  /** Optional retained history snapshots for Inspector decision-evolution panel (N14_SURFACE). */
+  snapshots?: readonly HistorySnapshotEntry[];
+  snapshotCoverage?: SnapshotCoverageInfo;
+  /** Explicitly include `decisionHistory` in CompiledContextData (defaults to `expandDecisions`). */
+  includeDecisionHistory?: boolean;
 }
 
 export interface CompileNodeAnchorOptions {
@@ -89,6 +100,7 @@ export interface SubtreeExternalEdges {
 
 export interface CompiledContextData {
   decisions?: NodeDecisions;
+  decisionHistory?: DecisionHistoryData;
   workspaceId?: string;
   graphId: string;
   graphTitle: string;
@@ -698,8 +710,26 @@ export function compileContext(
   const workspaceId = normalizeWorkspaceId(options?.workspaceId);
 
   const decisions = getNodeDecisions(graph, nodeId, options);
+  const wantDecisionHistory = options?.includeDecisionHistory ?? Boolean(options?.expandDecisions);
+  let decisionHistory: DecisionHistoryData | undefined;
+  if (
+    wantDecisionHistory &&
+    graph.schemaVersion === 2 &&
+    graph.records?.some((r) => r.type === "decision")
+  ) {
+    const compiledHistory = compileDecisionHistory(graph, {
+      nodeId,
+      snapshots: options?.snapshots,
+      snapshotCoverage: options?.snapshotCoverage,
+      fileExists: options?.fileExists
+    });
+    if (compiledHistory.hasDecisionHistory) {
+      decisionHistory = compiledHistory;
+    }
+  }
   const data: CompiledContextData = {
     ...(decisions ? { decisions } : {}),
+    ...(decisionHistory ? { decisionHistory } : {}),
     ...(workspaceId ? { workspaceId } : {}),
     graphId: graph.id,
     graphTitle: graph.title,

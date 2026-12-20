@@ -708,6 +708,7 @@ export interface ActivityQueryParams {
   format?: "md" | "json";
   maxTokens?: number;
   includeNext?: boolean;
+  audience?: "leader" | "agent";
 }
 
 function buildActivityQueryString(params?: ActivityQueryParams): string {
@@ -718,6 +719,7 @@ function buildActivityQueryString(params?: ActivityQueryParams): string {
   if (params.format) sp.set("format", params.format);
   if (params.maxTokens !== undefined) sp.set("maxTokens", String(params.maxTokens));
   if (params.includeNext !== undefined) sp.set("includeNext", String(params.includeNext));
+  if (params.audience) sp.set("audience", params.audience);
   const qs = sp.toString();
   return qs ? `?${qs}` : "";
 }
