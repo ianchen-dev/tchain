@@ -84,7 +84,7 @@ describe("default completed-container collapse", () => {
 
   it.each(views)("preserves manual expansion when returning to %s", (view) => {
     useWorkbenchStore.setState({ graph, view, collapsedByView: {
-      workspace: ["Done"], focus: ["Done"], report: ["Done"]
+      workspace: ["Done"], focus: ["Done"], report: ["Done"], spine: []
     } });
     useWorkbenchStore.getState().toggleCollapse("Done");
     useWorkbenchStore.getState().setView(view === "workspace" ? "focus" : "workspace");
@@ -99,7 +99,7 @@ describe("expand all", () => {
       { id: "Parked", parentId: "Root", type: "task", title: "Parked", status: "parked" },
       { id: "Discarded", parentId: "Root", type: "task", title: "Discarded", status: "discarded" }
     ] };
-    const collapsedByView = { workspace: ["Root", "Done"], focus: ["Root", "Done"], report: ["Root", "Done"] };
+    const collapsedByView = { workspace: ["Root", "Done"], focus: ["Root", "Done"], report: ["Root", "Done"], spine: ["Root", "Done"] };
     useWorkbenchStore.setState({ graph: withHidden, view, collapsedByView, drillRoot: "Done",
       showParked: false, showDiscarded: false, focusHideDimmed: true,
       fitViewTarget: { nonce: 0, nodeIds: ["Child"] } });
@@ -137,7 +137,7 @@ describe("expand all", () => {
 
 describe("expand/collapse all toggle", () => {
   it.each(views)("cycles and keeps sole outer container open in %s", (view) => {
-    const collapsedByView = { workspace: ["Done"], focus: ["Done"], report: ["Done"] };
+    const collapsedByView = { workspace: ["Done"], focus: ["Done"], report: ["Done"], spine: ["Done"] };
     useWorkbenchStore.setState({ graph, view, collapsedByView, drillRoot: "Done" });
     const toggle = () => useWorkbenchStore.getState().toggleExpandAll();
     const expanded = () => isAllExpanded(useWorkbenchStore.getState());
@@ -273,7 +273,7 @@ describe("swimlane mode controls", () => {
     useWorkbenchStore.setState({
       graph: modGraph,
       view: "workspace",
-      collapsedByView: { workspace: ["ModB"], focus: ["ModB"], report: ["ModA", "ModB"] },
+      collapsedByView: { workspace: ["ModB"], focus: ["ModB"], report: ["ModA", "ModB"], spine: [] },
       taskLaneLegendCollapsed: true
     });
 

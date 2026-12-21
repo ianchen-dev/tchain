@@ -51,7 +51,7 @@ export function RuntimeSessionsIndicator() {
     return map;
   }, [workspaces]);
 
-  if (view === "report") return null;
+  if (view === "report" || view === "spine") return null;
 
   const liveCount = runtimeCounts.working + runtimeCounts.waitingUser;
   if (liveCount === 0) return null;

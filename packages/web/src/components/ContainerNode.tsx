@@ -1,7 +1,7 @@
 import { memo, useLayoutEffect, useRef } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { normalizeMultilineText, type RenderNode, type ViewMode } from "@tchain/core";
-import { ChevronUp, Maximize2, Paperclip } from "lucide-react";
+import { BookmarkCheck, ChevronUp, Maximize2, Paperclip } from "lucide-react";
 import { NODE_TYPE_META, STATUS_META } from "./statusMeta.js";
 import { getContainerPadding } from "../layout/sizing.js";
 import { LinkedGraphPortal } from "./LinkedGraphPortal.js";
@@ -39,6 +39,16 @@ export const ContainerNode = memo(function ContainerNode(props: NodeProps) {
   const statusMeta = STATUS_META[effectiveStatus];
   const typeMeta = NODE_TYPE_META[node.type];
   const isReport = view === "report";
+  const isSpine = view === "spine";
+  const spineMeta = isSpine ? rn.spineMeta : undefined;
+  const hasSpineBadges = Boolean(
+    spineMeta &&
+      (spineMeta.decisionIds.length > 0 ||
+        spineMeta.pendingRecordCount > 0 ||
+        spineMeta.retentionReason === "implemented_target" ||
+        spineMeta.retentionReason === "decision_carrier" ||
+        spineMeta.hiddenExecutionCount > 0)
+  );
   const attachCount = node.attachments?.length ?? 0;
 
   const classes = [
@@ -46,6 +56,7 @@ export const ContainerNode = memo(function ContainerNode(props: NodeProps) {
     `tc-container-depth-${Math.min(rn.depth, 3)}`,
     `tc-status-${effectiveStatus}`,
     isReport ? "tc-container-report" : "",
+    isSpine ? "tc-container-spine" : "",
     dimmed ? "tc-dimmed" : "",
     focusRole !== "none" ? `tc-focus-${focusRole}` : "",
     props.selected ? "tc-selected" : "",
@@ -76,6 +87,8 @@ export const ContainerNode = memo(function ContainerNode(props: NodeProps) {
   return (
     <div
       className={classes}
+      data-node-id={node.id}
+      data-spine-retention={spineMeta?.retentionReason}
       title={diffTooltip}
       style={{
         width: "100%",
@@ -159,7 +172,7 @@ export const ContainerNode = memo(function ContainerNode(props: NodeProps) {
               <Maximize2 size={12} />
             </button>
           </div>
-          {(diffState || node.linkedGraph) && (
+          {(diffState || node.linkedGraph || hasSpineBadges) && (
             <div className="tc-container-secondary-badges">
               {diffState === "added" && <span className="tc-diff-pill tc-diff-pill-add">+ 新增</span>}
               {diffState === "modified" && (
@@ -167,6 +180,49 @@ export const ContainerNode = memo(function ContainerNode(props: NodeProps) {
                   {statusTransition
                     ? `${statusTransition.before} → ${statusTransition.after}`
                     : "已修改"}
+                </span>
+              )}
+              {spineMeta && spineMeta.decisionIds.length > 0 && (
+                <span
+                  className="tc-spine-badge tc-spine-badge-decision"
+                  data-spine-decisions={spineMeta.decisionIds.length}
+                  title={`关联 ${spineMeta.decisionIds.length} 项已审决定（点击查看侧栏演进）`}
+                >
+                  <BookmarkCheck size={11} />
+                  <span>{spineMeta.decisionIds.length} 决定</span>
+                </span>
+              )}
+              {spineMeta?.retentionReason === "implemented_target" && (
+                <span
+                  className="tc-spine-badge tc-spine-badge-impl"
+                  title="有效决定实施组直接新增的落实节点"
+                >
+                  落实节点
+                </span>
+              )}
+              {spineMeta?.retentionReason === "decision_carrier" && (
+                <span
+                  className="tc-spine-badge tc-spine-badge-carrier"
+                  title="有效决定承载节点"
+                >
+                  决定承载
+                </span>
+              )}
+              {spineMeta && spineMeta.pendingRecordCount > 0 && (
+                <span
+                  className="tc-spine-badge tc-spine-badge-pending"
+                  data-spine-pending={spineMeta.pendingRecordCount}
+                  title={`有 ${spineMeta.pendingRecordCount} 条待审记录`}
+                >
+                  待审 {spineMeta.pendingRecordCount}
+                </span>
+              )}
+              {spineMeta && spineMeta.hiddenExecutionCount > 0 && (
+                <span
+                  className="tc-spine-badge tc-spine-badge-hidden-exec"
+                  title={`脉络视图下默认隐藏该容器内 ${spineMeta.hiddenExecutionCount} 个纯执行步骤（双击钻入可查看）`}
+                >
+                  隐藏 {spineMeta.hiddenExecutionCount} 执行步骤
                 </span>
               )}
               {node.linkedGraph && <LinkedGraphPortal node={node} effectiveStatus={effectiveStatus} compact />}

@@ -113,6 +113,16 @@ export function getCardWidth(
   );
 }
 
+export function hasSpineBadgeRow(rn: RenderNode, view: ViewMode): boolean {
+  if (view !== "spine" || !rn.spineMeta) return false;
+  return (
+    rn.spineMeta.decisionIds.length > 0 ||
+    rn.spineMeta.pendingRecordCount > 0 ||
+    rn.spineMeta.retentionReason === "implemented_target" ||
+    rn.spineMeta.retentionReason === "decision_carrier"
+  );
+}
+
 export function getContainerPadding(rn: RenderNode, view: ViewMode): ContainerPadding {
   const isReport = view === "report";
   const hasMetrics = (rn.node.metrics?.length ?? 0) > 0;
@@ -123,6 +133,12 @@ export function getContainerPadding(rn: RenderNode, view: ViewMode): ContainerPa
   if (isReport && hasConclusion) top += 34;
   // A linked container reserves room for the compact portal in its heading.
   if (rn.node.linkedGraph) top += isReport ? 18 : 14;
+  if (
+    hasSpineBadgeRow(rn, view) ||
+    (view === "spine" && (rn.spineMeta?.hiddenExecutionCount ?? 0) > 0)
+  ) {
+    top += 22;
+  }
 
   return {
     top,
@@ -149,6 +165,9 @@ export function estimateNodeSize(rn: RenderNode, view: ViewMode): NodeSize {
 
   // Base chrome: top/bottom padding + header badge row
   let height = isReport ? 58 : 48;
+  if (hasSpineBadgeRow(rn, view)) {
+    height += 24;
+  }
 
   // Title lines
   const titleLines = estimateWrappedLines(rn.node.title, innerWidth, titleFont);
@@ -181,10 +200,12 @@ export function estimateNodeSize(rn: RenderNode, view: ViewMode): NodeSize {
     height += 6 + 2 + rows * (isReport ? 24 : 21) + (rows - 1) * 5;
   }
 
-  // Collapsed container footer (child count summary)
+  // Collapsed container footer (child count summary) or spine hidden-execution summary footer
   const portalHeight = rn.node.linkedGraph ? (isReport ? 44 : 38) : 0;
   if (rn.isCollapsed) {
     height += isReport ? 30 : 26;
+  } else if (view === "spine" && rn.isContainer && (rn.spineMeta?.hiddenExecutionCount ?? 0) > 0) {
+    height += 26;
   }
 
   // Status note preview for blocked/parked/discarded leaves when no conclusion

@@ -28,7 +28,7 @@ import {
   type TaskLaneItem,
   type TaskLanesResult
 } from "@tchain/core";
-import { GitPullRequest, Info, Trash2, X } from "lucide-react";
+import { GitPullRequest, Info, Route, Trash2, X } from "lucide-react";
 import { reviewNodeIds } from "../reviewNavigation.js";
 import { runElkLayout, type LayoutResult } from "../layout/layoutClient.js";
 import {
@@ -152,7 +152,8 @@ export function WorkbenchCanvas() {
   } | null>(null);
   const latestReqRef = useRef(0);
 
-  const canEdit = view !== "report" && reviewTarget === null;
+  const isPresentation = view === "report" || view === "spine";
+  const canEdit = !isPresentation && reviewTarget === null;
 
   // Compute effective preview graph & diff highlights when in Review Mode (PRD §7.6)
   const { displayGraph, previewHighlights, reviewLabel, reviewChangedIds } = useMemo<{
@@ -239,6 +240,11 @@ export function WorkbenchCanvas() {
     return bright;
   }, [swimlaneMode, reviewFocusActive, displayGraph, reviewChangedIds]);
 
+  const pendingPatchFiles = useMemo(
+    () => (view === "spine" ? pendingPatches.map((item) => item.patch) : undefined),
+    [view, pendingPatches]
+  );
+
   const renderGraph: RenderGraph | null = useMemo(() => {
     if (!displayGraph) return null;
     return projectGraph(displayGraph, {
@@ -249,9 +255,22 @@ export function WorkbenchCanvas() {
       showParked,
       focusHideDimmed,
       ...(previewFocus ? { previewFocus } : {}),
+      ...(pendingPatchFiles ? { pendingPatches: pendingPatchFiles } : {}),
       revealNodeIds: fitViewTarget?.nonce === fitViewNonce ? fitViewTarget.nodeIds : []
     });
-  }, [displayGraph, view, drillRoot, collapsed, showDiscarded, showParked, focusHideDimmed, previewFocus, fitViewTarget, fitViewNonce]);
+  }, [
+    displayGraph,
+    view,
+    drillRoot,
+    collapsed,
+    showDiscarded,
+    showParked,
+    focusHideDimmed,
+    previewFocus,
+    pendingPatchFiles,
+    fitViewTarget,
+    fitViewNonce
+  ]);
 
   const taskLanesResult: TaskLanesResult | null = useMemo(() => {
     if (!displayGraph) return null;
@@ -452,7 +471,7 @@ export function WorkbenchCanvas() {
 
   const laneLiveSummaries = useMemo(() => {
     const map = new Map<number, LaneLiveSessionSummary>();
-    if (view === "report" || !taskLanesResult) return map;
+    if (isPresentation || !taskLanesResult) return map;
     for (const lane of taskLanesResult.lanes) {
       const summary = summarizeLaneLiveSessions(
         lane.nodeIds,
@@ -465,7 +484,7 @@ export function WorkbenchCanvas() {
       }
     }
     return map;
-  }, [view, taskLanesResult, sessionsByNodeId, activeWorkspaceId, activeGraphId]);
+  }, [isPresentation, taskLanesResult, sessionsByNodeId, activeWorkspaceId, activeGraphId]);
 
   const handleLocateLane = useCallback(
     (lane: TaskLaneItem) => {
@@ -642,7 +661,7 @@ export function WorkbenchCanvas() {
       const laneProps = resolveLaneHighlight(pn.id);
       const thoughtRenderNode = withSwimlaneReviewDim(pn.id, pn.renderNode!);
       const liveSessions =
-        view === "report"
+        isPresentation
           ? undefined
           : getPrimaryLiveSessionsForNode(
               sessionsByNodeId[pn.id],
@@ -780,6 +799,7 @@ export function WorkbenchCanvas() {
           selected: isSelected,
           diffAdded,
           clickable: canEdit && !re.isCapsuleEdge && re.originalEdges.length > 0,
+          isSpine: view === "spine",
           dimmed: endpointDimmed || crossLayerDimmed || laneDimmed,
           ...(laneStroke ? { laneStroke, laneMarkerId } : {}),
           ...(laneHandoff ? { laneHandoff } : {}),
@@ -804,7 +824,11 @@ export function WorkbenchCanvas() {
   ]);
 
   return (
-    <div className={`tc-canvas-shell ${view === "report" ? "tc-canvas-report" : ""}`}>
+    <div
+      className={`tc-canvas-shell ${view === "report" ? "tc-canvas-report" : ""} ${
+        view === "spine" ? "tc-canvas-spine" : ""
+      }`.trim()}
+    >
       {/* SVG Arrowhead marker defs shared by all ElkEdge instances */}
       <svg className="tc-svg-defs" aria-hidden="true">
         <defs>
@@ -989,6 +1013,36 @@ export function WorkbenchCanvas() {
           <span>
             {renderGraph.focus.message ?? "当前没有进行中的节点"} — 已展示就绪前沿与阻塞节点
           </span>
+        </div>
+      )}
+
+      {!reviewLabel && !selectedEdge && !swimlaneMode && view === "spine" && renderGraph?.spine && (
+        <div className="tc-canvas-notice tc-spine-summary-bar" role="status" data-spine-summary="true">
+          <Route size={14} />
+          <span>
+            脉络视图 · {renderGraph.spine.visibleNodeCount}/{renderGraph.spine.totalNodeCount} 节点
+          </span>
+          {renderGraph.spine.collapsedShelvedContainerIds.length > 0 && (
+            <span className="tc-spine-summary-chip">
+              折叠 {renderGraph.spine.collapsedShelvedContainerIds.length} 处搁置/否决
+            </span>
+          )}
+          {renderGraph.spine.effectiveDecisionCount > 0 && (
+            <span
+              className="tc-spine-summary-chip tc-spine-summary-decisions"
+              data-spine-effective-decisions={renderGraph.spine.effectiveDecisionCount}
+            >
+              已审决定 {renderGraph.spine.effectiveDecisionCount}
+            </span>
+          )}
+          {renderGraph.spine.pendingRecordCount > 0 && (
+            <span
+              className="tc-spine-summary-chip tc-spine-summary-pending"
+              data-spine-pending-records={renderGraph.spine.pendingRecordCount}
+            >
+              待审 {renderGraph.spine.pendingRecordCount}
+            </span>
+          )}
         </div>
       )}
 

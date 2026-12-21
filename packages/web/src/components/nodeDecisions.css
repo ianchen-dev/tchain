@@ -3,6 +3,12 @@
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+.tc-decisions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .tc-decision {
   padding: 9px 11px;
   border: 1px solid var(--border-subtle);

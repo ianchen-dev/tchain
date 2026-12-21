@@ -65,7 +65,7 @@ export function PatchUnlockBanner() {
     [graph, patchUnlockNotice]
   );
 
-  if (!patchUnlockNotice || !graph || view === "report" || items.length === 0) {
+  if (!patchUnlockNotice || !graph || view === "report" || view === "spine" || items.length === 0) {
     return null;
   }
 

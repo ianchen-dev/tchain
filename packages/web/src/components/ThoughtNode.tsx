@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useRef } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { normalizeMultilineText, type RenderNode, type ViewMode } from "@tchain/core";
 import {
+  BookmarkCheck,
   Check,
   ChevronDown,
   Maximize2,
@@ -59,6 +60,18 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
   const statusMeta = STATUS_META[effectiveStatus];
   const typeMeta = NODE_TYPE_META[node.type];
   const isReport = view === "report";
+  const isSpine = view === "spine";
+  const spineMeta = isSpine ? rn.spineMeta : undefined;
+  const isHiddenExecContainerCard = Boolean(
+    isSpine && isContainer && !isCollapsed && (spineMeta?.hiddenExecutionCount ?? 0) > 0
+  );
+  const hasSpineBadges = Boolean(
+    spineMeta &&
+      (spineMeta.decisionIds.length > 0 ||
+        spineMeta.pendingRecordCount > 0 ||
+        spineMeta.retentionReason === "implemented_target" ||
+        spineMeta.retentionReason === "decision_carrier")
+  );
   const attachCount = node.attachments?.length ?? 0;
   const displayConclusion = node.conclusion ? normalizeMultilineText(node.conclusion) : undefined;
   const displayDescription = node.description ? normalizeMultilineText(node.description) : undefined;
@@ -68,6 +81,9 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
     "tc-card",
     `tc-status-${effectiveStatus}`,
     isReport ? "tc-card-report" : "",
+    isSpine ? "tc-card-spine" : "",
+    spineMeta?.isShelvedCollapsedCard ? "tc-card-spine-shelved" : "",
+    spineMeta?.retentionReason === "implemented_target" ? "tc-card-spine-implemented" : "",
     isCollapsed ? "tc-card-collapsed" : "",
     dimmed || laneHighlight?.dimmed ? "tc-dimmed" : "",
     focusRole !== "none" ? `tc-focus-${focusRole}` : "",
@@ -86,10 +102,13 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
   const doneCount = rn.statusSummary.done ?? 0;
   const todoCount = rn.statusSummary.todo ?? 0;
   const blockedCount = rn.statusSummary.blocked ?? 0;
+  const parkedCount = rn.statusSummary.parked ?? 0;
+  const discardedCount = rn.statusSummary.discarded ?? 0;
   const handleClass = connectable ? "tc-handle-connect" : "tc-handle-hidden";
   const cardRef = useRef<HTMLDivElement>(null);
 
-  const visibleLiveSessions = !isReport && liveSessions && liveSessions.length > 0 ? liveSessions : null;
+  const visibleLiveSessions =
+    !isReport && !isSpine && liveSessions && liveSessions.length > 0 ? liveSessions : null;
   const primaryLive = visibleLiveSessions?.[0] ?? null;
   const hasWaitingLive = Boolean(visibleLiveSessions?.some((s) => s.status === "waiting_user"));
   const liveTooltip = visibleLiveSessions
@@ -127,6 +146,9 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
     <div
       ref={cardRef}
       className={classes}
+      data-node-id={node.id}
+      data-spine-retention={spineMeta?.retentionReason}
+      data-spine-shelved-card={spineMeta?.isShelvedCollapsedCard ? "true" : undefined}
       title={
         laneHighlight
           ? `${diffTooltip ? `${diffTooltip}\n` : ""}任务线 #${laneHighlight.laneIndex}：${laneHighlight.laneTitle}`
@@ -276,8 +298,66 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
               </button>
             </>
           )}
+          {isHiddenExecContainerCard && (
+            <button
+              type="button"
+              className="tc-icon-btn"
+              title="双击或点击钻入查看执行步骤"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDrillInto(rn.id);
+              }}
+            >
+              <Maximize2 size={12} />
+            </button>
+          )}
         </div>
       </div>
+
+      {hasSpineBadges && spineMeta && (
+        <div className="tc-spine-badge-row">
+          {spineMeta.decisionIds.length > 0 && (
+            <span
+              className="tc-spine-badge tc-spine-badge-decision"
+              data-spine-decisions={spineMeta.decisionIds.length}
+              title={
+                spineMeta.liftedDecisionIds.length > 0 &&
+                spineMeta.liftedDecisionIds.length === spineMeta.decisionIds.length
+                  ? `折叠子树含 ${spineMeta.decisionIds.length} 项已审决定（展开查看详情）`
+                  : `关联 ${spineMeta.decisionIds.length} 项已审决定（点击查看侧栏演进）`
+              }
+            >
+              <BookmarkCheck size={11} />
+              <span>{spineMeta.decisionIds.length} 决定</span>
+            </span>
+          )}
+          {spineMeta.retentionReason === "implemented_target" && (
+            <span
+              className="tc-spine-badge tc-spine-badge-impl"
+              title="有效决定实施组直接新增的落实节点"
+            >
+              落实节点
+            </span>
+          )}
+          {spineMeta.retentionReason === "decision_carrier" && (
+            <span
+              className="tc-spine-badge tc-spine-badge-carrier"
+              title="有效决定承载节点"
+            >
+              决定承载
+            </span>
+          )}
+          {spineMeta.pendingRecordCount > 0 && (
+            <span
+              className="tc-spine-badge tc-spine-badge-pending"
+              data-spine-pending={spineMeta.pendingRecordCount}
+              title={`有 ${spineMeta.pendingRecordCount} 条待审记录`}
+            >
+              待审 {spineMeta.pendingRecordCount}
+            </span>
+          )}
+        </div>
+      )}
 
       <div className={`tc-card-title ${effectiveStatus === "discarded" ? "tc-strike" : ""}`}>
         {node.title}
@@ -323,13 +403,49 @@ export const ThoughtNode = memo(function ThoughtNode(props: NodeProps) {
 
       {isCollapsed && (
         <div className="tc-collapsed-footer">
-          <span className="tc-collapsed-count">已折叠 · {rn.descendantCount} 个子节点</span>
+          <span className="tc-collapsed-count">
+            {spineMeta?.isShelvedCollapsedCard
+              ? `${effectiveStatus === "discarded" ? "已否决折叠卡" : "已搁置折叠卡"} · ${rn.descendantCount} 子节点`
+              : `已折叠 · ${rn.descendantCount} 个子节点`}
+          </span>
           <div className="tc-collapsed-stats">
             {activeCount > 0 && <span className="tc-mini-dot active">{activeCount} 进行中</span>}
             {blockedCount > 0 && <span className="tc-mini-dot blocked">{blockedCount} 阻塞</span>}
             {doneCount > 0 && <span className="tc-mini-dot done">{doneCount} 完成</span>}
             {todoCount > 0 && <span className="tc-mini-dot todo">{todoCount} 待办</span>}
+            {parkedCount > 0 && <span className="tc-mini-dot parked">{parkedCount} 搁置</span>}
+            {discardedCount > 0 && <span className="tc-mini-dot discarded">{discardedCount} 否决</span>}
+            {spineMeta?.isShelvedCollapsedCard && (
+              <button
+                type="button"
+                className="tc-spine-expand-link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleCollapse(rn.id);
+                }}
+              >
+                展开
+              </button>
+            )}
           </div>
+        </div>
+      )}
+
+      {isHiddenExecContainerCard && spineMeta && (
+        <div className="tc-collapsed-footer tc-spine-hidden-footer">
+          <span className="tc-collapsed-count">
+            已隐藏 {spineMeta.hiddenExecutionCount} 个执行步骤
+          </span>
+          <button
+            type="button"
+            className="tc-spine-expand-link"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDrillInto(rn.id);
+            }}
+          >
+            钻入查看
+          </button>
         </div>
       )}
 

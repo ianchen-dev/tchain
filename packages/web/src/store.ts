@@ -473,7 +473,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   collapsedByView: {
     workspace: [],
     focus: [],
-    report: []
+    report: [],
+    spine: []
   },
   showDiscarded: true,
   showParked: true,
@@ -843,9 +844,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         return getDefaultCollapsed(detail.graph, mode);
       };
 
+      const nextView = options.view ?? get().view;
       set({
         graphNavStack: (options.stack ?? []).slice(-20),
-        view: options.view ?? get().view,
+        view: nextView,
         workspaceRoot: detail.workspaceRoot,
         graph: detail.graph,
         graphHash: detail.hash,
@@ -876,8 +878,10 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
         collapsedByView: {
           workspace: resolveViewCollapsed("workspace"),
           focus: resolveViewCollapsed("focus"),
-          report: resolveViewCollapsed("report")
+          report: resolveViewCollapsed("report"),
+          spine: resolveViewCollapsed("spine")
         },
+        ...(nextView === "spine" ? { showDiscarded: true, showParked: true } : {}),
         loading: false,
         fitViewNonce: get().fitViewNonce + 1,
         fitViewTarget: null,
@@ -1509,7 +1513,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       selectedNodeId: null,
       selectedEdge: null,
       confirmDeleteNodeId: null,
-      view: state.view === "report" ? "workspace" : state.view
+      view: state.view === "report" || state.view === "spine" ? "workspace" : state.view
     });
   },
 
@@ -1534,7 +1538,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       selectedNodeId: null,
       selectedEdge: null,
       confirmDeleteNodeId: null,
-      view: state.view === "report" ? "workspace" : state.view
+      view: state.view === "report" || state.view === "spine" ? "workspace" : state.view
     });
   },
 
@@ -1735,7 +1739,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   rejectInvalidPatches: async () => {
     const { activeWorkspaceId, activeGraphId, pendingPatches, mutating, view } = get();
-    if (!activeGraphId || mutating || view === "report") return;
+    if (!activeGraphId || mutating || view === "report" || view === "spine") return;
     const ids = pendingPatches.filter(isFullyConflictedPatch).map((item) => item.patch.id);
     if (!ids.length) return;
     set({ mutating: true });
@@ -1881,16 +1885,17 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
 
   setView: (view) =>
     set((state) => {
+      const isPresentation = view === "report" || view === "spine";
       return {
         view,
         drillRoot: null,
-        reviewTarget: view === "report" ? null : state.reviewTarget,
-        reviewDetailOpIndex: view === "report" ? null : state.reviewDetailOpIndex,
-        reviewDetailFullscreen: view === "report" ? false : state.reviewDetailFullscreen,
-        historyOpen: view === "report" ? false : state.historyOpen,
-        selectedEdge: view === "report" ? null : state.selectedEdge,
-        showDiscarded: view === "report" ? false : state.showDiscarded,
-        showParked: view === "report" ? false : state.showParked,
+        reviewTarget: isPresentation ? null : state.reviewTarget,
+        reviewDetailOpIndex: isPresentation ? null : state.reviewDetailOpIndex,
+        reviewDetailFullscreen: isPresentation ? false : state.reviewDetailFullscreen,
+        historyOpen: isPresentation ? false : state.historyOpen,
+        selectedEdge: isPresentation ? null : state.selectedEdge,
+        showDiscarded: view === "report" ? false : view === "spine" ? true : state.showDiscarded,
+        showParked: view === "report" ? false : view === "spine" ? true : state.showParked,
         fitViewNonce: state.fitViewNonce + 1
       };
     }),
@@ -2139,7 +2144,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       const ids = resolveReviewNodeIds(state.graph, preview, [nodeId]);
       if (ids.length === 0) return {};
       return {
-        ...revealReviewNodes(preview, ids, state),
+        ...revealReviewNodes(preview, ids, state, state.view === "spine" && state.reviewTarget === null),
         selectedNodeId: ids[0]!,
         selectedEdge: null,
         confirmDeleteNodeId: null,

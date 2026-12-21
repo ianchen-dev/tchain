@@ -1,11 +1,55 @@
 import { deriveGraph, type DerivedGraph } from "./derive.js";
 import { computeFocus, type FocusResult } from "./focus.js";
+import type { PatchFile } from "./patch.js";
+import type { DecisionRecord } from "./recordSchema.js";
 import type { Edge, EdgeKind, Graph, Node, NodeType, Status } from "./schema.js";
 import { sha256Hex } from "./sha256.js";
 
-export type ViewMode = "workspace" | "focus" | "report";
+export type ViewMode = "workspace" | "focus" | "report" | "spine";
 
 export type FocusRole = "active" | "path" | "next" | "none";
+
+export type SpineRetentionReason =
+  | "base"
+  | "shelved"
+  | "ancestor"
+  | "decision_carrier"
+  | "implemented_target";
+
+export interface SpineNodeMeta {
+  /** Effective (non-replaced) reviewed decision IDs carried by this node (deduplicated). */
+  decisionIds: string[];
+  /** Subset of `decisionIds` lifted from folded descendants inside a collapsed container. */
+  liftedDecisionIds: string[];
+  /** Deterministic six-step visibility reason for this node in spine view. */
+  retentionReason?: SpineRetentionReason;
+  /** Count of unique pending records targeting this node (or folded/lifted descendants). Count only — never text. */
+  pendingRecordCount: number;
+  /** Count of hidden pure-execution leaf descendants beneath this expanded container in spine view. */
+  hiddenExecutionCount: number;
+  /** True when this node is rendered as a collapsed shelved (parked/discarded) container summary card. */
+  isShelvedCollapsedCard: boolean;
+}
+
+export interface SpineSummary {
+  totalNodeCount: number;
+  visibleNodeCount: number;
+  hiddenNodeCount: number;
+  collapsedShelvedContainerIds: string[];
+  /** Unique effective (non-replaced) reviewed decision IDs across the graph (never double-counted). */
+  effectiveDecisionIds: string[];
+  effectiveDecisionCount: number;
+  /** Unique effective decision IDs currently carried by at least one visible node. */
+  carriedDecisionIds: string[];
+  /** Nodes newly added by Step 5 (shallowest decision carrier fallback). */
+  carrierAddedNodeIds: string[];
+  /** Nodes newly added by Step 6 (effective decision implementation groups' addedTargets). */
+  implementedTargetNodeIds: string[];
+  /** Count of unique pending records across pending patches targeting this graph (count only — never text). */
+  pendingRecordCount: number;
+  /** Count of pending patches targeting this graph (count only — never text). */
+  pendingPatchCount: number;
+}
 
 /**
  * Review-time focus (patch / external-change preview). Reuses the focus-view treatment:
@@ -29,6 +73,11 @@ export interface ViewState {
   previewFocus?: PreviewFocus;
   /** Transient navigation anchors that must remain visible in the current view. */
   revealNodeIds?: readonly string[];
+  /**
+   * Optional pending patches used strictly in `view === "spine"` to compute count-only
+   * pending record badges (B10). Never alters node visibility or exposes pending text.
+   */
+  pendingPatches?: readonly PatchFile[];
 }
 
 export interface RenderNode {
@@ -46,6 +95,8 @@ export interface RenderNode {
   childCount: number;
   descendantCount: number;
   statusSummary: Partial<Record<Status, number>>;
+  /** Present only when `view === "spine"`. */
+  spineMeta?: SpineNodeMeta;
 }
 
 export interface ExternalStub {
@@ -114,6 +165,8 @@ export interface RenderGraph {
   externalStubs: ExternalStub[];
   capsules: RenderCapsule[];
   focus: FocusResult;
+  /** Present only when `view === "spine"`. */
+  spine?: SpineSummary;
   renderHash: string;
 }
 
@@ -132,18 +185,59 @@ function isReportVisibleNode(node: Node): boolean {
   return REPORT_DEFAULT_VISIBLE_TYPES.has(node.type);
 }
 
+function isShelvedStatus(status: Status | undefined): boolean {
+  return status === "parked" || status === "discarded";
+}
+
+function isShelvedNode(id: string, derived: DerivedGraph): boolean {
+  return (
+    isShelvedStatus(derived.effectiveStatus.get(id)) ||
+    isShelvedStatus(derived.resolvedStatus.get(id))
+  );
+}
+
+function getEffectiveDecisions(graph: Graph): DecisionRecord[] {
+  const records = graph.records ?? [];
+  if (records.length === 0) return [];
+  const replaced = new Set<string>();
+  for (const r of records) {
+    if (r.type === "decision" && r.replaces) {
+      replaced.add(r.replaces);
+    }
+  }
+  return records.filter(
+    (r): r is DecisionRecord => r.type === "decision" && !replaced.has(r.id)
+  );
+}
+
 /**
  * Computes sensible default collapsed container IDs for a given view mode.
- * - All views: collapse done/parked/discarded containers, keeping their summary visible.
- * - `report`: collapses detail containers (containers explicitly flagged `report: true`,
+ * - `workspace` / `focus`: collapse done/parked/discarded containers, keeping their summary visible.
+ * - `report`: also collapses detail containers (containers explicitly flagged `report: true`,
  *   or containers whose descendants contain no `goal`/`decision`/`option` structural nodes)
  *   so executive view highlights high-level cards (`conclusion` & `metrics`) while keeping
  *   main decision/option framing open.
+ * - `spine`: collapses ONLY outermost shelved (`parked` / `discarded`) containers so completed
+ *   decision history and rejected routes stay visible while shelved subtrees fold into summary cards.
  */
 export function getDefaultCollapsed(graph: Graph, view: ViewMode): string[] {
   const derived = deriveGraph(graph);
   const collapsed: string[] = [];
   const collapsedSet = new Set<string>();
+
+  if (view === "spine") {
+    for (const node of graph.nodes) {
+      if (!derived.isContainer.has(node.id)) continue;
+      if (!isShelvedNode(node.id, derived)) continue;
+      const ancestors = derived.ancestorsMap.get(node.id) ?? [];
+      if (ancestors.some((a) => collapsedSet.has(a))) continue;
+      collapsed.push(node.id);
+      collapsedSet.add(node.id);
+    }
+    return collapsed.filter((id) =>
+      !(derived.ancestorsMap.get(id) ?? []).some((ancestor) => collapsedSet.has(ancestor))
+    );
+  }
 
   for (const node of graph.nodes) {
     if (!derived.isContainer.has(node.id)) continue;
@@ -273,7 +367,10 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
   const showParked =
     viewState.showParked !== undefined ? viewState.showParked : view !== "report";
   const focusHideDimmed = Boolean(viewState.focusHideDimmed);
-  const collapsedSet = normalizeCollapsedSet(viewState.collapsed);
+  const collapsedSet =
+    viewState.collapsed === undefined && view === "spine"
+      ? new Set<string>(getDefaultCollapsed(graph, "spine"))
+      : normalizeCollapsedSet(viewState.collapsed);
   // Never collapse the current drillRoot itself
   if (drillRoot) {
     collapsedSet.delete(drillRoot);
@@ -346,6 +443,11 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
   // Step 2: View visibility predicate (excluding status-hidden subtrees)
   const visibleBeforeClose = new Set<string>();
   const revealNodeIds = new Set(viewState.revealNodeIds ?? []);
+  const spineRetentionMap = new Map<string, SpineRetentionReason>();
+  const spineCarrierAddedIds: string[] = [];
+  const spineImplementedTargetIds: string[] = [];
+  const effectiveDecisions = view === "spine" ? getEffectiveDecisions(graph) : [];
+
   for (const node of graph.nodes) {
     if (hiddenByStatusReason.has(node.id)) continue;
 
@@ -361,6 +463,19 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
     } else if (view === "focus") {
       if (!focusHideDimmed || focusNonDimmedSet.has(node.id)) {
         visibleBeforeClose.add(node.id);
+      }
+    } else if (view === "spine") {
+      // Spine view Step 1 & 2 (plus full derivation subgraph when explicitly drilled into a container):
+      // 1. Base thinking-type nodes (`goal` / `decision` / `option` / `milestone`, never special-cased by name).
+      // 2. Shelved routes: effective or rolled-up `parked` / `discarded` nodes always keep an entry.
+      if (drillRoot && (node.id === drillRoot || drillDescendants?.has(node.id))) {
+        visibleBeforeClose.add(node.id);
+      } else if (REPORT_DEFAULT_VISIBLE_TYPES.has(node.type)) {
+        visibleBeforeClose.add(node.id);
+        spineRetentionMap.set(node.id, "base");
+      } else if (isShelvedNode(node.id, derived)) {
+        visibleBeforeClose.add(node.id);
+        spineRetentionMap.set(node.id, "shelved");
       }
     } else {
       // report view
@@ -382,6 +497,96 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
     for (const anc of derived.ancestorsMap.get(id) ?? []) {
       if (!hiddenByStatusReason.has(anc)) {
         visibleBeforeCollapse.add(anc);
+        if (view === "spine" && !spineRetentionMap.has(anc)) {
+          spineRetentionMap.set(anc, "ancestor");
+        }
+      }
+    }
+  }
+
+  // Spine view Steps 5 & 6 (after Step 3 ancestorClose and accounting for Step 4 collapsed containers):
+  if (view === "spine" && !previewHide) {
+    const isFoldedInWorking = (id: string): boolean => {
+      for (const anc of derived.ancestorsMap.get(id) ?? []) {
+        if (anc === drillRoot) break;
+        if (visibleBeforeCollapse.has(anc) && collapsedSet.has(anc)) return true;
+      }
+      return false;
+    };
+
+    const hasVisibleCarrierInWorking = (id: string): boolean => {
+      if (visibleBeforeCollapse.has(id) && !isFoldedInWorking(id)) return true;
+      for (const anc of derived.ancestorsMap.get(id) ?? []) {
+        if (anc === drillRoot) break;
+        if (visibleBeforeCollapse.has(anc) && collapsedSet.has(anc) && !isFoldedInWorking(anc)) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const addSpineVisibleWithAncestors = (
+      id: string,
+      reason: SpineRetentionReason
+    ): boolean => {
+      if (visibleBeforeCollapse.has(id)) return false;
+      visibleBeforeCollapse.add(id);
+      if (!spineRetentionMap.has(id)) {
+        spineRetentionMap.set(id, reason);
+      }
+      for (const anc of derived.ancestorsMap.get(id) ?? []) {
+        if (!hiddenByStatusReason.has(anc) && !visibleBeforeCollapse.has(anc)) {
+          visibleBeforeCollapse.add(anc);
+          if (!spineRetentionMap.has(anc)) {
+            spineRetentionMap.set(anc, "ancestor");
+          }
+        }
+      }
+      return true;
+    };
+
+    // Step 5: Every effective reviewed decision must have at least one visible carrier node.
+    // If any live target already has a visible carrier (or collapsed ancestor card), badge only;
+    // otherwise reveal the shallowest live target(s) and their ancestors.
+    for (const decision of effectiveDecisions) {
+      const liveTargetIds = decision.targets
+        .filter(
+          (t) =>
+            !t.deleted &&
+            derived.nodeMap.has(t.nodeId) &&
+            !hiddenByStatusReason.has(t.nodeId)
+        )
+        .map((t) => t.nodeId);
+      if (liveTargetIds.length === 0) continue;
+      if (liveTargetIds.some((tid) => hasVisibleCarrierInWorking(tid))) continue;
+
+      const minDepth = Math.min(
+        ...liveTargetIds.map((tid) => (derived.ancestorsMap.get(tid) ?? []).length)
+      );
+      for (const tid of liveTargetIds) {
+        if ((derived.ancestorsMap.get(tid) ?? []).length !== minDepth) continue;
+        if (addSpineVisibleWithAncestors(tid, "decision_carrier")) {
+          spineCarrierAddedIds.push(tid);
+        }
+      }
+    }
+
+    // Step 6: Retain `addedTargets` created by implementation groups referencing an effective decision.
+    // Backfilled decisions have no implementation group, so their added tasks stay hidden and are
+    // reached via the decision carrier badge and sidebar.
+    const effectiveDecisionIdSet = new Set(effectiveDecisions.map((d) => d.id));
+    for (const app of graph.applications ?? []) {
+      for (const grp of app.groups ?? []) {
+        if (!grp.recordIds.some((id) => effectiveDecisionIdSet.has(id))) continue;
+        for (const target of grp.addedTargets ?? []) {
+          if (target.deleted) continue;
+          if (!derived.nodeMap.has(target.nodeId) || hiddenByStatusReason.has(target.nodeId)) {
+            continue;
+          }
+          if (addSpineVisibleWithAncestors(target.nodeId, "implemented_target")) {
+            spineImplementedTargetIds.push(target.nodeId);
+          }
+        }
       }
     }
   }
@@ -588,6 +793,150 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
       descendantCount: (derived.descendantsMap.get(node.id) ?? new Set<string>()).size,
       statusSummary: isContainer ? buildStatusSummary(node.id, derived) : {}
     });
+  }
+
+  // Spine view badges & deduplicated summary (effective reviewed decisions + count-only pending records)
+  let spineSummary: SpineSummary | undefined;
+
+  if (view === "spine") {
+    const findCollapsedRenderedAncestor = (id: string): string | null => {
+      for (const anc of derived.ancestorsMap.get(id) ?? []) {
+        if (anc === drillRoot) break;
+        if (renderedIdSet.has(anc) && collapsedSet.has(anc)) return anc;
+      }
+      return null;
+    };
+
+    const findNearestRenderedAncestor = (id: string): string | null => {
+      for (const anc of derived.ancestorsMap.get(id) ?? []) {
+        if (anc === drillRoot) break;
+        if (renderedIdSet.has(anc)) return anc;
+      }
+      return null;
+    };
+
+    const directDecisionIdsByNode = new Map<string, Set<string>>();
+    const liftedDecisionIdsByNode = new Map<string, Set<string>>();
+    const carriedDecisionIds = new Set<string>();
+
+    const addToMapSet = (map: Map<string, Set<string>>, key: string, val: string): void => {
+      let set = map.get(key);
+      if (!set) {
+        set = new Set<string>();
+        map.set(key, set);
+      }
+      set.add(val);
+    };
+
+    for (const decision of effectiveDecisions) {
+      for (const target of decision.targets) {
+        if (target.deleted || !derived.nodeMap.has(target.nodeId)) continue;
+        if (renderedIdSet.has(target.nodeId)) {
+          addToMapSet(directDecisionIdsByNode, target.nodeId, decision.id);
+          carriedDecisionIds.add(decision.id);
+        } else {
+          const collapsedAnc = findCollapsedRenderedAncestor(target.nodeId);
+          if (collapsedAnc) {
+            addToMapSet(liftedDecisionIdsByNode, collapsedAnc, decision.id);
+            carriedDecisionIds.add(decision.id);
+          }
+        }
+      }
+    }
+
+    const activePendingPatches = (viewState.pendingPatches ?? []).filter(
+      (p) => p.graphId === graph.id && p.state === "pending"
+    );
+    const totalPendingRecordKeys = new Set<string>();
+    const pendingRecordKeysByNode = new Map<string, Set<string>>();
+
+    for (const patch of activePendingPatches) {
+      const plan = patch.recordPlan;
+      if (!plan) continue;
+      for (const rec of plan.records) {
+        const recKey = `${patch.id}:${rec.key}`;
+        totalPendingRecordKeys.add(recKey);
+        let hitRendered = false;
+        for (const target of rec.targets) {
+          if (!derived.nodeMap.has(target.nodeId)) continue;
+          if (renderedIdSet.has(target.nodeId)) {
+            addToMapSet(pendingRecordKeysByNode, target.nodeId, recKey);
+            hitRendered = true;
+          } else {
+            const collapsedAnc = findCollapsedRenderedAncestor(target.nodeId);
+            if (collapsedAnc) {
+              addToMapSet(pendingRecordKeysByNode, collapsedAnc, recKey);
+              hitRendered = true;
+            }
+          }
+        }
+        if (!hitRendered) {
+          for (const target of rec.targets) {
+            if (!derived.nodeMap.has(target.nodeId)) continue;
+            const nearest = findNearestRenderedAncestor(target.nodeId);
+            if (nearest) {
+              addToMapSet(pendingRecordKeysByNode, nearest, recKey);
+            }
+          }
+        }
+      }
+    }
+
+    const collapsedShelvedContainerIds: string[] = [];
+    for (const rn of renderedNodes) {
+      const direct = directDecisionIdsByNode.get(rn.id) ?? new Set<string>();
+      const liftedOnly = [...(liftedDecisionIdsByNode.get(rn.id) ?? [])].filter(
+        (did) => !direct.has(did)
+      );
+      const decisionIds = [...direct, ...liftedOnly];
+      const pendingRecordCount = pendingRecordKeysByNode.get(rn.id)?.size ?? 0;
+
+      let hiddenExecutionCount = 0;
+      if (rn.isContainer && !rn.isCollapsed) {
+        for (const did of derived.descendantsMap.get(rn.id) ?? []) {
+          if (
+            !derived.isContainer.has(did) &&
+            !visibleBeforeCollapse.has(did) &&
+            !hiddenByStatusReason.has(did)
+          ) {
+            hiddenExecutionCount += 1;
+          }
+        }
+      }
+
+      const isShelvedCollapsedCard = rn.isCollapsed && isShelvedNode(rn.id, derived);
+      if (isShelvedCollapsedCard) {
+        collapsedShelvedContainerIds.push(rn.id);
+      }
+
+      const retentionReason = spineRetentionMap.get(rn.id);
+      const meta: SpineNodeMeta = {
+        decisionIds,
+        liftedDecisionIds: liftedOnly,
+        ...(retentionReason ? { retentionReason } : {}),
+        pendingRecordCount,
+        hiddenExecutionCount,
+        isShelvedCollapsedCard
+      };
+      rn.spineMeta = meta;
+    }
+
+    const totalScopeNodes =
+      drillRoot === null ? graph.nodes.length : (drillDescendants?.size ?? 0);
+    const effectiveDecisionIds = effectiveDecisions.map((d) => d.id);
+    spineSummary = {
+      totalNodeCount: totalScopeNodes,
+      visibleNodeCount: renderedNodes.length,
+      hiddenNodeCount: Math.max(0, totalScopeNodes - renderedNodes.length),
+      collapsedShelvedContainerIds,
+      effectiveDecisionIds,
+      effectiveDecisionCount: effectiveDecisionIds.length,
+      carriedDecisionIds: effectiveDecisionIds.filter((id) => carriedDecisionIds.has(id)),
+      carrierAddedNodeIds: spineCarrierAddedIds,
+      implementedTargetNodeIds: spineImplementedTargetIds,
+      pendingRecordCount: totalPendingRecordKeys.size,
+      pendingPatchCount: activePendingPatches.length
+    };
   }
 
   // Step 6 & 7: edgeLift + externalStubs
@@ -902,7 +1251,15 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
       isCollapsed: n.isCollapsed,
       effectiveStatus: n.effectiveStatus,
       dimmed: n.dimmed,
-      focusRole: n.focusRole
+      focusRole: n.focusRole,
+      ...(view === "spine" && n.spineMeta
+        ? {
+            spineDecisions: n.spineMeta.decisionIds.length,
+            spinePending: n.spineMeta.pendingRecordCount,
+            spineHiddenExec: n.spineMeta.hiddenExecutionCount,
+            spineShelvedCard: n.spineMeta.isShelvedCollapsedCard
+          }
+        : {})
     })),
     edges: renderedEdges.map((e) => ({
       id: e.id,
@@ -924,7 +1281,13 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
       parentId: c.parentId,
       bucket: c.bucket,
       count: c.count
-    }))
+    })),
+    ...(view === "spine" && spineSummary
+      ? {
+          spinePendingRecords: spineSummary.pendingRecordCount,
+          spinePendingPatches: spineSummary.pendingPatchCount
+        }
+      : {})
   };
 
   const renderHash = `sha256:${sha256Hex(JSON.stringify(hashPayload))}`;
@@ -941,6 +1304,7 @@ export function projectGraph(graph: Graph, viewState: ViewState): RenderGraph {
     externalStubs,
     capsules,
     focus: computedFocus,
+    ...(spineSummary ? { spine: spineSummary } : {}),
     renderHash
   };
 }

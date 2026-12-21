@@ -232,7 +232,8 @@ export function InspectorDrawer() {
   const node = selectedNodeId && derived ? derived.nodeMap.get(selectedNodeId) : null;
   const hasPreview = previewIndex >= 0;
   const isReport = view === "report";
-  const canEdit = !isReport && reviewTarget === null;
+  const isSpine = view === "spine";
+  const canEdit = !isReport && !isSpine && reviewTarget === null;
 
   // Local editable form state synced with current node
   const [draftTitle, setDraftTitle] = useState("");
@@ -735,7 +736,7 @@ export function InspectorDrawer() {
               </div>
             )}
 
-            {!isReport && !isContainer && graph && isNonTerminalStatus(effStatus) && (
+            {!isReport && !isSpine && !isContainer && graph && isNonTerminalStatus(effStatus) && (
               <div className="tc-insp-actions tc-dispatch-bar">
                 <NodeDispatchButton
                   graph={graph}
@@ -746,7 +747,7 @@ export function InspectorDrawer() {
               </div>
             )}
 
-            {(timestampItems.length > 0 || !isReport) && (
+            {(timestampItems.length > 0 || (!isReport && !isSpine)) && (
               <div className="tc-insp-timestamps">
                 {timestampItems.length > 0 ? (
                   timestampItems.map((item) => (
@@ -777,6 +778,7 @@ export function InspectorDrawer() {
                 nodeId={node.id}
                 pending={pending}
                 report={isReport}
+                spine={isSpine}
               />
             )}
 

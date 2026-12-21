@@ -55,10 +55,11 @@ function makeGraphData(
 }
 
 describe("Web TopBar activity report helpers", () => {
-  it("shows entry in workspace/focus views and hides it in report view", () => {
+  it("shows entry in workspace/focus views and hides it in report/spine views", () => {
     expect(shouldShowActivityEntry("workspace")).toBe(true);
     expect(shouldShowActivityEntry("focus")).toBe(true);
     expect(shouldShowActivityEntry("report")).toBe(false);
+    expect(shouldShowActivityEntry("spine")).toBe(false);
   });
 
   it("shows scope selector only when more than 1 valid graph exists", () => {

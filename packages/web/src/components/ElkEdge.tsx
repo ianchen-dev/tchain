@@ -11,6 +11,7 @@ export interface ElkEdgeData extends Record<string, unknown> {
   selected?: boolean;
   diffAdded?: boolean;
   clickable?: boolean;
+  isSpine?: boolean;
   laneStroke?: string;
   laneMarkerId?: string;
   laneHandoff?: boolean;
@@ -192,6 +193,23 @@ export function resolveElkEdgeStyle(
   return { stroke, markerEnd, strokeDasharray, opacity, strokeWidth };
 }
 
+export function formatElkEdgeBadge(
+  data: Pick<ElkEdgeData, "renderEdge" | "diffAdded" | "isSpine"> | undefined
+): string {
+  const re = data?.renderEdge;
+  const isRevises = re?.kind === "revises";
+  const badgeParts: string[] = [];
+  if (data?.diffAdded) badgeParts.push("+ 新增连线");
+  if (isRevises) badgeParts.push("回流修正");
+  if (re && re.bypassedCount > 0) {
+    badgeParts.push(
+      data?.isSpine ? `经过 ${re.bypassedCount} 个执行步骤` : `跳过 ${re.bypassedCount} 步`
+    );
+  }
+  if (re && re.count > 1) badgeParts.push(`×${re.count}`);
+  return badgeParts.join(" · ");
+}
+
 export const ElkEdge = memo(function ElkEdge(props: EdgeProps) {
   const data = props.data as ElkEdgeData | undefined;
   const re = data?.renderEdge;
@@ -211,12 +229,7 @@ export const ElkEdge = memo(function ElkEdge(props: EdgeProps) {
   const { stroke, markerEnd, strokeDasharray, opacity, strokeWidth } =
     resolveElkEdgeStyle(data);
 
-  const badgeParts: string[] = [];
-  if (data?.diffAdded) badgeParts.push("+ 新增连线");
-  if (isRevises) badgeParts.push("回流修正");
-  if (re && re.bypassedCount > 0) badgeParts.push(`跳过 ${re.bypassedCount} 步`);
-  if (re && re.count > 1) badgeParts.push(`×${re.count}`);
-  const badgeText = badgeParts.join(" · ");
+  const badgeText = formatElkEdgeBadge(data);
 
   return (
     <>

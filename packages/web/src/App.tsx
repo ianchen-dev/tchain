@@ -57,7 +57,7 @@ export function App() {
       .filter((w) => w.id !== activeWorkspaceId)
       .reduce((sum, w) => sum + w.pendingPatchCount, 0);
     document.title =
-      view === "report"
+      view === "report" || view === "spine"
         ? title
         : pendingPatches.length > 0
           ? `(${pendingPatches.length}待审) ${title}`
@@ -275,7 +275,7 @@ export function App() {
         void st.returnToGraph();
         return;
       }
-      const canEdit = st.view !== "report" && st.reviewTarget === null;
+      const canEdit = st.view !== "report" && st.view !== "spine" && st.reviewTarget === null;
 
       // Undo / Redo (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y)
       if (canEdit && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
@@ -350,7 +350,11 @@ export function App() {
   }, []);
 
   return (
-    <div className={`tc-app ${view === "report" ? "tc-mode-report" : ""}`}>
+    <div
+      className={`tc-app ${view === "report" ? "tc-mode-report" : ""} ${
+        view === "spine" ? "tc-mode-spine" : ""
+      }`.trim()}
+    >
       <TopBar />
 
       <main className="tc-main">
@@ -398,7 +402,10 @@ export function App() {
       {toast && (
         <div
           className={`tc-toast tc-toast-${toast.kind}${
-            patchUnlockNotice && view !== "report" && patchUnlockNotice.graphId === activeGraphId
+            patchUnlockNotice &&
+            view !== "report" &&
+            view !== "spine" &&
+            patchUnlockNotice.graphId === activeGraphId
               ? " tc-toast-top"
               : ""
           }`}

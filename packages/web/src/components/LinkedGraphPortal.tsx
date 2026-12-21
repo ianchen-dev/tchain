@@ -9,14 +9,16 @@ export function LinkedGraphPortal({ node, effectiveStatus, compact = false }: {
 }) {
   const target = useWorkbenchStore((s) => s.graphs.find((g) => g.id === node.linkedGraph?.graphId));
   const openLinkedGraph = useWorkbenchStore((s) => s.openLinkedGraph);
-  const isReport = useWorkbenchStore((s) => s.view === "report");
+  const view = useWorkbenchStore((s) => s.view);
+  const isReport = view === "report";
+  const isPresentation = isReport || view === "spine";
   if (!node.linkedGraph) return null;
   const link = node.linkedGraph;
   const progress = linkedGraphProgress(target);
   const warnings = linkedGraphWarnings(effectiveStatus, target);
   const problem = !target ? "目标图谱缺失" : !target.valid ? "目标图谱存在错误" : null;
   const title = link.label || target?.title || link.graphId;
-  const hints = !isReport ? [
+  const hints = !isPresentation ? [
     ...warnings,
     ...(target?.pendingPatchCount ? [`${target.pendingPatchCount} 个待审 Patch`] : []),
     ...(target?.hasExternalChange ? ["存在外部变更"] : [])

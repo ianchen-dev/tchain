@@ -20,6 +20,7 @@ import {
   Presentation,
   Redo2,
   RotateCcw,
+  Route,
   Rows3,
   Search,
   Sparkles,
@@ -35,7 +36,8 @@ import { isFullyConflictedPatch } from "../api.js";
 const VIEW_OPTIONS: Array<{ id: ViewMode; label: string; icon: typeof Layers }> = [
   { id: "workspace", label: "工作态", icon: Layers },
   { id: "focus", label: "焦点态", icon: Crosshair },
-  { id: "report", label: "汇报态", icon: Presentation }
+  { id: "report", label: "汇报态", icon: Presentation },
+  { id: "spine", label: "脉络", icon: Route }
 ];
 
 function formatSummaryBadges(s?: OpSummaryCounts): string {
@@ -134,12 +136,29 @@ export function TopBar() {
   };
 
   const isReport = view === "report";
+  const isSpine = view === "spine";
+  const isPresentation = isReport || isSpine;
   const latestPatch = pendingPatches[0] ?? null;
   const invalidPatchCount = pendingPatches.filter(isFullyConflictedPatch).length;
   const hasOverlaps = pendingPatches.some((item) => item.overlap?.overlappingPatchIds.length > 0);
+  const pendingRecordCount = useMemo(() => {
+    const keys = new Set<string>();
+    for (const item of pendingPatches) {
+      for (const rec of item.patch.recordPlan?.records ?? []) {
+        keys.add(`${item.patch.id}:${rec.key}`);
+      }
+    }
+    return keys.size;
+  }, [pendingPatches]);
+  const spinePendingBadgeCount =
+    pendingRecordCount > 0 ? pendingRecordCount : pendingPatches.length;
 
   return (
-    <header className={`tc-topbar-wrap ${isReport ? "tc-topbar-report" : ""}`}>
+    <header
+      className={`tc-topbar-wrap ${isReport ? "tc-topbar-report" : ""} ${
+        isSpine ? "tc-topbar-spine" : ""
+      }`.trim()}
+    >
       <div className="tc-topbar">
         <div className="tc-topbar-left">
           <div className="tc-brand" title="ThoughtChain Decision Workbench">
@@ -258,7 +277,7 @@ export function TopBar() {
             <span>已否决</span>
           </button>
 
-          {!isReport && (
+          {!isPresentation && (
             <button
               type="button"
               className={`tc-tool-btn ${dimCrossHierarchyEdges ? "tc-tool-active" : ""}`}
@@ -270,7 +289,7 @@ export function TopBar() {
             </button>
           )}
 
-          {!isReport && (
+          {!isPresentation && (
             <>
               <button
                 type="button"
@@ -330,6 +349,23 @@ export function TopBar() {
             </>
           )}
 
+          {isSpine && spinePendingBadgeCount > 0 && (
+            <button
+              type="button"
+              className="tc-tool-btn tc-tool-patch-badge tc-spine-topbar-pending"
+              data-spine-pending-count={spinePendingBadgeCount}
+              title={
+                pendingRecordCount > 0
+                  ? `${pendingRecordCount} 条待审记录（点击前往工作态审阅）`
+                  : `${pendingPatches.length} 份待审提案（点击前往工作态审阅）`
+              }
+              onClick={() => openPatchReview()}
+            >
+              <GitPullRequest size={14} />
+              <span>待审 {spinePendingBadgeCount}</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="tc-tool-btn"
@@ -349,7 +385,7 @@ export function TopBar() {
             <Maximize2 size={14} />
           </button>
 
-          {isReport && (
+          {isPresentation && (
             <button
               type="button"
               className="tc-tool-btn tc-tool-primary"
@@ -361,7 +397,7 @@ export function TopBar() {
             </button>
           )}
 
-          {!isReport && warnings.length > 0 && (
+          {!isPresentation && warnings.length > 0 && (
             <span
               className="tc-warn-pill"
               title={warnings.map((w) => `${w.code}: ${w.message}`).join("\n")}
@@ -381,7 +417,7 @@ export function TopBar() {
             }
           >
             <span className="tc-sse-dot" />
-            {!isReport && (
+            {!isPresentation && (
               <span>
                 {sseStatus === "connected"
                   ? "同步"
@@ -430,7 +466,7 @@ export function TopBar() {
       )}
 
       {/* Pending External File Edit Banner (PRD §7.6) */}
-      {!isReport && pendingExternalChange && reviewTarget?.kind !== "external" && (
+      {!isPresentation && pendingExternalChange && reviewTarget?.kind !== "external" && (
         <div className="tc-review-banner tc-review-banner-ext" role="status">
           <div className="tc-review-banner-text">
             <FileWarning size={15} />
@@ -462,7 +498,7 @@ export function TopBar() {
       )}
 
       {/* Pending AI Patch Notification Banner (PRD §7.6) */}
-      {!isReport && latestPatch && reviewTarget === null && (
+      {!isPresentation && latestPatch && reviewTarget === null && (
         <div className="tc-review-banner tc-review-banner-patch" role="status">
           <div className="tc-review-banner-text">
             <GitPullRequest size={15} />
@@ -495,7 +531,7 @@ export function TopBar() {
         </div>
       )}
 
-      {!isReport && invalidPatchCount > 0 && (
+      {!isPresentation && invalidPatchCount > 0 && (
         <div className="tc-review-banner tc-invalid-patches" role="status">
           <span>检测到 {invalidPatchCount} 份待审提案已与当前图谱完全冲突（0 项可安全应用）</span>
           <button type="button" className="tc-btn tc-btn-sm tc-btn-danger" disabled={mutating}

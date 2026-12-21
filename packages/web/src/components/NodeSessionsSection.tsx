@@ -35,7 +35,7 @@ export function NodeSessionsSection({ nodeId }: NodeSessionsSectionProps) {
     [rawSessions, activeWorkspaceId, activeGraphId, nodeId]
   );
 
-  if (view === "report") return null;
+  if (view === "report" || view === "spine") return null;
   const totalCount = executing.length + referencing.length + history.length;
   if (totalCount === 0) return null;
 

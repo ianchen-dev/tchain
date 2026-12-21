@@ -36,7 +36,7 @@ describe("review canvas navigation", () => {
   it("reveals modified nodes outside the drilled, collapsed and filtered view before focusing", () => {
     queue(patch("update", [{ op: "update_node", id: "Changed", set: { title: "Updated" } }]));
     useWorkbenchStore.setState({ view: "focus", drillRoot: "Other", focusHideDimmed: true,
-      showParked: false, collapsedByView: { workspace: [], focus: ["Root", "Group", "Other"], report: [] } });
+      showParked: false, collapsedByView: { workspace: [], focus: ["Root", "Group", "Other"], report: [], spine: [] } });
     useWorkbenchStore.getState().openPatchReview();
     const state = useWorkbenchStore.getState();
     expect(state.fitViewTarget).toEqual({ nonce: state.fitViewNonce, nodeIds: ["Changed"] });

@@ -34,7 +34,7 @@ export function parseGraphRoute(search: string): GraphRoute {
     graphId: params.get("graph") || null,
     nodeId: params.get("node") || null,
     drillRoot: params.get("drill") || null,
-    view: view === "focus" || view === "report" ? view : "workspace"
+    view: view === "focus" || view === "report" || view === "spine" ? view : "workspace"
   };
 }
 

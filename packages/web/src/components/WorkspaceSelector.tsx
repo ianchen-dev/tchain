@@ -32,7 +32,7 @@ export function WorkspaceSelector() {
   const anchorRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const isReport = view === "report";
+  const isReport = view === "report" || view === "spine";
   const activeWorkspace = useMemo(
     () => workspaces.find((w) => w.id === activeWorkspaceId) ?? null,
     [workspaces, activeWorkspaceId]

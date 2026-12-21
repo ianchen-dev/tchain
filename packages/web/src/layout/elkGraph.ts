@@ -210,9 +210,19 @@ export function buildElkGraph(
   edgeLcaMap: Map<string, string>;
 } {
   const isReport = renderGraph.view === "report";
+  const isSpine = renderGraph.view === "spine";
   const direction = renderGraph.direction;
   const startAlignment = direction === "RIGHT" ? "LEFT" : "TOP";
   const { laneRankMap, colRankMap } = computeTaskLaneOrderHints(renderGraph, taskLanes);
+  const renderedChildParents = new Set<string>();
+  if (isSpine) {
+    for (const rn of renderGraph.nodes) {
+      if (rn.parentId) renderedChildParents.add(rn.parentId);
+    }
+    for (const cap of renderGraph.capsules) {
+      if (cap.parentId) renderedChildParents.add(cap.parentId);
+    }
+  }
 
   const modelIndexMap = new Map<string, number>();
   renderGraph.nodes.forEach((rn, idx) => modelIndexMap.set(rn.id, idx));
@@ -284,7 +294,8 @@ export function buildElkGraph(
 
   // 2. Pre-create all RenderNodes (so parent containers exist regardless of array order)
   for (const rn of renderGraph.nodes) {
-    const isExpandedContainer = rn.isContainer && !rn.isCollapsed;
+    const isExpandedContainer =
+      rn.isContainer && !rn.isCollapsed && (!isSpine || renderedChildParents.has(rn.id));
     let elkNode: ElkNodeInput;
 
     if (isExpandedContainer) {
@@ -482,6 +493,16 @@ export function flattenElkOutput(
   const renderNodeMap = new Map<string, RenderNode>(
     renderGraph.nodes.map((n) => [n.id, n])
   );
+  const isSpine = renderGraph.view === "spine";
+  const renderedChildParents = new Set<string>();
+  if (isSpine) {
+    for (const rn of renderGraph.nodes) {
+      if (rn.parentId) renderedChildParents.add(rn.parentId);
+    }
+    for (const cap of renderGraph.capsules) {
+      if (cap.parentId) renderedChildParents.add(cap.parentId);
+    }
+  }
   const stubMap = new Map<string, ExternalStub>(
     renderGraph.externalStubs.map((s) => [s.id, s])
   );
@@ -511,7 +532,8 @@ export function flattenElkOutput(
       const capsule = capsuleMap.get(node.id);
 
       if (rn) {
-        const isExpandedContainer = rn.isContainer && !rn.isCollapsed;
+        const isExpandedContainer =
+          rn.isContainer && !rn.isCollapsed && (!isSpine || renderedChildParents.has(rn.id));
         positionedNodes.push({
           id: rn.id,
           kind: isExpandedContainer ? "container" : "leaf",

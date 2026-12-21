@@ -24,6 +24,7 @@ type Props = {
   nodeId: string;
   pending: PendingPatchItem[];
   report: boolean;
+  spine?: boolean;
 };
 
 function shortDate(iso?: string): string {
@@ -324,7 +325,7 @@ function DecisionEvolutionBlock({
   );
 }
 
-export function NodeDecisionsSection({ graphId, workspaceId, nodeId, pending, report }: Props) {
+export function NodeDecisionsSection({ graphId, workspaceId, nodeId, pending, report, spine = false }: Props) {
   const [items, setItems] = useState<DecisionSummary[]>([]);
   const [decisionHistory, setDecisionHistory] = useState<DecisionHistoryData | undefined>(undefined);
   const [failed, setFailed] = useState(false);
@@ -344,20 +345,37 @@ export function NodeDecisionsSection({ graphId, workspaceId, nodeId, pending, re
   }, [graphId, nodeId, workspaceId, pending]);
 
   if (failed) return <div role="alert" className="tc-decision-alert">未能核对该节点的决定与验证，请刷新重试。</div>;
-  return <DecisionList {...{ items, decisionHistory, workspaceId, report, jump, review }} />;
+  return <DecisionList {...{ items, decisionHistory, workspaceId, report, spine, jump, review }} />;
 }
 
-export function DecisionList({ items, decisionHistory, workspaceId, report, jump, review }: {
+export function DecisionList({ items, decisionHistory, workspaceId, report, spine = false, jump, review }: {
   items: DecisionSummary[];
   decisionHistory?: DecisionHistoryData;
   workspaceId: string | null;
   report: boolean;
+  spine?: boolean;
   jump: (id: string) => void;
   review: (id: string) => void;
 }) {
-  const visible = items.filter(i => report ? i.state === "active" : i.state !== "replaced");
-  const history = report ? [] : items.filter(i => i.state === "replaced");
-  if (!visible.length && !history.length) return null;
+  const isProjectionOnlyReviewed = report || spine;
+  const visible = items.filter(i => isProjectionOnlyReviewed ? i.state === "active" : i.state !== "replaced");
+  const history = isProjectionOnlyReviewed ? [] : items.filter(i => i.state === "replaced");
+  const spinePendingCount = spine
+    ? (() => {
+        const pendingKeys = new Set<string>();
+        for (const item of items) {
+          if (item.state === "pending") {
+            pendingKeys.add(`rec:${item.patchId ?? ""}:${item.id}`);
+          } else if (item.state === "active" && item.proposals?.length) {
+            for (const p of item.proposals) {
+              pendingKeys.add(`prop:${p.patchId}:${p.goal}`);
+            }
+          }
+        }
+        return pendingKeys.size;
+      })()
+    : 0;
+  if (!visible.length && !history.length && spinePendingCount === 0) return null;
 
   const topicByDecisionId = new Map<string, DecisionTopicHistory>();
   if (!report && decisionHistory?.hasDecisionHistory) {
@@ -395,8 +413,8 @@ export function DecisionList({ items, decisionHistory, workspaceId, report, jump
           view.evidence.map(e => <div key={e.coverage} className={e.result === "passed" ? "tc-decision-meta" : "tc-decision-alert"}>
             仅限「{e.coverage}」{evidenceResults[e.result]}{e.missing && e.result !== "missing" && "（有文件缺失）"}
           </div>))}
-        {patchId && <button type="button" className="tc-inline-link" onClick={() => review(patchId)}>查看待审提案</button>}
-        {!report && item.proposals?.map(p => <div key={p.patchId + p.goal}>
+        {patchId && !spine && <button type="button" className="tc-inline-link" onClick={() => review(patchId)}>查看待审提案</button>}
+        {!isProjectionOnlyReviewed && item.proposals?.map(p => <div key={p.patchId + p.goal}>
           <button type="button" className="tc-inline-link" onClick={() => review(p.patchId)}>待审实施 · {p.goal}</button>
         </div>)}
         {!report && detail && record && "recordedAt" in record && (
@@ -426,15 +444,26 @@ export function DecisionList({ items, decisionHistory, workspaceId, report, jump
                 {" · "}{o.evidence.revision} · {o.evidence.observedAt}</div>
             </div>))}
             {detail.recordedBy && <div className="tc-decision-meta">应用凭据 · {detail.recordedBy.applicationId} · {detail.recordedBy.patchId}</div>}
-            <div className="tc-decision-meta">{detail.localSource}</div>
+            {!spine && <div className="tc-decision-meta">{detail.localSource}</div>}
           </details>
         )}
       </article>
     );
   }
-  const inferred = !report ? (decisionHistory?.inferredTradeoffs ?? []) : [];
+  const inferred = !isProjectionOnlyReviewed ? (decisionHistory?.inferredTradeoffs ?? []) : [];
   return <section className="tc-insp-section tc-decisions">
-    <div className="tc-insp-section-label">相关决定与验证</div>
+    <div className="tc-decisions-header">
+      <div className="tc-insp-section-label">相关决定与验证</div>
+      {spine && spinePendingCount > 0 && (
+        <span
+          className="tc-spine-badge tc-spine-badge-pending"
+          data-spine-pending={spinePendingCount}
+          title={`有 ${spinePendingCount} 条待审记录`}
+        >
+          待审 {spinePendingCount}
+        </span>
+      )}
+    </div>
     {visible.map(card)}
     {history.length > 0 && <details><summary>已替代的决定（{history.length}）</summary>{history.map(card)}</details>}
     {inferred.length > 0 && (

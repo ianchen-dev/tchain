@@ -23,7 +23,7 @@ export const ACTIVITY_RANGE_OPTIONS: Array<{
 ];
 
 export function shouldShowActivityEntry(view: ViewMode): boolean {
-  return view !== "report";
+  return view !== "report" && view !== "spine";
 }
 
 export function shouldShowScopeSelector(graphs: Array<{ valid: boolean }>): boolean {

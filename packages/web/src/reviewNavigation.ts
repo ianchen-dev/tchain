@@ -62,7 +62,10 @@ interface NavigationState {
 /** Reveal targets before layout so fitting uses the actual changed nodes, not lifted containers. */
 export function revealReviewNodes(graph: Graph, ids: string[], state: NavigationState, preserveView = false) {
   const derived = deriveGraph(graph);
-  const view = state.view === "report" && !preserveView ? "workspace" : state.view;
+  const view =
+    (state.view === "report" || state.view === "spine") && !preserveView
+      ? "workspace"
+      : state.view;
   const ancestors = new Set(ids.flatMap((id) => derived.ancestorsMap.get(id) ?? []));
   const currentDrill = state.drillRoot;
   const drillRoot = currentDrill && ids.every((id) =>
