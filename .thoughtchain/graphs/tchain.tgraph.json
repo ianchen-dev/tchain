@@ -12,7 +12,7 @@
       "type": "goal",
       "title": "构建本地优先、AI 原生的思维链决策工作台（tchain）",
       "status": "active",
-      "description": "将复杂工作的思考链路、决策依据、节点状态与调研证据从大脑和零散 Markdown 中沉淀为可下钻的纯文本结构化图谱，服务个人日常推进、AI Agent 上下文协作与现场投屏汇报。",
+      "description": "构建本地优先的决策工作台，让 AI 长期理解项目来路。面对记忆和注意力有限、信息迟到、经验有限和难以客观评价判断，帮助人看清当时知道什么、为什么这样选、后来哪些事实改变了预期。衡量价值要回到下一次重要选择，核对是否避开了具体错误或想到了更好的做法。",
       "conclusion": "已完成 Phase 0–2 主体交付、周报自动生成、多图谱跨图跳转引用（Linked Graph）、Patch 生命周期与多待审提案治理、任务与架构解耦诊断与双块局部 Mermaid 拓扑对照提案、多工作区统一 Local Hub / 单 Web 双级切换 / 共享 HTTP MCP（commit 7d1a2af）、横向泳道视图（commit 0732c74）、Patch 审查聚焦差异预览与【变更详情】分栏（commit 4a0cb36）和泳道画布拖动优化（N10，commit c15d8e4）。全量 42 个文件 295 项测试通过，构建 44590df6031a 已发布。4377 全局 Hub 已实时托管多个活跃业务工作区。",
       "metrics": [
         {
@@ -34,11 +34,12 @@
       "attachments": [
         {
           "path": "README.md",
-          "title": "项目 README 与共享服务说明"
+          "title": "项目初衷、五种局限与工作台使用说明",
+          "note": "产品定位随真实工作反馈修正。工程依赖与思考关系共用依据，分别表达。"
         }
       ],
       "report": true,
-      "updatedAt": "2026-12-16T03:49:15.420Z"
+      "updatedAt": "2026-12-21T03:23:58.060Z"
     },
     {
       "id": "S1",
@@ -662,17 +663,17 @@
       "id": "N14",
       "parentId": "S5_AI",
       "type": "milestone",
-      "title": "呈现思维演进「决策脉络与版本对照」",
-      "description": "呈现思维演进「决策脉络与版本对照」：基于 N12 已审记录、应用凭据与历史快照，按四档归因与四种时间呈现版本演变、实际后果与关键取舍，并提供独立脉络视图（view=spine）。日常零录入，遵循“当时决定了什么 / 后来实际发生了什么 / 学到了什么”三层证据边界。",
-      "conclusion": "已完成方案定稿（v0.4）、零代码演进试行与独立盲读（N14_TRIAL）以及共享核心底座 N14_HISTORY（compileDecisionHistory 与应用时 effect 记账已合入主仓库，56 文件 376 项测试通过，4377 Hub 构建 d2b5a5c15111 已重启生效）。待按序推进 N14_SURFACE（侧栏演进 + 周报关键取舍）、N14_SPINE（独立脉络视图 view=spine）与 N14_ACCEPT。",
+      "title": "呈现思维演进「从新信息到判断转折」",
+      "description": "让第一次接触项目的人说清谁在什么条件下改变了判断，这次变化如何牵动多条路线，以及还缺哪些证据。保留现有 view=spine 工程定位入口。先用独立判断脉络样张和真实入口对照，解释关系不写成执行依赖。",
+      "conclusion": "底座、侧栏、周报与独立视图均已实现。负责人打开脉络视图后，仍无法在 30 秒内说明为什么要开始删繁就简。工程核对和首次阅读理解分开验收，不能用卡片减幅或简报盲读代替产品实测。详见 N14_ACCEPT。",
       "metrics": [
         {
-          "label": "主仓库回归",
+          "label": "底座阶段·主仓库回归",
           "value": "56 文件 / 376 通过 (+8)",
           "tone": "positive"
         },
         {
-          "label": "Hub 构建",
+          "label": "底座阶段·Hub 构建",
           "value": "d2b5a5c15111 (PID 52500)",
           "tone": "positive"
         }
@@ -680,37 +681,48 @@
       "attachments": [
         {
           "path": "docs/features/decision-evolution-and-learning.md",
-          "title": "N14–N15 下半场方案稿（v0.4）",
-          "note": "v0.4 方案稿：含负责人四项拍板、Codex 评审修订、N14_TRIAL/N15_TRIAL 结果与 N14_HISTORY 落地状态。"
+          "title": "N14–N15 方案稿 v0.5 · 真实思维演进与预期对照",
+          "note": "第 3、7 节为 N14 新验收，第 4、6 节为 N15 零代码试行与恢复条件。"
         },
         {
           "path": "docs/testing/n14/trial-evolution.md",
           "title": "N14_TRIAL · 零代码演进试行与独立盲读记录",
           "note": "三例手工版本带、面向领导关键取舍、独立会话盲读（B08 通过）与脉络视图确定性重放。"
+        },
+        {
+          "path": "docs/testing/n14/pruning-turning-point.png",
+          "title": "删繁就简 · 30 秒单屏阅读样张",
+          "note": "只供首次盲读。新材料尚未经过新读者验证。"
+        },
+        {
+          "path": "docs/testing/n14/pruning-turning-point.md",
+          "title": "判断脉络 · 样张来源与证据边界",
+          "note": "从进度会议和规模假设追到缩范围、减工程与增加人力。含事后补充的标记。"
         }
       ],
       "report": true,
       "createdAt": "2026-12-18T13:48:31.110Z",
-      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-21T03:23:58.060Z",
       "statusChangedAt": "2026-12-19T04:24:39.124Z"
     },
     {
       "id": "N14_SPEC",
       "parentId": "N14",
       "type": "decision",
-      "title": "方案定稿与四项拍板（v0.4）",
+      "title": "N14–N15 方案 v0.5 · 从工程投影到真实判断与复盘",
       "status": "done",
-      "description": "围绕 N12 底座与 Backlog.md 启发编撰下半场方案，经负责人四项拍板与 Codex 方案评审修订定稿。",
-      "conclusion": "完成 v0.1 → v0.4 方案定稿：纳入负责人四项拍板（先做 N14、个人+工作区两层原则库、独立脉络视图 view=spine、复盘允许显式指定单个会话），并全部采纳 Codex 评审修订（四档归因、应用时 effect 记账、四种时间分栏、三层复盘结构、个人原则输出矩阵守卫与分期采纳凭据）。",
+      "description": "沿用 v0.4 的四档归因、时间分栏、隐私矩阵和人工确认。按负责人对真实脉络视图的试用反馈，分别定义工程验收、首次阅读理解和产品入口复测，调整 N15 试行顺序。",
+      "conclusion": "v0.5 方案和试行材料已编写。工程图表达任务依赖，判断脉络按原假设、新信息、转折、并行取舍及待证预期组织。N14 保留已有实现，增加 B14～B18。N15 全部编码暂缓，先在真实项目对照当初预期和实际结果。样张可读性、真实试用效果与下次迁移价值均未验收。",
       "attachments": [
         {
           "path": "docs/features/decision-evolution-and-learning.md",
-          "title": "N14–N15 下半场方案稿（v0.4）"
+          "title": "N14–N15 方案稿 v0.5 · 真实思维演进与预期对照",
+          "note": "第 3、7 节为 N14 新验收，第 4、6 节为 N15 零代码试行与恢复条件。"
         }
       ],
       "report": true,
       "createdAt": "2026-12-19T04:24:39.124Z",
-      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-21T03:23:58.060Z",
       "statusChangedAt": "2026-12-19T04:24:39.124Z"
     },
     {
@@ -814,45 +826,92 @@
       "parentId": "N14",
       "type": "task",
       "title": "独立「脉络」视图（view=spine）",
-      "status": "todo",
+      "status": "done",
       "description": "落地独立第四视图「脉络」视图（view=spine），实现六步确定性可见性规则、搁置容器折叠卡、纯执行叶子穿透、角标与投屏安全过滤。",
+      "conclusion": "已完成 N14_SPINE 独立「脉络」视图（view=spine）全链路实现、双真实图 DOM/截图核对，并重启 4377 全局 Hub 生效：\n1. Core（project.ts）：ViewMode 扩展 `spine`；`getDefaultCollapsed(..., \"spine\")` 仅默认折叠最外层 `parked`/`discarded` 容器（`done` 容器保持展开）；`projectGraph` 落地六步确定性规则（①基础思维类型 ②有效/汇总搁置与否决 ③祖先闭包 ④折叠搁置容器 ⑤有效决定承载及最浅目标兜底 ⑥有效决定实施组 `addedTargets` 保留），产出按决定 ID 严格去重的 `SpineNodeMeta` / `SpineSummary` 及 B10 纯计数 `pendingRecordCount`（不改变可见性、不携带待审文本），现有三视图投影与 renderHash 保持零变更（B05）。\n2. Web 路由与布局（graphNavigation / store / reviewNavigation / elkGraph / sizing）：支持 `?view=spine` 解析与刷新恢复（B09）；切入 `spine` 时恢复搁置/否决可见并关闭审阅面板，打开 Patch 审阅自动切回 `workspace`；执行子节点全被隐藏的展开容器（如 `S3`/`S4`）在 `spine` 下卡片化渲染并提示隐藏执行步数。\n3. 画布、角标与投屏安全（TopBar / WorkbenchCanvas / ThoughtNode / ContainerNode / ElkEdge / InspectorDrawer / NodeDecisionsSection）：顶栏新增「脉络」页签与全屏投屏，隐藏编辑控件、待审展开横幅与运行中会话；节点/容器渲染已审决定角标、落实节点标记、可一键展开的搁置折叠卡及纯计数 `待审 N` 角标；穿透连线标注 `经过 n 个执行步骤`；侧栏只读保留已审决定与「为什么 → 演进」，待审记录仅保留数量角标（B10）。\n4. 验证与发布：新增核心 4 项与前端 5 项单测，全量 typecheck 与 60 文件 393 项测试全部通过；pnpm build 发布构建 `5dbe9b926448` 并经 WMI 重启 4377 Hub（PID 63344，跨会话 `/api/health` 正常）；浏览器实测公告图（34/79 节点、折叠 `Q_LONG_PDF`/`Q_PDF_HYBRID`、20 条穿透边、已审决定 6、展开与 `Q4` 侧栏演进、`汇报态`+`泳道`回归）与 `tchain` 图（39/58 节点、`S3`/`S4` 卡片化、已审决定 3）全部通过并留存截图凭据。",
+      "attachments": [
+        {
+          "path": "packages/core/src/project.ts",
+          "title": "脉络视图（view=spine）六步确定性投影与去重角标元数据"
+        },
+        {
+          "path": "packages/web/src/components/ThoughtNode.tsx",
+          "title": "脉络视图节点角标、搁置折叠卡与隐藏执行步骤卡片渲染"
+        },
+        {
+          "path": "packages/core/test/spine.test.ts",
+          "title": "N14_SPINE 核心单测（六步规则、B05/B09/B10 与真实图重放）"
+        },
+        {
+          "path": "packages/web/test/spineView.test.ts",
+          "title": "N14_SPINE 前端单测（URL 恢复、ELK 卡片化、B10 侧栏与穿透文案）"
+        },
+        {
+          "path": "docs/testing/n14/spine-verification.md",
+          "title": "双真实图（公告图与 tchain 图）DOM 核对与截图验收记录"
+        }
+      ],
       "report": true,
       "createdAt": "2026-12-19T04:24:39.124Z",
-      "updatedAt": "2026-12-19T04:24:39.124Z",
-      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+      "updatedAt": "2026-12-21T02:24:23.886Z",
+      "statusChangedAt": "2026-12-21T02:24:23.886Z"
     },
     {
       "id": "N14_ACCEPT",
       "parentId": "N14",
       "type": "task",
-      "title": "N14 隔离重放与全流程验收",
+      "title": "N14 总验收 · 工程回归、30 秒盲读与真实入口复测",
       "status": "todo",
-      "description": "在隔离工作区使用脱敏副本完成 B01～B13 全项验收与编译器简报盲读重测。",
+      "statusNote": "待执行。保留 B01～B13 的验收证据，新增 B14～B18。样张已准备，负责人反馈与正式新读者测试分开记录。",
+      "description": "1. 隔离重放 B01～B13，核对实际图变化、版本归因和投屏边界。区分证据不可预览与测试失败。\n2. 按 v0.5 第 3.4、7.1 节盲读。30 秒后撤下材料，核对新人能否从 500 股估算、进度会要求看出至少两项行动。再回查催快与提高首展门槛的关系，区分后补信息、测算和实际结果。用 tchain 自身的方向修正检验能否迁移。\n3. 分别记录工程视图、人工样张和产品入口的原答、用时、误读与缺口。复测事后解释不能重复追问、组件通过不能推断整链通过。样张通过不能单独结案。",
+      "attachments": [
+        {
+          "path": "docs/features/decision-evolution-and-learning.md",
+          "title": "N14–N15 方案稿 v0.5 · 真实思维演进与预期对照",
+          "note": "第 3、7 节为 N14 新验收，第 4、6 节为 N15 零代码试行与恢复条件。"
+        },
+        {
+          "path": "docs/testing/n14/pruning-turning-point.png",
+          "title": "删繁就简 · 30 秒单屏阅读样张",
+          "note": "只供首次盲读。新材料尚未经过新读者验证。"
+        },
+        {
+          "path": "docs/testing/n14/pruning-turning-point.md",
+          "title": "判断脉络 · 样张来源与证据边界",
+          "note": "从进度会议和规模假设追到缩范围、减工程与增加人力。含事后补充的标记。"
+        }
+      ],
       "createdAt": "2026-12-19T04:24:39.124Z",
-      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-21T03:23:58.060Z",
       "statusChangedAt": "2026-12-19T04:24:39.124Z"
     },
     {
       "id": "N15",
       "parentId": "S5_AI",
       "type": "milestone",
-      "title": "从结果中学习「决策复盘与方法论提炼」",
-      "description": "从结果中学习「决策复盘与方法论提炼」：按「客观事件 → 多解释复盘线索 → 负责人确认经验」三层结构运行。复盘由用户主动发起（最多 3 问，允许显式指定单个会话仅产出带轮次摘要）；原则库按工作区/个人两层隔离，满足独立性四条件与反例边界并经门槛验证后才进入开发。",
-      "conclusion": "已完成首轮真实三问复盘试行（N15_TRIAL）：3 问复盘成功补出此前未记录的“包装成接口供量化组试用”交付背景，并直接证伪 AI 对 D10-5 的过度解读；确认 2 条单实例观察（1/2），0 条晋升原则。按 v0.4 门槛暂缓 N15_PRINCIPLES 开发；N15_SIGNALS 待 N14 主体完成后推进，月度纠偏趋势因归档滚动上限暂缓。",
+      "title": "从结果中学习「当初预期与实际结果」",
+      "description": "先复用 N12 和 N13 的工作方式，不新增日常录入。对照 D9 和首展门槛的当时预期、后补说明、真实运行与试用反馈。负责人校准判断变化的原因，再看下一次相似选择是否有实际改善。",
+      "conclusion": "首轮三问找到量化组接口试用背景，并撤回对 D10-5 的过度归纳。尚无证据证明试用结果或方法论迁移效果。v0.5 暂缓 N15 全部编码，先由 N15_OUTCOME_TRIAL 在真实结果可得时做对照。即使试行完成，也需另行决定是否恢复开发。",
       "attachments": [
         {
           "path": "docs/features/decision-evolution-and-learning.md",
-          "title": "N14–N15 下半场方案稿（v0.4 · 第 4 节）"
+          "title": "N14–N15 方案稿 v0.5 · 真实思维演进与预期对照",
+          "note": "第 3、7 节为 N14 新验收，第 4、6 节为 N15 零代码试行与恢复条件。"
         },
         {
           "path": "docs/testing/n15/trial-pruning-retro.md",
           "title": "N15_TRIAL · 删繁就简真实复盘试行记录",
           "note": "三问复盘补出量化组接口试用背景、证伪 D10-5 过度解读；0/3 条原则晋升，N15_PRINCIPLES 按门槛暂缓。"
+        },
+        {
+          "path": "docs/testing/n15/expectation-outcome-trial.md",
+          "title": "N15 第二轮试行单 · 100 股够用吗？",
+          "note": "对照当初预期、工程运行、量化组试用与返工。只读取证，当前待执行。"
         }
       ],
       "report": true,
       "createdAt": "2026-12-18T13:48:31.110Z",
-      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-21T03:23:58.060Z",
       "statusChangedAt": "2026-12-19T04:24:39.124Z"
     },
     {
@@ -874,15 +933,41 @@
       "statusChangedAt": "2026-12-19T04:24:39.124Z"
     },
     {
+      "id": "N15_OUTCOME_TRIAL",
+      "parentId": "N15",
+      "type": "task",
+      "title": "第二轮真实复盘 · 100 股能否让量化组更早用上分析接口？",
+      "status": "todo",
+      "statusNote": "方案已备，实际结果待取证。没有真实试用时保留未知，不自动恢复 N15 编码。",
+      "description": "以 D9、首展条件和 Q_RETRO_PRUNING（结案复盘）为例，按试行单执行 T01～T05。先注明当时的预期、未确定项和事后补充。待有真实运行、阻塞或试用反馈后，分别核对工程能力、实际使用、工期与返工。区分判断遗漏、外部变化、执行偏差和证据不足。\n优先核查材料，只问会改变行动的问题，最多三问。输出一页对照，记录下一次如何行动，允许不产生原则。只读现有获准证据，不为试行发起付费测试或回写业务图。",
+      "attachments": [
+        {
+          "path": "docs/testing/n15/expectation-outcome-trial.md",
+          "title": "N15 第二轮试行单 · 100 股够用吗？",
+          "note": "对照当初预期、工程运行、量化组试用与返工。只读取证，当前待执行。"
+        },
+        {
+          "path": "docs/features/decision-evolution-and-learning.md",
+          "title": "N14–N15 方案稿 v0.5 · 真实思维演进与预期对照",
+          "note": "第 3、7 节为 N14 新验收，第 4、6 节为 N15 零代码试行与恢复条件。"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-21T03:23:58.060Z",
+      "updatedAt": "2026-12-21T03:23:58.060Z",
+      "statusChangedAt": "2026-12-21T03:23:58.060Z"
+    },
+    {
       "id": "N15_SIGNALS",
       "parentId": "N15",
       "type": "task",
       "title": "客观事件与多解释复盘线索（N15_SIGNALS）",
-      "status": "todo",
-      "description": "基于 N14_HISTORY 实现 compileOutcomeSignals，仅产出带定位的客观事件与多解释复盘线索（排除 supersedes），不做定性判断或评分。",
+      "status": "parked",
+      "statusNote": "v0.5 暂缓编码。只有第二轮试行发现实际漏判或重复劳动、现有工作约定仍不足，并经负责人另行拍板后再评估开发。",
+      "description": "保留为候选。若将来恢复，compileOutcomeSignals 只提供可定位事件和有多种解释的线索。先查当时预期和后补原因，严分图变化、技术实测与业务结果，不自动给判断打分。",
       "createdAt": "2026-12-19T04:24:39.124Z",
-      "updatedAt": "2026-12-19T04:24:39.124Z",
-      "statusChangedAt": "2026-12-19T04:24:39.124Z"
+      "updatedAt": "2026-12-21T03:23:58.060Z",
+      "statusChangedAt": "2026-12-21T03:23:58.060Z"
     },
     {
       "id": "N15_PRINCIPLES",
@@ -890,11 +975,216 @@
       "type": "task",
       "title": "两层原则库、晋升与注入（按门槛暂缓）",
       "status": "parked",
-      "statusNote": "按 v0.4 开发门槛暂缓：首轮 N15_TRIAL 0/3 条候选原则被采纳（2 条观察仅 1/2 独立实例，D10-5 候选已证伪撤回）。须在后续真实复盘中采纳 ≥3 条独立原则并通过独立案例盲验后再唤醒开发。",
-      "description": "两层原则库（工作区 + 个人）、实例独立性四条件校验、个人原则输出矩阵守卫、工作台采纳凭据与晋升/降级机制。",
+      "statusNote": "继续搁置。当前采纳 0 条。真实事件独立性由实际背景和结果核实，不能按提交批次裁定。保留至少 3 条采纳及独立案例对照门槛，达标仍须另行拍板。",
+      "description": "保留工作区与个人两层原则、反例和重审条件、输出隔离及工作台采纳凭据的候选设计。暂不实现、不自动注入、不做月度趋势。",
       "createdAt": "2026-12-19T04:24:39.124Z",
-      "updatedAt": "2026-12-19T04:24:39.124Z",
+      "updatedAt": "2026-12-21T03:23:58.060Z",
       "statusChangedAt": "2026-12-19T04:24:39.124Z"
+    },
+    {
+      "id": "N17",
+      "parentId": "S5_AI",
+      "type": "milestone",
+      "title": "重构解耦工具为执行流审查「中立拓扑原语 + 反事实试算 + 第一性原则」",
+      "description": "基于真实业务图谱 announcement-source-replacement 的 A/B 对照反馈，彻底重构 N6 落地的解耦工具链（get_decoupling_brief / decouple_tasks）。\n\n不打补丁，推倒重来（已于 2026-12-22 按 N17_SPEC 定案）：一次性彻底删除带单向删边 KPI 与伪语义打标的胖诊断简报及 planBrief.decouplingHint，移除 Web 顶栏「AI 素材」第 3 枚「解耦素材」Tab；将“确定性图论计算”与“工程判断”彻底拆分——提供强制指定 graphId 的中立拓扑快照（get_graph_topology）与直接复用标准 ops 的反事实试算器（simulate_graph_diff）两个正交小工具，配合极薄第一性原则提示词（audit_execution_flow），引导 Coding Agent 先确认团队真实产能与偏好、再核验真实代码与 Schema，双向识别伪并行（漏边/隐性耦合/职责重叠）与真伪串行。\n\n边界说明：泳道视图五态诚实表达（independent / head_start / waiting / join / done）已于 2026-12-16 在 taskLanes.ts 与泳道图例先行修复；本里程碑严守零 .tgraph.json Schema 变更与工具零 LLM 调用红线。",
+      "conclusion": "全栈完成 N17 执行流审查与拓扑试算重构并全部通过工程回归（E01–E08）与真实业务图谱独立盲测（P01–P04）：彻底移除旧胖解耦诊断工具链（get_decoupling_brief、decouple_tasks、decouplingBrief.ts、planBrief.decouplingHint、CLI decouple-brief、HTTP decoupling-brief 路由与 Web 第 3 Tab），拆分为中立拓扑快照（get_graph_topology 与 CLI topology）与标准 ops 纯内存反事实试算器（simulate_graph_diff），配极薄第一性原则 Prompt（audit_execution_flow）。全量 60 文件 391 项测试通过，构建 d0c51ead3725 已发布至 4377 全局 Hub 并跨会话验证生效；在 announcement-source-replacement 12-15 快照的独立盲测中完整达成先问背景、读代码双向排查、先试算防悬空与两阶段守门四项产品验收指标。",
+      "metrics": [
+        {
+          "label": "MCP 工具数",
+          "value": "12 个（+2 新原语 · -1 旧简报）",
+          "tone": "positive"
+        },
+        {
+          "label": "测试回归",
+          "value": "60 文件 · 391 项通过",
+          "tone": "positive"
+        },
+        {
+          "label": "产品盲测",
+          "value": "P01–P04 全项通过",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/execution-flow-audit.md",
+          "title": "执行流审查与拓扑试算（Execution Flow Audit）功能规范 v1.0",
+          "note": "N17_SPEC 已定案规范 v1.0，E01–E08 与 P01–P04 已全部验收通过。"
+        },
+        {
+          "path": "docs/testing/n17/blind-audit-20261222.md",
+          "title": "N17 真实业务图谱 A/B 盲测验收记录（2026-12-22）",
+          "note": "独立隔离盲测验收报告（announcement-source-replacement 12-15 快照 46b9591a）。"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-22T06:34:04.985Z",
+      "updatedAt": "2026-12-22T07:11:56.171Z"
+    },
+    {
+      "id": "N17_DIAG",
+      "parentId": "N17",
+      "type": "task",
+      "title": "问题发现与根因分析：真实 A/B 对照暴露 get_decoupling_brief 五大结构性缺陷",
+      "status": "done",
+      "description": "记录 2026-12-15 在业务图谱 announcement-source-replacement 上针对 N6（get_decoupling_brief + decouple_tasks）进行的真实 A/B 对照实证，剖析两个提案质量天差地别的 5 项结构性根因，并核对当前代码库中泳道 UI 已完成与解耦工具链待重构的精确边界。",
+      "conclusion": "一、问题发现（announcement-source-replacement 真实 A/B 对照）\n- 路径 A（调用预置 decouple_tasks Prompt + get_decoupling_brief）：为把 L0 从 6 刷到 9 并压缩跳数，提出三类高返工建议——① 在未见戴同事外部财报真实数据结构前提前手搓 StructuredFinancialReport / FinancialReportSource 内部防腐层（P3）；② 删掉 Q_EGRESS_GW -> Q_COMPAT_3 让 4 路共用仓库不存在的空气接口（P1）；③ 拆 Q_COMPAT_1 -> Q_COMPAT_2 零关键链收益却人为割裂 config.py 与 domain/models.py（P2）。同时完全漏查源码与 DDL 中 3 处会导致并行撞车返工的隐性硬依赖：announcement_pipeline.sql 强 BYTEA CHECK + analysis_service.py 硬编码 require_body_file=True 阻断 Q_FIN_REPORT_3；仓库尚无 FetchGateway 签名导致 Q_CRAWL_6/7 伪并行；Q_PDF_2 与 Q_COMPAT_CACHE_2 在 announcement 主表职责打架。\n- 路径 B（仅粘贴泳道 5 条任务线并质疑“是否都是真实可独立解耦并行”）：模型未受模板束缚，本能核查源码、SQL Schema 与配置文件，精准暴露上述 4 处隐性代码/契约耦合与 1 处真伪串行，产出“第一波 4 项真独立地基 → 第二波展开”的零返工务实排布。\n- 现状核对补充：泳道 UI 曾将“可先起跑中途汇合线”与“真独立并行线”混标的问题，已于 2026-12-16 在 packages/core/src/taskLanes.ts（五态 TaskLaneParallelRole）与 TaskLaneLegend.tsx 独立修复；当前遗留病根集中在解耦工具链本身。\n\n二、根源分析（5 项结构性缺陷）\n1. 单向偏置（只做删边器，不做依赖审计器）：算法 100% 搜 Type I（伪串行），0% 查 Type II（伪并行/漏边/隐性代码与库表耦合），把模型锁死在“找边删”的隧道视野。\n2. 古德哈特定律与伪语义越权打标：顶部定性报警“拥堵度 高”，配“关键链 -X 跳”删边业绩榜与贬义“单点门神”，并仅凭 type === \"task\" 给全部高杠杆边机械贴上 implementation_link（高概率可契约/替身解耦）标签；叠加“高风险外部卡点也优先解耦”规约，按着模型给未知数据结构硬造防腐层，使“边级两问测试”沦为自我合理化模板。\n3. 图谱闭环症（~48 KB 胖输出隔绝代码核验）：单次工具吐出全套编译素材 + 2000 字规约与 Mermaid 细则，隐式传递“仅凭简报即可推理交卷”信号，耗尽注意力并阻断 Coding Agent 去读真实代码、DDL 与接口定义。\n4. 执行上下文盲区：不询问团队真实并行产能（几人 / 几个并发 Agent）、工程哲学（重契约先行 vs 薄代码落盘当契约）与阻塞耗时量级（30 分钟沟通 vs 两周跨部门排期），忽视“最优并行度 = min(真实可解耦宽度, 实际执行产能)”。\n5. 无法靠打补丁治愈：在旧工具上继续叠加“同时查漏边”“勿过度解耦”等铁律只会制造自相矛盾指令，必须推倒重来，将“确定性图论计算”与“工程判断”彻底拆开。",
+      "metrics": [
+        {
+          "label": "实证样本",
+          "value": "announcement-source-replacement A/B 对照",
+          "tone": "neutral"
+        },
+        {
+          "label": "结构性根因",
+          "value": "5 项缺陷（不可靠打补丁治愈）",
+          "tone": "warning"
+        },
+        {
+          "label": "泳道 UI 五态",
+          "value": "已于 2026-12-16 在 taskLanes.ts 先行修复",
+          "tone": "positive"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-22T06:34:04.985Z",
+      "updatedAt": "2026-12-22T06:34:04.985Z",
+      "statusChangedAt": "2026-12-22T06:34:04.985Z"
+    },
+    {
+      "id": "N17_SPEC",
+      "parentId": "N17",
+      "type": "decision",
+      "title": "方案设计与定案：废弃胖解耦简报，拆为中立拓扑原语、反事实试算器与极薄审查入口",
+      "status": "done",
+      "statusNote": "2026-12-22 负责人全按推荐拍板定案，规范已落盘 docs/features/execution-flow-audit.md，待应用后解锁 N17_CORE。",
+      "description": "推倒重来设计方案草案（零 .tgraph.json Schema 变更、工具零 LLM 调用，待负责人审阅定案并落盘规范文档）：\n\n一、核心原则\n工具做“显微镜 + 计算器”，绝不做“替模型定 KPI 的微管理产品经理”。把确定性图论计算（波次、跨泳道边、检环、悬空检测、改边前后对比）留给代码，把团队产能权衡、真实源码核验与架构判断还给 Agent 与人。\n\n二、工具层重构：删掉 get_decoupling_brief，拆为 2 个正交小工具\n1. 废弃清理：\n   - 删掉 get_decoupling_brief 工具及其 congestionLevel 拥堵报警、bottleneckEdges 删边业绩榜、chokepointNodes 单点门神、implementation_link 伪语义标签与 2000 字 renderDecouplingGuide 机械规约；\n   - 移除 planBrief.ts 中诱导刷解耦的 decouplingHint 串行拥堵告警提示。\n2. 新增 get_graph_topology（纯中立拓扑快照，低 Token、零结论）：\n   - 复用 unfinishedDag.ts 与 taskLanes.ts（computeTaskLanes 五态并行角色），只输出客观结构事实：\n     ① waves：按 L0 / L1 / L2… 分组的未完成节点（ID + 标题 + 所属泳道）；\n     ② swimlanes 与 swimlane_cross_edges：五态并行角色及显式跨泳道入边/出边（一眼看穿中途汇入关系）；\n     ③ longest_chains：Top-K 最长链（纯列表与长度，不评好坏）；\n     ④ unfinished_edges：未完成原始边表；\n     ⑤ node_attachments：未完成节点挂载的文件路径清单（天然引导 Agent 去核查真实代码、DDL 与文档）。\n   - 不灌入大段历史已完成/搁置全文（按需自调 get_graph_overview / get_nodes）。\n3. 新增 simulate_graph_diff（纯反事实试算器，由 Agent 主动调用而非工具推送）：\n   - 入参：graphId、addEdges、removeEdges（可选 scopeNodeId）。\n   - 确定性输出：① validDag（成环校验与环路）；② danglingNodes（改边后断链/无出边悬空节点检测，防漏补汇合边）；③ wavesBeforeAfter、lanesBeforeAfter 与 longestChainBeforeAfter。\n\n三、Prompt 层重构：decouple_tasks → audit_execution_flow（10 行第一性原则）\n砍掉 80% 机械审批剧本，仅保留 4 条骨架原则：\n1. 先确认执行背景（未知时简短问用户 2–3 个关键问题，不臆测）：实际并发产能（几人 / 几个并发 Agent）？偏好“先冻契约再并行”还是“薄代码先落盘当契约”？哪些阻塞是长等待，哪些只需半小时沟通？\n2. 必须核验真实代码与文档：调用 get_graph_topology 后结合工作区真实代码、Schema、接口定义与已拍板决策交叉验证，双向排查“伪并行（漏边/隐性耦合/职责重叠）”与“真卡工期的伪串行”，严禁仅凭图谱文字纸上谈兵。\n3. 务实克制不刷指标：只提能避免真实返工或在当前产能下实质缩短总耗时的建议，平等支持“加边 / 删边 / 划清职责边界 / 无需改图”四种结论，绝不为刷 L0 宽度造多余抽象层。\n4. 先试算再确认：涉及加/删边先调 simulate_graph_diff 校验无环、无悬空节点；输出简洁的局部改前/改后 Mermaid 对照（节点必带标题），未经用户明确同意严禁调用 propose_graph_patch，不改动 done / discarded 节点。\n\n四、待定案确认项\n- 旧 MCP / CLI / HTTP 接口直接彻底移除还是保留过渡兼容期；\n- 顶栏「AI 素材」第 3 枚 Tab 升级为「拓扑 / 执行流素材」的交互文案；\n- 规范文档归档路径（新建 docs/features/execution-flow-audit.md 并标注原 task-decoupling.md 为已取代）。",
+      "conclusion": "2026-12-22 负责人全按推荐拍板定案，已编写规范 docs/features/execution-flow-audit.md 并在原 docs/features/task-decoupling.md 头部标注取代：\n1. 彻底清理（1A）：一次性删除 get_decoupling_brief、decouple_tasks、CLI decouple-brief、HTTP decoupling-brief 路由、decouplingBrief.ts 及 planBrief.ts 中的 decouplingHint，不留过渡兼容壳。\n2. Web 收敛（2B）：直接移除顶栏「AI 素材」第 3 枚「解耦素材」Tab，收敛回「周报素材 / 排期素材」2 枚，避免把图谱粘贴到无代码权限聊天窗口复发图谱闭环症。\n3. 新原语边界（3a-1 + 3b-1）：get_graph_topology 强制传 graphId（可选 nodeId 限定子树，不做全工作区扫描）；simulate_graph_diff 直接接收标准 ops 复用 applyOps 内存试算，支持加边/删边/拆节点/搁置试算并可 1:1 复用到 propose_graph_patch。\n4. 命名与验收（4 默认）：MCP 工具 get_graph_topology + simulate_graph_diff，原生 Prompt audit_execution_flow；N17_ACCEPT 拆分 E01–E08 工程回归与 P01–P04 真实业务图谱独立会话盲测（默认以 announcement-source-replacement 12-15 历史快照复测）。\n此处完成仅指方案定案与规范落盘，尚未编码实施或验收。",
+      "attachments": [
+        {
+          "path": "docs/features/execution-flow-audit.md",
+          "title": "执行流审查与拓扑试算（Execution Flow Audit）功能规范 v1.0",
+          "note": "N17_SPEC 已拍板定案规范，含 Core 原语契约、彻底清理清单、E01–E08 工程验收与 P01–P04 独立盲测标准。"
+        },
+        {
+          "path": "docs/features/task-decoupling.md",
+          "title": "原解耦诊断规范（N6，已标注由 N17 取代）",
+          "note": "头部已标注由 N17 取代，保留历史算法与接口清单作为清理对照。"
+        },
+        {
+          "path": "docs/features/swimlane-view.md",
+          "title": "横向泳道视图规范（已落地五态并行角色）",
+          "note": "taskLanes.ts 五态 TaskLaneParallelRole 直接由新 get_graph_topology 复用。"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-22T06:34:04.985Z",
+      "updatedAt": "2026-12-22T06:40:26.242Z",
+      "statusChangedAt": "2026-12-22T06:40:26.242Z"
+    },
+    {
+      "id": "N17_CORE",
+      "parentId": "N17",
+      "type": "task",
+      "title": "Core 内核实施：中立拓扑快照、反事实试算器与旧解耦诊断清理",
+      "status": "done",
+      "description": "按 docs/features/execution-flow-audit.md（N17_SPEC 已定案）在 @tchain/core 落地无偏见确定性计算底座（零 Schema 变更、零 LLM 调用）：\n1. 新增 packages/core/src/graphTopology.ts（复用 unfinishedDag.ts 与 taskLanes.ts 的 computeTaskLanes）：\n   - compileGraphTopology(graph, options?)：单图（可选 scopeNodeId，不做全工作区扫描），客观输出 summary（无拥堵度评级）、waves（L0..Ln）、五态 swimlanes 与 swimlaneCrossEdges、Top-K longestChains、unfinishedEdges、externalBlockers 与 nodeAttachments，支持 md / json 格式与 maxTokens 裁剪；\n   - simulateGraphDiff(graph, ops, options?)：直接接收标准 Op[] 并通过 applyOps 纯内存试算，确定性校验 DAG 成环（返回结构化失败诊断而非未捕获异常）、检出断链悬空节点（danglingNodes: lost_all_downstream / isolated）与 touchedTerminalNodes 提醒，输出 wavesBeforeAfter、lanesBeforeAfter 与 longestChainBeforeAfter。\n2. 彻底删除 packages/core/src/decouplingBrief.ts、packages/core/test/decouplingBrief.test.ts 及 index.ts 旧导出；删除 packages/core/src/planBrief.ts 中的 PlanningDecouplingHint 与 decouplingHint 逻辑及对应单测。\n3. 新增 packages/core/test/graphTopology.test.ts 完整覆盖 E01–E06（中立输出、五态与跨泳道边一致、附件提取、加边/删边/拆节点/搁置试算、成环拦截、断链悬空拦截与终态提醒）。",
+      "conclusion": "已完成 @tchain/core 内核重构：新增 packages/core/src/graphTopology.ts（compileGraphTopology 与 simulateGraphDiff，严格复用 unfinishedDag.ts 与 computeTaskLanes 五态角色，零 Schema 变更、零 LLM 调用、无拥堵评级与伪语义打标）；彻底删除 decouplingBrief.ts、decouplingBrief.test.ts 及 planBrief.ts 中的 PlanningDecouplingHint 与 decouplingHint 逻辑；新增 packages/core/test/graphTopology.test.ts 覆盖 E01–E06（中立输出、五态与跨泳道边、附件提取、双向试算、DAG_CYCLE 拦截、断链悬空检测与终态修改提醒），Core 17 文件 146 项单测全部通过。",
+      "metrics": [
+        {
+          "label": "Core 测试",
+          "value": "17 文件 · 146 项通过",
+          "tone": "positive"
+        },
+        {
+          "label": "Schema 变更",
+          "value": "零变更",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/execution-flow-audit.md",
+          "title": "执行流审查与拓扑试算功能规范 v1.0",
+          "note": "见 §3 Core 原语类型契约、§4.2 planBrief 清理与 §5.2 E01–E06 单测验收。"
+        }
+      ],
+      "createdAt": "2026-12-22T06:34:04.985Z",
+      "updatedAt": "2026-12-22T07:11:56.171Z",
+      "statusChangedAt": "2026-12-22T07:11:56.171Z"
+    },
+    {
+      "id": "N17_SURFACE",
+      "parentId": "N17",
+      "type": "task",
+      "title": "Server / MCP / CLI / Web 全链路切换与规范文档更新",
+      "status": "done",
+      "description": "承接 N17_CORE，按 docs/features/execution-flow-audit.md 定案完成 Server / MCP / CLI / Web 全链路切换与彻底清理：\n1. MCP（packages/server/src/mcp.ts）：彻底移除 get_decoupling_brief 工具与 decouple_tasks 原生 Prompt；注册 get_graph_topology（必填 graphId，可选 nodeId）、simulate_graph_diff（必填 graphId 与标准 OpSchema 数组 ops）与极薄原生 Prompt audit_execution_flow（4 条第一性原则骨架）；精简 TCHAIN_MCP_INSTRUCTIONS 第 2 条路由说明（MCP 工具总数 11 → 12）。\n2. CLI 与 HTTP（packages/server/src/cli.ts、server.ts）：彻底删除 tchain decouple-brief 子命令、HTTP decoupling-brief 路由与 parseDecouplingQuery；新增极简只读子命令 tchain topology <graph> [-n <id>] [-f md|json] [--max-tokens <n>]。\n3. Web（packages/web/src/api.ts、utils/activity.ts、components/ActivityReportMenu.tsx）：按 D2 拍板直接移除顶栏「AI 素材」第 3 枚「解耦素材」Tab 及对应 API / Toast 函数，收敛回「周报素材 / 排期素材」2 枚 Tab（汇报态与脉络视图继续隐藏）。\n4. 测试与文档：将 packages/server/test/decouplingBrief.test.ts 替换为 graphTopology.test.ts，更新 packages/web/test/activity.test.ts，并同步更新主 PRD 相关章节。",
+      "conclusion": "已完成 Server、MCP、CLI 与 Web 全链路切换与清理：MCP 移除 get_decoupling_brief 与 decouple_tasks，新增 get_graph_topology（必填 graphId）、simulate_graph_diff（复用标准 OpSchema）与极薄原生 Prompt audit_execution_flow，并更新 TCHAIN_MCP_INSTRUCTIONS 第 2 条（工具总数 11 → 12）；CLI 删除 decouple-brief 并新增 tchain topology <graph>；HTTP 移除 decoupling-brief 路由并补齐未匹配 api 路由 404 守卫；Web 顶栏「AI 素材」移除第 3 枚「解耦素材」Tab 收敛回「周报素材 / 排期素材」2 枚；替换 packages/server/test/graphTopology.test.ts、更新 Web 与 Server 测试及主 PRD（v1.11）。",
+      "metrics": [
+        {
+          "label": "MCP 工具数",
+          "value": "12 个（1 工作区 + 10 只读 + 1 提案）",
+          "tone": "positive"
+        },
+        {
+          "label": "Web AI 素材 Tab",
+          "value": "收敛为 2 枚（周报 · 排期）",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/execution-flow-audit.md",
+          "title": "执行流审查与拓扑试算功能规范 v1.0",
+          "note": "见 §4 各层接口契约与彻底清理清单。"
+        }
+      ],
+      "createdAt": "2026-12-22T06:34:04.985Z",
+      "updatedAt": "2026-12-22T07:11:56.171Z",
+      "statusChangedAt": "2026-12-22T07:11:56.171Z"
+    },
+    {
+      "id": "N17_ACCEPT",
+      "parentId": "N17",
+      "type": "task",
+      "title": "全量工程回归与真实业务图谱 A/B 盲测验收",
+      "status": "done",
+      "description": "按 docs/features/execution-flow-audit.md §5.2–5.3 将工程回归与真实 AI 协作产品实测分开验收（不以代码单测通过替代真实效果验收）：\n1. 工程回归与发布（E01–E08）：全量 pnpm typecheck、pnpm test、pnpm build 通过；确认旧工具/旧 Prompt/旧路由/planBrief.decouplingHint/Web 第 3 Tab 彻底清除；重启 4377 全局 Hub 并跨会话核验 MCP 工具列表（12 个）、握手指令第 2 条、audit_execution_flow Prompt 与 Web 顶栏「AI 素材」2 Tab 正常。\n2. 真实业务图谱 A/B 盲测验收（P01–P04）：在全新独立会话中针对 announcement-source-replacement 12-15 历史快照（含源码环境）触发 audit_execution_flow Prompt，逐项验证：\n   - P01：未知产能/偏好时先简短确认，不臆测并刷高 L0 宽度；\n   - P02：主动沿 nodeAttachments 查真实代码与 SQL Schema，双向抓出伪并行（如 BYTEA 硬锁、FetchGateway 缺失、同表职责重叠）与真伪串行，且不再为未知结构的外部财报强造防腐层；\n   - P03：提出任何结构改动前主动调用 simulate_graph_diff 确认无环且无意外悬空节点；\n   - P04：首轮仅输出带标题的局部改前/改后 Mermaid 对照与理由，未经人工明确同意不调用 propose_graph_patch。",
+      "conclusion": "E01–E08 工程回归与 P01–P04 真实业务图谱独立盲测全部通过：\n1. 工程回归与发布（E01–E08）：pnpm typecheck、pnpm build（产物 d0c51ead3725）与 pnpm test（60 文件 · 391 项测试）全量通过；packages 源码零旧解耦残留；重启 4377 全局 Hub（PID 15884，WmiPrvSE 托管）后跨会话验证健康检查正常、旧 decoupling-brief 路由返回 404、MCP 暴露 12 工具 + audit_execution_flow 与 plan_execution Prompt + 新版第 2 条握手指令，浏览器实测 Web 顶栏「AI 素材」收敛为「周报素材 · 排期素材」2 Tab 无报错。\n2. 真实业务图谱独立盲测（P01–P04，基于 announcement-source-replacement 2026-12-15 历史快照 46b9591a 隔离服务）：\n   - P01 通过：首轮调用 get_graph_topology 核验代码现状后暂停，先简短追问并行产能、契约偏好与外部等待耗时 3 问，未臆测无限产能；\n   - P02 通过：主动核查源码与 SQL DDL（精确到行号），完整抓出 BYTEA CHECK + require_body_file=True、FetchGateway 缺失、Q_PDF_2 与 Q_COMPAT_CACHE_2 同表职责冲突及 Q_COMPAT_2 -> Q_COMPAT_3 伪串行，且未替未知外部财报强造防腐层；\n   - P03 通过：改边前主动调用 simulate_graph_diff（validDag=true、danglingNodes=[]、touchedTerminalNodes=[]、L0 6→4）；\n   - P04 通过：输出带标题的局部改前与改后 Mermaid 对照与 worktree 划界，零次调用 propose_graph_patch。",
+      "metrics": [
+        {
+          "label": "工程回归",
+          "value": "60 文件 · 391 项通过（E01–E08）",
+          "tone": "positive"
+        },
+        {
+          "label": "真实盲测",
+          "value": "P01–P04 全项通过（12-15 快照）",
+          "tone": "positive"
+        },
+        {
+          "label": "发布构建",
+          "value": "d0c51ead3725（4377 Hub 已生效）",
+          "tone": "positive"
+        }
+      ],
+      "attachments": [
+        {
+          "path": "docs/features/execution-flow-audit.md",
+          "title": "执行流审查与拓扑试算功能规范 v1.0",
+          "note": "见 §5.2 E01–E08 工程回归与 §5.3 P01–P04 真实业务图谱盲测验收（已全部勾选通过）。"
+        },
+        {
+          "path": "docs/testing/n17/blind-audit-20261222.md",
+          "title": "N17 真实业务图谱 A/B 盲测验收记录（2026-12-22）",
+          "note": "2026-12-22 独立盲测实证报告，记录 announcement-source-replacement 12-15 快照（46b9591a）MCP 调用轨迹与 P01–P04 及 E01–E08 全项通过证据。"
+        }
+      ],
+      "report": true,
+      "createdAt": "2026-12-22T06:34:04.985Z",
+      "updatedAt": "2026-12-22T07:11:56.171Z",
+      "statusChangedAt": "2026-12-22T07:11:56.171Z"
     },
     {
       "id": "S5_HUB",
@@ -1285,6 +1575,10 @@
       "target": "N3"
     },
     {
+      "source": "N6",
+      "target": "N17"
+    },
+    {
       "source": "N11_SPEC",
       "target": "N11_P1",
       "kind": "depends_on"
@@ -1373,12 +1667,42 @@
     },
     {
       "source": "N15_TRIAL",
+      "target": "N15_OUTCOME_TRIAL",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N15_TRIAL",
       "target": "N15_PRINCIPLES",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N15_OUTCOME_TRIAL",
+      "target": "N15_SIGNALS",
       "kind": "depends_on"
     },
     {
       "source": "N15_SIGNALS",
       "target": "N15_PRINCIPLES",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N17_DIAG",
+      "target": "N17_SPEC",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N17_SPEC",
+      "target": "N17_CORE",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N17_CORE",
+      "target": "N17_SURFACE",
+      "kind": "depends_on"
+    },
+    {
+      "source": "N17_SURFACE",
+      "target": "N17_ACCEPT",
       "kind": "depends_on"
     }
   ],
@@ -1557,6 +1881,213 @@
         "path": "docs/testing/n14/surface-b08-retest.md",
         "revision": "0b298155e036",
         "observedAt": "2026-12-20T08:08:15.000Z"
+      }
+    },
+    {
+      "id": "r_15991cc9151305ae4f684548",
+      "statement": "N14_SPINE 全量 60 文件 393 项测试（含新增 9 项 spine 核心/前端单测）、typecheck、发布构建 5dbe9b926448、4377 Hub 重启复检（PID 63344）及公告图（34/79 节点、2 处搁置折叠卡、6 项已审决定）与 tchain 图（39/58 节点、3 项已审决定）实时浏览器 DOM 与截图核对均通过。",
+      "source": "test",
+      "targets": [
+        {
+          "nodeId": "N14_SPINE",
+          "title": "独立「脉络」视图（view=spine）"
+        }
+      ],
+      "recordedAt": "2026-12-21T02:24:23.886Z",
+      "type": "observation",
+      "decisionId": "r_2270b38bac9347546b89a6d4",
+      "coverage": "N14_SPINE 独立「脉络」视图、B05/B09/B10 单测与双真实图 DOM/截图核对",
+      "result": "passed",
+      "evidence": {
+        "path": "docs/testing/n14/spine-verification.md",
+        "revision": "5dbe9b926448",
+        "observedAt": "2026-12-20T14:11:00.000Z"
+      }
+    },
+    {
+      "id": "r_ad1f366e840f6b9c895818c6",
+      "statement": "让 AI 长期理解项目历史，记住当时为何这样判断，在事实与预期不符时帮助重新权衡。用下一次重要决策能否避免具体错误、发现更好选择来检验价值。",
+      "source": "owner",
+      "occurredAt": "2026-12-21",
+      "targets": [
+        {
+          "nodeId": "G",
+          "title": "构建本地优先、AI 原生的思维链决策工作台（tchain）"
+        },
+        {
+          "nodeId": "S5_AI",
+          "title": "AI 协作、决策与复盘"
+        }
+      ],
+      "recordedAt": "2026-12-21T03:23:58.060Z",
+      "type": "decision",
+      "topic": "产品价值与长期协作",
+      "scope": "tchain 产品方向",
+      "choice": "accept",
+      "needsChanges": true,
+      "reason": "人的记忆、注意力和经验有限，信息会迟到，也很难客观评价自己的判断。产品自身要依据真实使用反馈持续修正。",
+      "requiredGroups": [
+        {
+          "id": "g_1846572731ce97287e29c2f4",
+          "goal": "将 README 的产品定位同步到总目标",
+          "recordIds": [
+            "r_ad1f366e840f6b9c895818c6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r_e766451b9019e15add623e7c",
+      "statement": "负责人反馈，打开已实现的脉络视图，仍无法在 30 秒内看懂为何启动“删繁就简”。理解判断转折需要表达信息和取舍的关系，工程依赖的折叠投影不足以回答。此为使用反馈，尚未进行正式新人盲读。",
+      "source": "owner",
+      "targets": [
+        {
+          "nodeId": "N14",
+          "title": "呈现思维演进「从新信息到判断转折」"
+        },
+        {
+          "nodeId": "N14_ACCEPT",
+          "title": "N14 总验收 · 工程回归、30 秒盲读与真实入口复测"
+        }
+      ],
+      "recordedAt": "2026-12-21T03:23:58.060Z",
+      "type": "basis",
+      "kind": "reported"
+    },
+    {
+      "id": "r_ed1b6a0c682c737e52734823",
+      "statement": "首轮真实三问补出了量化组接口试用背景，撤回对 D10-5 的过度解读。未验证真实试用结果或对以后决策的帮助，未采纳原则。",
+      "source": "document",
+      "occurredAt": "2026-12-19",
+      "targets": [
+        {
+          "nodeId": "N15_TRIAL",
+          "title": "删繁就简真实三问复盘试行"
+        },
+        {
+          "nodeId": "N15",
+          "title": "从结果中学习「当初预期与实际结果」"
+        }
+      ],
+      "recordedAt": "2026-12-21T03:23:58.060Z",
+      "type": "basis",
+      "kind": "document"
+    },
+    {
+      "id": "r_7b0689ae9030527c2c48d885",
+      "statement": "v0.5 保留 N14 独立脉络入口和工程成果，补充真实思维演进验收。N15 全部暂缓编码，先试行当初预期与实际结果的对照。保留个人与工作区隔离、只读显式指定的单个会话并仅产出摘要的边界。原则库和趋势继续暂缓。",
+      "source": "owner",
+      "occurredAt": "2026-12-21",
+      "targets": [
+        {
+          "nodeId": "N14",
+          "subtree": true,
+          "title": "呈现思维演进「从新信息到判断转折」"
+        },
+        {
+          "nodeId": "N15",
+          "subtree": true,
+          "title": "从结果中学习「当初预期与实际结果」"
+        }
+      ],
+      "recordedAt": "2026-12-21T03:23:58.060Z",
+      "type": "decision",
+      "topic": "N14–N15 下半场范围、视图与复盘边界",
+      "scope": "tchain · N14 至 N15",
+      "choice": "accept",
+      "needsChanges": true,
+      "basedOn": [
+        "r_e766451b9019e15add623e7c",
+        "r_ed1b6a0c682c737e52734823"
+      ],
+      "replaces": "r_2270b38bac9347546b89a6d4",
+      "reason": "信息改变不确定性，决定随信息和预期变化。需要验证读者能否看懂转折，并用实际结果校准判断，不能用工程变更量或原则条数替代这种验证。",
+      "reconsiderWhen": "完成真实对照，能举出工作约定未能解决的重复障碍与可核实收益时，再审最小开发范围。",
+      "requiredGroups": [
+        {
+          "id": "g_54046bce66c531e27b915941",
+          "goal": "同步 v0.5 的 N14 验收与 N15 试行、搁置状态及依赖",
+          "recordIds": [
+            "r_7b0689ae9030527c2c48d885"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r_38619c3df2f4fc135dd4187f",
+      "statement": "在真实业务图谱 announcement-source-replacement 的 A/B 对照中，调用预置 decouple_tasks Prompt（get_decoupling_brief）产出的提案为刷 L0 宽度而替未知外部财报数据硬造防腐层、拆分尚未落地接口的依赖并漏查 SQL BYTEA 与源码级隐性硬锁；而仅粘贴 5 条泳道并质疑是否真实可解耦时，模型主动核查源码与 DDL 产出低返工两波方案。这暴露出旧解耦工具存在单向删边偏置、伪语义打标、胖输出隔绝代码核验与缺少团队产能背景等结构性缺陷，需推倒重来而非打补丁。",
+      "source": "owner",
+      "occurredAt": "2026-12-15",
+      "learnedAt": "2026-12-15",
+      "targets": [
+        {
+          "nodeId": "N17",
+          "title": "重构解耦工具为执行流审查「中立拓扑原语 + 反事实试算 + 第一性原则」"
+        },
+        {
+          "nodeId": "N17_DIAG",
+          "title": "问题发现与根因分析：真实 A/B 对照暴露 get_decoupling_brief 五大结构性缺陷"
+        }
+      ],
+      "recordedAt": "2026-12-22T06:34:04.985Z",
+      "type": "basis",
+      "kind": "reported"
+    },
+    {
+      "id": "r_432988d7e9cf788e7eba04b6",
+      "statement": "全按推荐拍板定案 N17：① 一次性彻底删除旧解耦接口（get_decoupling_brief、decouple_tasks、CLI decouple-brief、HTTP decoupling-brief 路由、decouplingBrief.ts）与 planBrief.decouplingHint，不留过渡兼容壳；② 移除 Web 顶栏「AI 素材」第 3 枚「解耦素材」Tab，收敛回周报与排期 2 枚；③ get_graph_topology 强制指定 graphId（可选子树，不做全工作区扫描），simulate_graph_diff 直接复用标准 ops 内存试算；④ MCP 暴露 get_graph_topology、simulate_graph_diff 与极薄原生 Prompt audit_execution_flow，规范落盘 docs/features/execution-flow-audit.md，N17_ACCEPT 以 announcement-source-replacement 历史快照做新独立会话产品盲测。",
+      "source": "owner",
+      "occurredAt": "2026-12-22",
+      "learnedAt": "2026-12-22",
+      "targets": [
+        {
+          "nodeId": "N17",
+          "subtree": true,
+          "title": "重构解耦工具为执行流审查「中立拓扑原语 + 反事实试算 + 第一性原则」"
+        }
+      ],
+      "recordedAt": "2026-12-22T06:40:26.242Z",
+      "type": "decision",
+      "topic": "N17 执行流审查与拓扑试算重构定案",
+      "scope": "tchain · N17",
+      "choice": "accept",
+      "needsChanges": true,
+      "basedOn": [
+        "r_38619c3df2f4fc135dd4187f"
+      ],
+      "reason": "杜绝 MCP 新旧工具并存导致的误调用，避免把图谱粘贴到无代码权限聊天窗口复发图谱闭环症，并复用现有 OpSchema 与 computeTaskLanes 实现零重复语义与最小维护面。",
+      "requiredGroups": [
+        {
+          "id": "g_551b5e74859d7ed8c26994d7",
+          "goal": "收口 N17_SPEC 置 done 并挂载定案规范，同步更新 N17 及 N17_CORE / N17_SURFACE / N17_ACCEPT 实施口径",
+          "recordIds": [
+            "r_432988d7e9cf788e7eba04b6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "r_5decde8347c52622e5a4a87e",
+      "statement": "N17 全栈重构完成并通过双重验收：工程侧 60 文件 391 项测试与 4377 全局 Hub（12 工具 + audit_execution_flow + Web 2 Tab + 旧路由 404）全部通过；产品侧在 announcement-source-replacement 2026-12-15 快照独立会话盲测中 P01–P04 全部通过（先问 3 个背景问题、沿附件实查源码与 SQL 检出全部隐性伪并行与伪串行、未强造财报防腐层、主动调用 simulate_graph_diff 零成环零悬空、两阶段守门零提 Patch）。",
+      "source": "test",
+      "occurredAt": "2026-12-22",
+      "learnedAt": "2026-12-22",
+      "targets": [
+        {
+          "nodeId": "N17",
+          "subtree": true,
+          "title": "重构解耦工具为执行流审查「中立拓扑原语 + 反事实试算 + 第一性原则」"
+        }
+      ],
+      "recordedAt": "2026-12-22T07:11:56.171Z",
+      "type": "observation",
+      "decisionId": "r_432988d7e9cf788e7eba04b6",
+      "coverage": "E01–E08 全量工程回归（60 测试文件 391 项测试、构建 d0c51ead3725、4377 全局 Hub 12 工具、Prompt 与 Web 顶栏 2 Tab 实测）及 P01–P04 真实业务图谱 announcement-source-replacement 12-15 快照（46b9591a）独立会话盲测",
+      "result": "passed",
+      "evidence": {
+        "path": "docs/testing/n17/blind-audit-20261222.md",
+        "revision": "1957028+n17-working-tree",
+        "observedAt": "2026-12-22T07:10:00Z"
       }
     }
   ],
@@ -1960,6 +2491,411 @@
         ],
         "wordingChangedNodeIds": [
           "N14_SURFACE"
+        ],
+        "unlockedNodeIds": [],
+        "hasUngroupedChanges": true
+      }
+    },
+    {
+      "id": "a_84801917e0bcefaeed4b6805",
+      "patchId": "20261220-221237-antigravity-n14-spine-view-spine-aa92",
+      "requestId": "n14_spine_done_20261220",
+      "appliedAt": "2026-12-21T02:24:23.886Z",
+      "beforeRev": 24,
+      "selectedIndices": [
+        0,
+        1
+      ],
+      "recordIds": [
+        "r_15991cc9151305ae4f684548"
+      ],
+      "groups": [],
+      "nodeIds": [
+        "N14_SPINE"
+      ],
+      "edgeKeys": [],
+      "unlockedNodeIds": [
+        "N14_ACCEPT"
+      ],
+      "effect": {
+        "addedNodeIds": [],
+        "removedNodeIds": [],
+        "addedEdgeKeys": [],
+        "removedEdgeKeys": [],
+        "statusChanges": [
+          {
+            "nodeId": "N14_SPINE",
+            "from": "todo",
+            "to": "done"
+          }
+        ],
+        "wordingChangedNodeIds": [
+          "N14_SPINE"
+        ],
+        "unlockedNodeIds": [
+          "N14_ACCEPT"
+        ],
+        "hasUngroupedChanges": true
+      }
+    },
+    {
+      "id": "a_cb4a74009f595fb0aea718bf",
+      "patchId": "20261221-112250-codex-v0-5-n14-n15-0ef6",
+      "requestId": "tchain-evolution-v05-20261221",
+      "appliedAt": "2026-12-21T03:23:58.060Z",
+      "beforeRev": 25,
+      "selectedIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13
+      ],
+      "recordIds": [
+        "r_ad1f366e840f6b9c895818c6",
+        "r_e766451b9019e15add623e7c",
+        "r_ed1b6a0c682c737e52734823",
+        "r_7b0689ae9030527c2c48d885"
+      ],
+      "groups": [
+        {
+          "id": "g_1846572731ce97287e29c2f4",
+          "kind": "required",
+          "goal": "将 README 的产品定位同步到总目标",
+          "source": "owner",
+          "recordIds": [
+            "r_ad1f366e840f6b9c895818c6"
+          ],
+          "opIndices": [
+            0
+          ],
+          "addedTargets": [],
+          "effect": {
+            "addedNodeIds": [],
+            "removedNodeIds": [],
+            "addedEdgeKeys": [],
+            "removedEdgeKeys": [],
+            "statusChanges": [],
+            "wordingChangedNodeIds": [
+              "G"
+            ]
+          }
+        },
+        {
+          "id": "g_54046bce66c531e27b915941",
+          "kind": "required",
+          "goal": "同步 v0.5 的 N14 验收与 N15 试行、搁置状态及依赖",
+          "source": "owner",
+          "recordIds": [
+            "r_7b0689ae9030527c2c48d885"
+          ],
+          "opIndices": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9
+          ],
+          "addedTargets": [
+            {
+              "nodeId": "N15_OUTCOME_TRIAL",
+              "title": "第二轮真实复盘 · 100 股能否让量化组更早用上分析接口？"
+            }
+          ],
+          "effect": {
+            "addedNodeIds": [
+              "N15_OUTCOME_TRIAL"
+            ],
+            "removedNodeIds": [],
+            "addedEdgeKeys": [
+              "N15_OUTCOME_TRIAL->N15_SIGNALS",
+              "N15_TRIAL->N15_OUTCOME_TRIAL"
+            ],
+            "removedEdgeKeys": [],
+            "statusChanges": [
+              {
+                "nodeId": "N15_SIGNALS",
+                "from": "todo",
+                "to": "parked"
+              }
+            ],
+            "wordingChangedNodeIds": [
+              "N14",
+              "N14_ACCEPT",
+              "N14_SPEC",
+              "N15",
+              "N15_PRINCIPLES",
+              "N15_SIGNALS"
+            ]
+          }
+        }
+      ],
+      "nodeIds": [
+        "G",
+        "N14",
+        "N14_ACCEPT",
+        "N14_SPEC",
+        "N15",
+        "N15_OUTCOME_TRIAL",
+        "N15_PRINCIPLES",
+        "N15_SIGNALS"
+      ],
+      "edgeKeys": [
+        "N15_OUTCOME_TRIAL->N15_SIGNALS",
+        "N15_TRIAL->N15_OUTCOME_TRIAL"
+      ],
+      "unlockedNodeIds": [],
+      "effect": {
+        "addedNodeIds": [
+          "N15_OUTCOME_TRIAL"
+        ],
+        "removedNodeIds": [],
+        "addedEdgeKeys": [
+          "N15_OUTCOME_TRIAL->N15_SIGNALS",
+          "N15_TRIAL->N15_OUTCOME_TRIAL"
+        ],
+        "removedEdgeKeys": [],
+        "statusChanges": [
+          {
+            "nodeId": "N15_SIGNALS",
+            "from": "todo",
+            "to": "parked"
+          }
+        ],
+        "wordingChangedNodeIds": [
+          "G",
+          "N14",
+          "N14_ACCEPT",
+          "N14_SPEC",
+          "N15",
+          "N15_PRINCIPLES",
+          "N15_SIGNALS"
+        ],
+        "unlockedNodeIds": [],
+        "hasUngroupedChanges": false
+      }
+    },
+    {
+      "id": "a_516d8819b404a0056c485c85",
+      "patchId": "20261222-143322-antigravity-n17-3eef",
+      "requestId": "n17-decoupling-redesign-20261222",
+      "appliedAt": "2026-12-22T06:34:04.985Z",
+      "beforeRev": 26,
+      "selectedIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "recordIds": [
+        "r_38619c3df2f4fc135dd4187f"
+      ],
+      "groups": [],
+      "nodeIds": [
+        "N17",
+        "N17_ACCEPT",
+        "N17_CORE",
+        "N17_DIAG",
+        "N17_SPEC",
+        "N17_SURFACE"
+      ],
+      "edgeKeys": [
+        "N17_CORE->N17_SURFACE",
+        "N17_DIAG->N17_SPEC",
+        "N17_SPEC->N17_CORE",
+        "N17_SURFACE->N17_ACCEPT",
+        "N6->N17"
+      ],
+      "unlockedNodeIds": [],
+      "effect": {
+        "addedNodeIds": [
+          "N17",
+          "N17_ACCEPT",
+          "N17_CORE",
+          "N17_DIAG",
+          "N17_SPEC",
+          "N17_SURFACE"
+        ],
+        "removedNodeIds": [],
+        "addedEdgeKeys": [
+          "N17_CORE->N17_SURFACE",
+          "N17_DIAG->N17_SPEC",
+          "N17_SPEC->N17_CORE",
+          "N17_SURFACE->N17_ACCEPT",
+          "N6->N17"
+        ],
+        "removedEdgeKeys": [],
+        "statusChanges": [],
+        "wordingChangedNodeIds": [],
+        "unlockedNodeIds": [],
+        "hasUngroupedChanges": true
+      }
+    },
+    {
+      "id": "a_775c7a73b2f09150cd8753e3",
+      "patchId": "20261222-144008-antigravity-n17-spec-done-b28f",
+      "requestId": "n17-spec-ratified-20261222",
+      "appliedAt": "2026-12-22T06:40:26.242Z",
+      "beforeRev": 27,
+      "selectedIndices": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "recordIds": [
+        "r_432988d7e9cf788e7eba04b6"
+      ],
+      "groups": [
+        {
+          "id": "g_551b5e74859d7ed8c26994d7",
+          "kind": "required",
+          "goal": "收口 N17_SPEC 置 done 并挂载定案规范，同步更新 N17 及 N17_CORE / N17_SURFACE / N17_ACCEPT 实施口径",
+          "source": "owner",
+          "recordIds": [
+            "r_432988d7e9cf788e7eba04b6"
+          ],
+          "opIndices": [
+            0,
+            1,
+            2,
+            3,
+            4
+          ],
+          "addedTargets": [],
+          "effect": {
+            "addedNodeIds": [],
+            "removedNodeIds": [],
+            "addedEdgeKeys": [],
+            "removedEdgeKeys": [],
+            "statusChanges": [
+              {
+                "nodeId": "N17_SPEC",
+                "from": "todo",
+                "to": "done"
+              }
+            ],
+            "wordingChangedNodeIds": [
+              "N17",
+              "N17_ACCEPT",
+              "N17_CORE",
+              "N17_SPEC",
+              "N17_SURFACE"
+            ]
+          }
+        }
+      ],
+      "nodeIds": [
+        "N17",
+        "N17_ACCEPT",
+        "N17_CORE",
+        "N17_SPEC",
+        "N17_SURFACE"
+      ],
+      "edgeKeys": [],
+      "unlockedNodeIds": [
+        "N17_CORE"
+      ],
+      "effect": {
+        "addedNodeIds": [],
+        "removedNodeIds": [],
+        "addedEdgeKeys": [],
+        "removedEdgeKeys": [],
+        "statusChanges": [
+          {
+            "nodeId": "N17_SPEC",
+            "from": "todo",
+            "to": "done"
+          }
+        ],
+        "wordingChangedNodeIds": [
+          "N17",
+          "N17_ACCEPT",
+          "N17_CORE",
+          "N17_SPEC",
+          "N17_SURFACE"
+        ],
+        "unlockedNodeIds": [
+          "N17_CORE"
+        ],
+        "hasUngroupedChanges": false
+      }
+    },
+    {
+      "id": "a_c185de9705aad8787b1aea92",
+      "patchId": "20261222-151129-antigravity-n17-e01-e08-p01-p04-a9a4",
+      "requestId": "req_n17_complete_20261222",
+      "appliedAt": "2026-12-22T07:11:56.171Z",
+      "beforeRev": 28,
+      "selectedIndices": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "recordIds": [
+        "r_5decde8347c52622e5a4a87e"
+      ],
+      "groups": [],
+      "nodeIds": [
+        "N17",
+        "N17_ACCEPT",
+        "N17_CORE",
+        "N17_SURFACE"
+      ],
+      "edgeKeys": [],
+      "unlockedNodeIds": [],
+      "effect": {
+        "addedNodeIds": [],
+        "removedNodeIds": [],
+        "addedEdgeKeys": [],
+        "removedEdgeKeys": [],
+        "statusChanges": [
+          {
+            "nodeId": "N17_ACCEPT",
+            "from": "todo",
+            "to": "done"
+          },
+          {
+            "nodeId": "N17_CORE",
+            "from": "todo",
+            "to": "done"
+          },
+          {
+            "nodeId": "N17_SURFACE",
+            "from": "todo",
+            "to": "done"
+          }
+        ],
+        "wordingChangedNodeIds": [
+          "N17",
+          "N17_ACCEPT",
+          "N17_CORE",
+          "N17_SURFACE"
         ],
         "unlockedNodeIds": [],
         "hasUngroupedChanges": true
