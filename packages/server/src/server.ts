@@ -17,12 +17,9 @@ import {
   ApplyError,
   compileActivity,
   compileContext,
-  compileDecouplingBrief,
   compilePlanningBrief,
   compileWorkspaceActivity,
-  compileWorkspaceDecouplingBrief,
   computeFocus,
-  DecouplingBriefError,
   diffGraphs,
   findPlanAttachmentNodeIds,
   HistorySourceSchema,
@@ -343,79 +340,6 @@ function parseActivityQuery(c: Context) {
   };
 }
 
-function parseDecouplingQuery(c: Context) {
-  const formatRaw = c.req.query("format");
-  if (formatRaw !== undefined && formatRaw !== "md" && formatRaw !== "json") {
-    return {
-      ok: false as const,
-      code: "INVALID_REQUEST",
-      message: `Invalid format parameter: ${formatRaw}`
-    };
-  }
-  const format: "md" | "json" = formatRaw === "json" ? "json" : "md";
-
-  const maxTokensRaw = c.req.query("maxTokens");
-  let maxTokens: number | undefined;
-  if (maxTokensRaw !== undefined && maxTokensRaw.trim() !== "") {
-    const parsed = Number.parseInt(maxTokensRaw, 10);
-    if (!Number.isFinite(parsed) || parsed <= 0 || String(parsed) !== maxTokensRaw.trim()) {
-      return {
-        ok: false as const,
-        code: "INVALID_REQUEST",
-        message: `Invalid maxTokens parameter: ${maxTokensRaw}`
-      };
-    }
-    maxTokens = parsed;
-  }
-
-  const topEdgesRaw = c.req.query("topEdges");
-  let topEdges: number | undefined;
-  if (topEdgesRaw !== undefined && topEdgesRaw.trim() !== "") {
-    const parsed = Number.parseInt(topEdgesRaw, 10);
-    if (
-      !Number.isFinite(parsed) ||
-      parsed < 1 ||
-      parsed > 30 ||
-      String(parsed) !== topEdgesRaw.trim()
-    ) {
-      return {
-        ok: false as const,
-        code: "INVALID_REQUEST",
-        message: `Invalid topEdges parameter: ${topEdgesRaw}`
-      };
-    }
-    topEdges = parsed;
-  }
-
-  const includeGuideRaw = c.req.query("includeGuide");
-  let includeGuide = true;
-  if (includeGuideRaw !== undefined && includeGuideRaw !== "") {
-    if (includeGuideRaw === "false") includeGuide = false;
-    else if (includeGuideRaw === "true") includeGuide = true;
-    else {
-      return {
-        ok: false as const,
-        code: "INVALID_REQUEST",
-        message: `Invalid includeGuide parameter: ${includeGuideRaw}`
-      };
-    }
-  }
-
-  const nodeIdRaw = c.req.query("nodeId") ?? c.req.query("node");
-  const scopeNodeId = nodeIdRaw && nodeIdRaw.trim() !== "" ? nodeIdRaw.trim() : undefined;
-
-  return {
-    ok: true as const,
-    options: {
-      format,
-      maxTokens,
-      topEdges,
-      includeGuide,
-      scopeNodeId
-    }
-  };
-}
-
 /**
  * Reusable single-workspace Hono sub-router mounted at both
  * `/api/workspaces/:wsId/*` (canonical) and `/api/*` (legacy compatibility).
@@ -721,98 +645,6 @@ export function createWorkspaceRoutes(
         {
           ok: false,
           code: "PLAN_BRIEF_ERROR",
-          message: err instanceof Error ? err.message : String(err)
-        },
-        400
-      );
-    }
-  });
-
-  routes.get("/decoupling-brief", (c) => {
-    const resolved = resolveStore(c);
-    if (!resolved.ok) return resolved.response;
-    const { store } = resolved;
-
-    const parsedQuery = parseDecouplingQuery(c);
-    if (!parsedQuery.ok) {
-      return c.json(
-        { ok: false, code: parsedQuery.code, message: parsedQuery.message },
-        400
-      );
-    }
-
-    try {
-      const { graphs, skipped } = store.listValidGraphs();
-      const pendingPatches = listPendingPatches(store.workspaceRoot);
-      const pendingPatchCounts: Record<string, number> = {};
-      for (const rec of pendingPatches) {
-        pendingPatchCounts[rec.patch.graphId] =
-          (pendingPatchCounts[rec.patch.graphId] ?? 0) + 1;
-      }
-      const result = compileWorkspaceDecouplingBrief(graphs, {
-        format: parsedQuery.options.format,
-        maxTokens: parsedQuery.options.maxTokens,
-        includeGuide: parsedQuery.options.includeGuide,
-        pendingPatchCounts,
-        skippedGraphs: skipped
-      });
-      return c.json({ ok: true, ...result });
-    } catch (err) {
-      return c.json(
-        {
-          ok: false,
-          code: "DECOUPLING_BRIEF_ERROR",
-          message: err instanceof Error ? err.message : String(err)
-        },
-        400
-      );
-    }
-  });
-
-  routes.get("/graphs/:id/decoupling-brief", (c) => {
-    const resolved = resolveStore(c);
-    if (!resolved.ok) return resolved.response;
-    const { store } = resolved;
-
-    const graphId = c.req.param("id");
-    const entry = store.getEntry(graphId);
-    if (!entry || !entry.lastValidGraph) {
-      return c.json(
-        { ok: false, code: "GRAPH_NOT_FOUND", message: `Graph not available: ${graphId}` },
-        404
-      );
-    }
-
-    const parsedQuery = parseDecouplingQuery(c);
-    if (!parsedQuery.ok) {
-      return c.json(
-        { ok: false, code: parsedQuery.code, message: parsedQuery.message },
-        400
-      );
-    }
-
-    try {
-      const planDocMeta = inspectPlanDoc(store.workspaceRoot, entry.lastValidGraph.id);
-      const result = compileDecouplingBrief(entry.lastValidGraph, {
-        scopeNodeId: parsedQuery.options.scopeNodeId,
-        format: parsedQuery.options.format,
-        maxTokens: parsedQuery.options.maxTokens,
-        topEdges: parsedQuery.options.topEdges,
-        includeGuide: parsedQuery.options.includeGuide,
-        planDoc: planDocMeta
-      });
-      return c.json({ ok: true, ...result });
-    } catch (err) {
-      if (err instanceof DecouplingBriefError) {
-        return c.json(
-          { ok: false, code: err.code, message: err.message, hint: err.hint },
-          400
-        );
-      }
-      return c.json(
-        {
-          ok: false,
-          code: "DECOUPLING_BRIEF_ERROR",
           message: err instanceof Error ? err.message : String(err)
         },
         400
@@ -2140,6 +1972,13 @@ export function createWorkbenchApp(params: CreateWorkbenchAppParams): Hono {
     onSessionsUpdated: (payload) => manager.emitSessionsUpdated(payload)
   });
   app.route("/api", legacyRoutes);
+
+  app.all("/api/*", (c) =>
+    c.json(
+      { ok: false, code: "NOT_FOUND", message: `API route not found: ${c.req.path}` },
+      404
+    )
+  );
 
   // 7. Static frontend serving
   app.get("/", (c) => {

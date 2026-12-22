@@ -17,7 +17,7 @@ export * from "./patch.js";
 export * from "./query.js";
 export * from "./activity.js";
 export * from "./planBrief.js";
-export * from "./decouplingBrief.js";
+export * from "./graphTopology.js";
 export * from "./taskLanes.js";
 export * from "./text.js";
 export { computeNewlyUnlockedNodes, type NewlyUnlockedNode } from "./unfinishedDag.js";

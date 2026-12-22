@@ -36,13 +36,6 @@ export interface CompilePlanningBriefOptions {
 
 export type PlanningReadiness = TaskReadiness;
 
-export interface PlanningDecouplingHint {
-  congestionLevel: "medium" | "high";
-  maxCriticalPathLength: number;
-  serialRatio: number;
-  message: string;
-}
-
 export interface PlanningTaskItem {
   id: string;
   type: Node["type"];
@@ -104,7 +97,6 @@ export interface CompiledPlanningBriefData {
   externalBlockers: ContextNodeSummary[];
   unfinishedTasks: PlanningTaskItem[];
   edges: PlanningEdgeItem[];
-  decouplingHint?: PlanningDecouplingHint;
   truncatedSections: string[];
 }
 
@@ -279,9 +271,6 @@ function renderMarkdown(
     lines.push(
       `- 执行剧本路径：\`${data.planDocPath}\`（已挂载于节点 ${data.attachedPlanNodeIds.join("、")}）`
     );
-  }
-  if (data.decouplingHint) {
-    lines.push(`- 💡 结构提示：${data.decouplingHint.message}`);
   }
   lines.push("");
 
@@ -586,38 +575,7 @@ export function compilePlanningBrief(
     .filter((n) => externalBlockerIds.has(n.id))
     .map((n) => summarizeNode(n, derived));
 
-  // 8. Lightweight decoupling structure hint (non-intrusive cross-tool nudge)
-  let decouplingHint: PlanningDecouplingHint | undefined;
-  if (unfinishedTasks.length >= 6) {
-    let maxTopo = 0;
-    let maxNonDecisionUnblock = 0;
-    for (const task of unfinishedTasks) {
-      if (task.topoLevel > maxTopo) maxTopo = task.topoLevel;
-      if (task.type !== "decision" && task.type !== "goal") {
-        if (task.transitiveUnblockCount > maxNonDecisionUnblock) {
-          maxNonDecisionUnblock = task.transitiveUnblockCount;
-        }
-      }
-    }
-    const maxCriticalPathLength = maxTopo + 1;
-    const serialRatio =
-      Math.round((maxCriticalPathLength / unfinishedTasks.length) * 100) / 100;
-    if (
-      maxCriticalPathLength >= 5 &&
-      (serialRatio >= 0.45 || maxNonDecisionUnblock >= 4)
-    ) {
-      const congestionLevel: "medium" | "high" =
-        serialRatio >= 0.45 || maxNonDecisionUnblock >= 6 ? "high" : "medium";
-      decouplingHint = {
-        congestionLevel,
-        maxCriticalPathLength,
-        serialRatio,
-        message: `当前范围存在较长串行链路（关键链长 ${maxCriticalPathLength} 项，串行占比 ${Math.round(serialRatio * 100)}%）。如需排查伪串行依赖、拆出多人或多 Agent 并行支流，建议先调用 \`get_decoupling_brief\` 审查解耦机会后再更新排期。`
-      };
-    }
-  }
-
-  // 9. Plan path & recommended attachment anchor
+  // 8. Plan path & recommended attachment anchor
   const planDocPath = options?.planDoc?.path ?? getCanonicalPlanPath(graph.id);
   const attachedPlanNodeIds = findPlanAttachmentNodeIds(graph);
   const topGoal = graph.nodes.find((n) => !n.parentId && n.type === "goal");
@@ -643,11 +601,10 @@ export function compilePlanningBrief(
     externalBlockers,
     unfinishedTasks,
     edges,
-    ...(decouplingHint ? { decouplingHint } : {}),
     truncatedSections: []
   };
 
-  // 10. Render Markdown with optional maxTokens budget truncation
+  // 9. Render Markdown with optional maxTokens budget truncation
   const renderOpts: RenderMutableOptions = {
     omitParkedRoutes: false,
     compactCompletedDecisions: false,

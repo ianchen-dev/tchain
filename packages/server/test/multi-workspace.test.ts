@@ -205,11 +205,13 @@ describe("Multi-Workspace Hub & Unified HTTP MCP (P0)", () => {
     mcpClients.push(client);
     await client.connect(new StreamableHTTPClientTransport(new URL(hub.mcpUrl)));
 
-    // 1. Exposes 11 tools including list_workspaces and get_nodes
+    // 1. Exposes 12 tools including list_workspaces, get_nodes, get_graph_topology, and simulate_graph_diff
     const listed = await client.listTools();
-    expect(listed.tools).toHaveLength(11);
+    expect(listed.tools).toHaveLength(12);
     expect(listed.tools.some((t) => t.name === "list_workspaces")).toBe(true);
     expect(listed.tools.some((t) => t.name === "get_nodes")).toBe(true);
+    expect(listed.tools.some((t) => t.name === "get_graph_topology")).toBe(true);
+    expect(listed.tools.some((t) => t.name === "simulate_graph_diff")).toBe(true);
 
     // 2. list_workspaces returns both pre-registered repos
     const wsList = resultJson(await client.callTool({ name: "list_workspaces", arguments: {} }));

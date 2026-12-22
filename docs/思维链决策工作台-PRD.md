@@ -1,14 +1,14 @@
 # 思维链决策工作台（ThoughtChain Workbench）产品需求文档（PRD）
 
-> **文档状态**：v1.10（新增「AI 上下文复制 & MCP 变更协作优化」独立功能规范：机读定位元信息、前端双模式 Split Button 轻量 MCP 锚点、容器子树对外边摘要、远端附件折叠、MCP `get_nodes` 批量读原值与跨图 `search_nodes`）  
-> **更新日期**：2026-12-16  
+> **文档状态**：v1.11（落地「执行流审查与拓扑试算（Execution Flow Audit）」重构：废除旧胖解耦诊断工具链 `get_decoupling_brief` / `decouple_tasks`、`planBrief.decouplingHint` 与 Web 顶栏「解耦素材」第 3 Tab，拆为中立拓扑快照 `get_graph_topology`、纯内存反事实试算器 `simulate_graph_diff` 与极薄第一性原则 Prompt `audit_execution_flow`，MCP 工具数调整为 12 个）  
+> **更新日期**：2026-12-22  
 > **参考样板**：`新需求-思维链图.md`（业务仓库 `finance-news-flash/docs/feature/个股公告分析管道/全市场公告采集解析与多空分析/新需求-思维链图.md`）  
 > **0 号样板图**：[fixtures/announcement-pipeline.tgraph.json](../fixtures/announcement-pipeline.tgraph.json)  
 > **目标平台**：PC 桌面端浏览器（个人本机使用 + 现场投屏汇报）+ CLI / MCP 协议
 
 **决策记录扩展**　[N12 · 记住决定「决策记录、联合审阅与跨会话复用」](./features/decision-records.md) 已完成[隔离验收](./testing/n12/README.md)。普通图继续使用 v1。首次批准记录后，工作台保存快照并将该图升级为 v2。
 
-**后续演进**　[N13 · 理解决定的影响「决策影响分析与一致性复查」](./features/decision-impact-review.md) 已按 L0 四步工作约定定案收口（[首版定案](./features/decision-impact-review-scope.md)）；[N14 呈现思维演进与 N15 从结果中学习](./features/decision-evolution-and-learning.md)（v0.4 方案稿）已完成 `N14_TRIAL`、`N15_TRIAL`、`N14_HISTORY` 与 `N14_SURFACE`，`N14_SPINE` / `N15_SIGNALS` 待推进，`N15_PRINCIPLES` 按门槛暂缓。
+**后续演进**　[N13 影响复查](./features/decision-impact-review-scope.md) 沿用 L0 工作约定。[N14 与 N15 方案 v0.5](./features/decision-evolution-and-learning.md) 将工程验收与首次阅读理解分开。N14 已实现版本对照、周报和独立脉络视图，仍须检验读者能否看懂真实判断的转折。N15 暂缓编码，先用真实案例对照当初预期与实际结果。
 
 ### 修订记录
 
@@ -24,6 +24,7 @@
 | v1.8 | 新增独立功能规范 [任务与架构解耦诊断（Task Decoupling Brief）](./features/task-decoupling.md)：零 `.tgraph.json` Schema 变更，以“卡点风险性质”为分水岭明确与排期工具的边界及联动；补全结构诊断第四象限确定性编译器 `compileDecouplingBrief` / `compileWorkspaceDecouplingBrief`（反事实瓶颈边增益、容器级大坝边、单点门神与支流画像）、自描述 MCP `get_decoupling_brief` + `decouple_tasks` Prompt（强制“先提案审阅、再提 Patch”两阶段协作）、CLI `tchain decouple-brief`、HTTP API 与 Web 顶栏「AI 素材」第三枚轻 Tab |
 | v1.9 | 新增独立功能规范 [多工作区统一枢纽与单 MCP 路由（Multi-Workspace Hub & Unified MCP）](./features/multi-workspace.md)（已实施，commit `7d1a2af`）：零 `.tgraph.json` Schema 变更，将多工作区服务管理与单 MCP 路由细则从主 PRD 抽离独立维护；收敛为单一全局本地 Hub（默认 `4377`）+ Web 顶栏「工作区 / 图谱」双级切换与跨工作区待审 Patch 实时提醒；提供全局共享 HTTP `/mcp`（按 `workspace` ID/路径精确路由 + `list_workspaces` + 写前防歧义门禁）与同端口硬绑定 `/w/:wsId/mcp`，保留 `--isolated` 开发自举隔离模式 |
 | v1.10 | 新增独立功能规范 [AI 上下文复制 & MCP 变更协作优化](./features/ai-context-and-mcp.md)（已实施，commit `2e0363b`）：零 `.tgraph.json` Schema 变更，为上下文 Markdown 顶部注入机读定位行（`workspace`/`graphId`/`nodeId`/`type`/`status`）；`⑤` 段补齐容器子树对外边摘要；`⑥` 段保留证据距离并支持远端附件折叠；新增 `compileNodeAnchor` 与前端节点详情双模式 Split Button（完整上下文折叠/全量 + 轻量 MCP 锚点，`localStorage` 记忆）；MCP 扩展至 11 个工具（新增 `get_nodes` 批量读原始字段与边，`search_nodes` 支持省略 `graphId` 跨全工作区检索且精确 ID 置顶） |
+| v1.11 | 落地独立功能规范 [执行流审查与拓扑试算（Execution Flow Audit）](./features/execution-flow-audit.md)（`N17`，全面取代 v1.8 `task-decoupling.md`）：零 `.tgraph.json` Schema 变更与零 LLM 调用；一次性彻底移除旧解耦诊断工具链（`get_decoupling_brief`、`decouple_tasks`、`tchain decouple-brief`、`/api/**/decoupling-brief`、`planBrief.decouplingHint` 与 Web 顶栏「AI 素材」第 3 枚「解耦素材」Tab，收敛为周报/排期 2 Tab）；拆分为强制指定 `graphId` 的中立拓扑快照（`get_graph_topology` / CLI `tchain topology`）与复用标准 `ops` 的纯内存反事实试算器（`simulate_graph_diff`，支持成环拦截、断链悬空检测与终态修改提醒），配极薄第一性原则 Prompt `audit_execution_flow`；MCP 工具总数调整为 **12 个**（1 工作区发现 + 10 只读工具 + 1 提案写入工具） |
 
 ---
 
@@ -517,6 +518,7 @@ flowchart LR
 | `tchain validate [graph]` | 校验图谱，输出结构化错误与警告；失败时退出码非 0 | P0 |
 | `tchain context <graph> [--node <id>] [--format md\|json] [--max-tokens N]` | 上下文编译器 | P0 |
 | `tchain activity [graph] [--since 7d] [--until ...] [--format md\|json] [--max-tokens N] [--no-next]` | 时间窗活动简报与周报素材编译（详见 [周报自动生成](./features/weekly-report.md)） | 扩展 |
+| `tchain topology <graph> [-n <id>] [-f md\|json] [--max-tokens N] [--max-chains K]` | 中立图谱拓扑快照（波次、五态泳道、跨泳道边与关联文件，详见 [执行流审查与拓扑试算](./features/execution-flow-audit.md)） | 扩展 |
 | `tchain fmt [graph]` | 按规范化规则重写图谱文件 | P0 |
 | `tchain serve [dir] [--port 4377] [--isolated]` | 启动/复用全局本地 Hub（默认单一端口托管多工作区，自动登记 `[dir]`）或 `--isolated` 单工作区隔离服务（详见 [多工作区统一枢纽与单 MCP 路由](./features/multi-workspace.md)） | P1/P2/扩展 |
 | `tchain workspace` / `tchain hub` | 管理全局已注册工作区（`list/add/remove`）与 Hub 生命周期（`status/stop`）（详见 [多工作区统一枢纽与单 MCP 路由](./features/multi-workspace.md)） | 扩展 |
@@ -530,7 +532,7 @@ flowchart LR
 
 > **部署形态、多工作区路由与上下文协同索引**：单一全局 Hub 进程管理、共享 HTTP MCP（`/mcp` 与 `/w/:wsId/mcp`）、`list_workspaces` 工具、全工具可选 `workspace` 参数（支持 ID 与本地路径）、写前防歧义门禁以及 `--isolated` 隔离模式见 [多工作区统一枢纽与单 MCP 路由](./features/multi-workspace.md)；上下文机读元信息头、容器子树对外边、远端附件折叠、轻量 MCP 锚点以及 `get_nodes` / 跨图 `search_nodes` 详见 [AI 上下文复制 & MCP 变更协作优化](./features/ai-context-and-mcp.md)。
 
-工具入参 Schema 直接复用 `core` 中的 Zod 定义；工具描述中明确写出“**修改图谱请调用 `propose_graph_patch`，不要直接编辑 `.tgraph.json`**”。当前共暴露 **11 个工具**（1 个工作区发现 + 9 个只读图谱/编译工具 + 1 个提案写入工具）。
+工具入参 Schema 直接复用 `core` 中的 Zod 定义；工具描述中明确写出“**修改图谱请调用 `propose_graph_patch`，不要直接编辑 `.tgraph.json`**”。当前共暴露 **12 个工具**（1 个工作区发现 + 10 个只读图谱/编译/试算工具 + 1 个提案写入工具）。
 
 #### 只读工具（Context Discovery）
 
@@ -549,7 +551,7 @@ flowchart LR
 5. `search_nodes(graphId?, query, status?)`：按关键词或状态检索节点；省略 `graphId` 时自动扫描工作区全部有效图谱并将精确匹配节点 `id`（大小写不敏感）的结果排在最前。
 6. `get_graph_activity(graphId?, since = "7d", until?, format = "md", maxTokens?, includeNext = true)`：时间窗活动简报与周报素材编译；省略 `graphId` 时汇总工作区全部图谱（详见 [周报自动生成](./features/weekly-report.md)）。
 
-（其余扩展只读工具：`list_workspaces`、`get_planning_brief`、`get_decoupling_brief`、`list_pending_patches`，分别见各自独立功能规范。）
+（其余扩展只读工具：`list_workspaces`、`get_planning_brief`、`get_graph_topology`、`simulate_graph_diff`、`list_pending_patches`，分别见各自独立功能规范；原生 MCP Prompt：`plan_execution`、`audit_execution_flow`。）
 
 #### 写入提案工具（Patch-Only Mutation）
 

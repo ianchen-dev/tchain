@@ -1,9 +1,9 @@
 # 任务与架构解耦诊断（Task Decoupling Brief）功能规范
 
-> **文档状态**：已实施（Core / Server / Web 关联 23 个测试文件 153 项测试全部通过，已发布构建并重启工作区服务）  
-> **更新日期**：2026-12-03  
+> **文档状态**：**已由 `N17` 取代**（原 `N6` 实施记录留档备查；2026-12-22 经真实业务图谱 A/B 对照发现单向删边偏置、伪语义打标与隔绝代码核验等 5 项结构性缺陷，已定案推倒重构为中立拓扑原语 + 反事实试算 + 极薄执行流审查入口，最新规范见 [执行流审查与拓扑试算（Execution Flow Audit）功能规范 v1.0](./execution-flow-audit.md)）  
+> **原更新日期**：2026-12-03  
 > **关联主文档**：[思维链决策工作台-PRD.md](../思维链决策工作台-PRD.md)（v1.8）  
-> **相关规范**：[执行排期辅助与外挂剧本（Execution Plan Brief）](./execution-plan.md) ｜ [周报自动生成（Activity）](./weekly-report.md) ｜ [变更提案（Patch）审查与生命周期管理](./patch.md)
+> **相关规范**：[执行流审查与拓扑试算（v1.0，替代本文）](./execution-flow-audit.md) ｜ [执行排期辅助与外挂剧本（Execution Plan Brief）](./execution-plan.md) ｜ [周报自动生成（Activity）](./weekly-report.md) ｜ [变更提案（Patch）审查与生命周期管理](./patch.md)
 
 ---
 

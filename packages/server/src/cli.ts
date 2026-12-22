@@ -13,12 +13,11 @@ import {
   ApplyError,
   compileActivity,
   compileContext,
-  compileDecouplingBrief,
+  compileGraphTopology,
   compilePlanningBrief,
   compileWorkspaceActivity,
-  compileWorkspaceDecouplingBrief,
   computeFocus,
-  DecouplingBriefError,
+  GraphTopologyError,
   evaluatePatchAgainstGraph,
   hasPrivateLocator,
   hashGraph,
@@ -629,24 +628,20 @@ export function createProgram(): Command {
     );
 
   program
-    .command("decouple-brief [graph]")
-    .description(
-      "Compile deterministic task & architecture decoupling diagnostic brief (Markdown or JSON)"
-    )
-    .option("-n, --node <id>", "Optional scope container node id (single-graph mode only)")
+    .command("topology <graph>")
+    .description("Compile neutral graph topology snapshot (waves, five-state swimlanes, cross-lane edges, attachments)")
+    .option("-n, --node <id>", "Optional scope container node id")
     .option("-f, --format <format>", "Output format: md or json", "md")
     .option("--max-tokens <n>", "Maximum estimated tokens")
-    .option("--top-edges <n>", "Maximum bottleneck edge candidates (1..30)", "8")
-    .option("--no-guide", "Omit section ⑦ decoupling review & two-stage proposal guide")
+    .option("--max-chains <n>", "Maximum longest chains to output (1..10)", "3")
     .action(
       (
-        graphArg: string | undefined,
+        graphArg: string,
         opts: {
           node?: string;
           format?: string;
           maxTokens?: string;
-          topEdges?: string;
-          guide: boolean;
+          maxChains?: string;
         }
       ) => {
         const globalOpts = program.opts<{ dir?: string }>();
@@ -682,52 +677,24 @@ export function createProgram(): Command {
           maxTokens = parsedMax;
         }
 
-        let topEdges: number | undefined;
-        if (opts.topEdges !== undefined) {
-          const parsedTop = Number.parseInt(opts.topEdges, 10);
+        let maxChains: number | undefined;
+        if (opts.maxChains !== undefined) {
+          const parsedChains = Number.parseInt(opts.maxChains, 10);
           if (
-            !Number.isFinite(parsedTop) ||
-            parsedTop < 1 ||
-            parsedTop > 30 ||
-            String(parsedTop) !== opts.topEdges.trim()
+            !Number.isFinite(parsedChains) ||
+            parsedChains < 1 ||
+            parsedChains > 10 ||
+            String(parsedChains) !== opts.maxChains.trim()
           ) {
             printJson({
               ok: false,
-              code: "INVALID_TOP_EDGES",
-              error: `Invalid --top-edges value: ${opts.topEdges} (expected integer 1..30)`
+              code: "INVALID_MAX_CHAINS",
+              error: `Invalid --max-chains value: ${opts.maxChains} (expected integer 1..10)`
             });
             process.exitCode = 1;
             return;
           }
-          topEdges = parsedTop;
-        }
-
-        if (!graphArg) {
-          try {
-            const { graphs, skipped } = loadWorkspaceValidGraphs(workspace);
-            const pendingPatches = listPendingPatches(workspace);
-            const pendingPatchCounts: Record<string, number> = {};
-            for (const rec of pendingPatches) {
-              pendingPatchCounts[rec.patch.graphId] =
-                (pendingPatchCounts[rec.patch.graphId] ?? 0) + 1;
-            }
-            const result = compileWorkspaceDecouplingBrief(graphs, {
-              format,
-              maxTokens,
-              includeGuide: opts.guide,
-              pendingPatchCounts,
-              skippedGraphs: skipped
-            });
-            process.stdout.write(result.text);
-          } catch (err) {
-            printJson({
-              ok: false,
-              code: "DECOUPLING_BRIEF_ERROR",
-              error: err instanceof Error ? err.message : String(err)
-            });
-            process.exitCode = 1;
-          }
-          return;
+          maxChains = parsedChains;
         }
 
         const files = resolveGraphFiles(workspace, graphArg);
@@ -757,7 +724,7 @@ export function createProgram(): Command {
           printJson({
             ok: false,
             code: "VALIDATION_ERROR",
-            error: "Graph failed validation; fix errors before compiling decoupling brief",
+            error: "Graph failed validation; fix errors before compiling graph topology",
             errors: validation.errors
           });
           process.exitCode = 1;
@@ -766,22 +733,19 @@ export function createProgram(): Command {
 
         try {
           const graph = parsed.data as Graph;
-          const planDoc = inspectPlanDoc(workspace, graph.id);
-          const result = compileDecouplingBrief(graph, {
+          const result = compileGraphTopology(graph, {
             scopeNodeId: opts.node,
             format,
             maxTokens,
-            topEdges,
-            includeGuide: opts.guide,
-            planDoc
+            maxChains
           });
           process.stdout.write(result.text);
         } catch (err) {
           printJson({
             ok: false,
-            code: err instanceof DecouplingBriefError ? err.code : "DECOUPLING_BRIEF_ERROR",
+            code: err instanceof GraphTopologyError ? err.code : "TOPOLOGY_ERROR",
             error: err instanceof Error ? err.message : String(err),
-            ...(err instanceof DecouplingBriefError ? { hint: err.hint } : {})
+            ...(err instanceof GraphTopologyError ? { hint: err.hint } : {})
           });
           process.exitCode = 1;
         }

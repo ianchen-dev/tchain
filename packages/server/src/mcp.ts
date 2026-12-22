@@ -15,12 +15,11 @@ import {
   compileActivity,
   compileContext,
   getNodeDecisions,
-  compileDecouplingBrief,
+  compileGraphTopology,
   compilePlanningBrief,
   compileWorkspaceActivity,
-  compileWorkspaceDecouplingBrief,
   computeSubtreeExternalEdges,
-  DecouplingBriefError,
+  GraphTopologyError,
   deriveGraph,
   findPlanAttachmentNodeIds,
   getGraphOverview,
@@ -30,6 +29,7 @@ import {
   resolveRecordPlan,
   PlanningBriefError,
   searchNodes,
+  simulateGraphDiff,
   summarizeOps,
   StatusSchema,
   type MutableNodeField,
@@ -70,7 +70,7 @@ export const TCHAIN_MCP_INSTRUCTIONS = [
   "tchain 是本地优先的思维链决策工作台。常用工作流路由：",
   "0. 多工作区路由：使用统一全局 tchain MCP 时，调用工具可直接在 workspace 参数传入当前项目根目录本地路径（如 C:/aProject/my-repo）或先调用 list_workspaces 获取工作区 id；提交 propose_graph_patch 成功后，回复末尾附带对应工作台链接（如 http://127.0.0.1:4377/?workspace=<wsId>）提醒用户审查。",
   "1. 询问任务优先级、执行顺序、先做什么或制定推进计划 → 先调用 get_planning_brief 获取确定性拓扑素材与标准落盘规约（不改图，剧本写入 .thoughtchain/plans/<graphId>.md，随 Git 同步，首次通过 propose_graph_patch 挂到根节点 attachments，后续重排直接覆写 .md）。",
-  "2. 询问工作区或图谱还有什么任务可以解耦、如何打破串行瓶颈、拆出多人或多 Agent 并行分支 → 先调用 get_decoupling_brief（省略 graphId 时扫描全工作区拥堵度）。严格执行两阶段人机协作：第一阶段先输出结构化《任务与架构解耦提案》（含边级两问测试、三要素、每条改边提案紧邻附带改前/改后两张局部 Mermaid `flowchart LR` 对照图与保留卡点；提及节点须附带标题）供用户审阅，严禁未经确认直接调用 propose_graph_patch；用户同意后再提交 Patch。",
+  "2. 审查图谱并行性、依赖是否匹配工程现实（排查伪并行/漏边/隐性耦合，或真正卡住工期的伪串行）→ 先调用 get_graph_topology({ graphId }) 获取中立波次、跨泳道边与关联文件路径，结合团队真实产能/工程偏好与工作区真实代码、Schema 交叉核验；若涉及加/删边或拆节点，先用 simulate_graph_diff 试算检环与防悬空，向用户展示带标题的局部改前/改后 Mermaid 对照，未经明确同意严禁调用 propose_graph_patch。",
   "3. 调研或推进单个具体节点 → 调用 get_node_context 获取 6 段裁剪上下文；批量核对多节点原始字段与跨容器边（尤其是构造 propose_graph_patch 前）→ 优先调用 get_nodes（单次最多 50 个节点，避免重复调用 get_node_context 造成 Token 浪费）；不确定所属图谱时可省略 graphId 调用 search_nodes 跨工作区全图检索。",
   "4. 整理周报、近期进展或卡点复盘 → 调用 get_graph_activity。",
   "5. 修改图谱结构、状态、结论或附件 → 必须调用 propose_graph_patch，不要直接编辑 .tgraph.json。",
@@ -153,11 +153,11 @@ function normalizeServerOptions(
 }
 
 /**
- * Creates the ThoughtChain MCP Server with 11 tools:
+ * Creates the ThoughtChain MCP Server with 12 tools:
  * 1 workspace discovery tool (`list_workspaces`) +
- * 9 read-only graph discovery/compiler tools +
+ * 10 read-only graph discovery/compiler/simulation tools +
  * 1 patch-only proposal tool (`propose_graph_patch`),
- * plus native MCP instructions and `plan_execution` / `decouple_tasks` prompts.
+ * plus native MCP instructions and `plan_execution` / `audit_execution_flow` prompts.
  * Deliberately exposes NO direct graph write tool.
  */
 export function createThoughtChainMcpServer(
@@ -1036,22 +1036,21 @@ export function createThoughtChainMcpServer(
     }
   );
 
-  // 7. get_decoupling_brief
+  // 7. get_graph_topology
   server.tool(
-    "get_decoupling_brief",
-    "任务与架构解耦诊断编译器（只读）。当用户询问工作区或某图谱还有哪些任务可以解耦、如何打破串行瓶颈、拆出多人或多 Agent 并行分支、或审查过度耦合的依赖边时，必须优先调用本工具。省略 graphId 时扫描全工作区各图谱的串行拥堵度；指定 graphId 时确定性输出关键路径骨架、反事实瓶颈边增益、容器级大坝边、单点门神与独立支流画像，默认附带《解耦自审与两阶段提案规约》（先输出方案供人工审阅，确认后再调用 propose_graph_patch）。",
+    "get_graph_topology",
+    "获取指定图谱（或容器子树）的中立拓扑快照（只读）：按波次分组的未完成节点、五态泳道角色与跨泳道依赖边、最长链、原始未完成边表以及未完成节点关联文件清单。不含拥堵评级或删边榜单，用于结合真实代码与团队产能双向审查伪并行与伪串行。",
     {
       workspace: WORKSPACE_ARG_SCHEMA,
       graphId: z
         .string()
         .min(1)
-        .optional()
-        .describe("可选：目标图谱 ID；省略时扫描全工作区各有效图谱的串行拥堵度"),
+        .describe("必填：目标图谱 ID（可先调用 list_graphs 确认）"),
       nodeId: z
         .string()
         .min(1)
         .optional()
-        .describe("可选：限定某容器子树范围（仅指定 graphId 时生效）"),
+        .describe("可选：限定某容器子树范围"),
       format: z
         .enum(["md", "json"])
         .optional()
@@ -1061,71 +1060,37 @@ export function createThoughtChainMcpServer(
         .int()
         .positive()
         .optional()
-        .describe("最大估算 token 数；超出时按低优先级依次裁剪"),
-      topEdges: z
+        .describe("最大估算 token 数；超出时依次裁剪附件备注、次要最长链、已完结泳道"),
+      maxChains: z
         .number()
         .int()
         .min(1)
-        .max(30)
+        .max(10)
         .optional()
-        .describe("高杠杆瓶颈边最多输出条数，默认 8（1..30）"),
-      includeGuide: z
-        .boolean()
-        .optional()
-        .describe("是否附带「⑦ 任务与架构解耦自审与两阶段提案规约」，默认 true")
+        .describe("Top-K 最长未完成链数量，默认 3（1..10）")
     },
-    async ({ workspace, graphId, nodeId, format, maxTokens, topEdges, includeGuide }) => {
+    async ({ workspace, graphId, nodeId, format, maxTokens, maxChains }) => {
       const resolved = await resolveWorkspace(workspace);
       if (!resolved.ok) return jsonTextResult(resolved.error, true);
       const ws = resolved.workspace;
 
       try {
-        if (!graphId) {
-          const { graphs, skipped } = loadWorkspaceValidGraphs(ws.root);
-          const pendingPatches = listPendingPatches(ws.root);
-          const pendingPatchCounts: Record<string, number> = {};
-          for (const rec of pendingPatches) {
-            pendingPatchCounts[rec.patch.graphId] =
-              (pendingPatchCounts[rec.patch.graphId] ?? 0) + 1;
-          }
-          const compiled = compileWorkspaceDecouplingBrief(graphs, {
-            format: format ?? "md",
-            maxTokens,
-            includeGuide: includeGuide ?? true,
-            pendingPatchCounts,
-            skippedGraphs: skipped
-          });
-          if (compiled.format === "md") {
-            return {
-              content: [{ type: "text" as const, text: workspaceMarkdownBanner(ws) + compiled.text }]
-            };
-          }
-          return jsonTextResult({
-            ok: true,
-            workspaceId: ws.id,
-            workspaceRoot: ws.root,
-            estimatedTokens: compiled.estimatedTokens,
-            data: compiled.data
-          });
-        }
-
         const loaded = readValidatedGraph(ws.root, graphId);
-        const planDocMeta = inspectPlanDoc(ws.root, loaded.graph.id);
-        const compiled = compileDecouplingBrief(loaded.graph, {
+        const compiled = compileGraphTopology(loaded.graph, {
           scopeNodeId: nodeId,
           format: format ?? "md",
           maxTokens,
-          topEdges,
-          includeGuide: includeGuide ?? true,
-          planDoc: planDocMeta
+          maxChains
         });
         const pendingPatches = pendingSummary(ws.root, loaded.graph.id);
         if (compiled.format === "md") {
           const notice = pendingPatches
-            ? `⚠️ 注意：当前图谱共有 ${pendingPatches.count} 份待审提案（${pendingPatches.items.map((item) => item.id).join("、")}）；在用户确认方案、准备提交解耦 Patch 前请先调用 list_pending_patches 确认重叠。\n\n`
+            ? `⚠️ 注意：当前图谱共有 ${pendingPatches.count} 份待审提案（${pendingPatches.items.map((item) => item.id).join("、")}）；如需提交新 Patch，请先调用 list_pending_patches 确认重叠。\n\n`
             : "";
           return {
-            content: [{ type: "text" as const, text: workspaceMarkdownBanner(ws) + notice + compiled.text }]
+            content: [
+              { type: "text" as const, text: workspaceMarkdownBanner(ws) + notice + compiled.text }
+            ]
           };
         }
         return jsonTextResult({
@@ -1137,7 +1102,7 @@ export function createThoughtChainMcpServer(
           ...(pendingPatches ? { pendingPatches } : {})
         });
       } catch (err) {
-        if (err instanceof DecouplingBriefError) {
+        if (err instanceof GraphTopologyError) {
           return jsonTextResult(
             {
               ok: false,
@@ -1168,7 +1133,88 @@ export function createThoughtChainMcpServer(
             ok: false,
             workspaceId: ws.id,
             workspaceRoot: ws.root,
-            code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "DECOUPLING_BRIEF_ERROR",
+            code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "TOPOLOGY_ERROR",
+            message: err instanceof Error ? err.message : String(err)
+          },
+          true
+        );
+      }
+    }
+  );
+
+  // 8. simulate_graph_diff
+  server.tool(
+    "simulate_graph_diff",
+    "纯内存反事实试算器（只读，不修改图谱也不创建 Patch）。传入与 propose_graph_patch 相同的标准 ops（加/删边、新增/更新/搁置节点等），确定性校验 DAG 是否成环、是否产生断链悬空节点，并返回改前/改后波次、五态泳道与最长链变化对照。",
+    {
+      workspace: WORKSPACE_ARG_SCHEMA,
+      graphId: z.string().min(1).describe("必填：目标图谱 ID"),
+      ops: z
+        .array(OpSchema)
+        .describe("必填：按顺序试算的标准原子操作列表（与 propose_graph_patch 同源，仅纯内存试算不落盘）"),
+      nodeId: z
+        .string()
+        .min(1)
+        .optional()
+        .describe("可选：限定某容器子树范围对比波次与泳道变化"),
+      maxChains: z
+        .number()
+        .int()
+        .min(1)
+        .max(10)
+        .optional()
+        .describe("Top-K 最长未完成链数量，默认 3（1..10）")
+    },
+    async ({ workspace, graphId, ops, nodeId, maxChains }) => {
+      const resolved = await resolveWorkspace(workspace);
+      if (!resolved.ok) return jsonTextResult(resolved.error, true);
+      const ws = resolved.workspace;
+
+      try {
+        const loaded = readValidatedGraph(ws.root, graphId);
+        const result = simulateGraphDiff(loaded.graph, ops, {
+          scopeNodeId: nodeId,
+          maxChains
+        });
+        return jsonTextResult({
+          workspaceId: ws.id,
+          workspaceRoot: ws.root,
+          graphId: loaded.graph.id,
+          ...result
+        });
+      } catch (err) {
+        if (err instanceof GraphTopologyError) {
+          return jsonTextResult(
+            {
+              ok: false,
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
+              code: err.code,
+              message: err.message,
+              hint: err.hint
+            },
+            true
+          );
+        }
+        if (err instanceof ApplyError) {
+          return jsonTextResult(
+            {
+              ok: false,
+              workspaceId: ws.id,
+              workspaceRoot: ws.root,
+              code: "VALIDATION_ERROR",
+              message: err.message,
+              diagnostics: err.diagnostics
+            },
+            true
+          );
+        }
+        return jsonTextResult(
+          {
+            ok: false,
+            workspaceId: ws.id,
+            workspaceRoot: ws.root,
+            code: err instanceof NotFoundError ? "GRAPH_NOT_FOUND" : "SIMULATE_DIFF_ERROR",
             message: err instanceof Error ? err.message : String(err)
           },
           true
@@ -1373,34 +1419,44 @@ export function createThoughtChainMcpServer(
   );
 
   server.registerPrompt(
-    "decouple_tasks",
+    "audit_execution_flow",
     {
-      title: "审查思维链任务与架构解耦机会",
+      title: "审查思维链执行流与依赖真实性",
       description:
-        "调用 get_decoupling_brief 诊断工作区或指定图谱的串行瓶颈、容器大坝边与单点门神，严格执行两阶段协作：先输出结构化《任务与架构解耦提案》供人工审阅，确认后再通过 propose_graph_patch 改图。",
+        "结合真实代码、Schema 与团队产能，调用 get_graph_topology 与 simulate_graph_diff 双向审查图谱中的伪并行（漏边/隐性耦合）与真伪串行；未经用户明确同意严禁调用 propose_graph_patch。",
       argsSchema: {
         graphId: z
           .string()
           .optional()
-          .describe("可选：目标图谱 ID；省略时先无参调用 get_decoupling_brief 扫描全工作区"),
-        objective: z
+          .describe("可选：目标图谱 ID；省略时先调用 list_graphs 确认"),
+        context: z
           .string()
           .optional()
-          .describe("可选：解耦侧重点（如拆出多 Agent 隔离分支、缩短外部等待关键路径等）")
+          .describe("可选：执行背景（如几人 / 几个并发 Agent、工程偏好、外部阻塞耗时量级等）")
       }
     },
-    ({ graphId, objective }) => {
-      const targetStep = graphId
-        ? `1. 调用 MCP 工具 \`get_decoupling_brief\`（\`graphId: "${graphId}"\`）获取确定性解耦诊断素材与内置《任务与架构解耦自审与两阶段提案规约》。`
-        : "1. 先无参调用 `get_decoupling_brief` 扫描全工作区串行拥堵度，再针对最拥堵的图谱调用 `get_decoupling_brief({ graphId })` 获取完整诊断素材与自审规约。";
-      const objectiveLine = objective ? `\n2. 本次解耦侧重点：${objective}` : "";
+    ({ graphId, context }) => {
+      const targetLine = graphId
+        ? `目标图谱：\`${graphId}\`（直接调用 \`get_graph_topology({ graphId: "${graphId}" })\`）。`
+        : "目标图谱：未指定（请先调用 `list_graphs` 确认目标 `graphId`，再调用 `get_graph_topology({ graphId })`）。";
+      const contextLine = context ? `\n补充执行背景：${context}` : "";
       return {
         messages: [
           {
             role: "user",
             content: {
               type: "text",
-              text: `${targetStep}${objectiveLine}\n\n请严格遵循 \`get_decoupling_brief\` 返回的《任务与架构解耦自审与两阶段提案规约》：对高杠杆瓶颈边执行边级两问测试（沉没成本测试 + 接口替换测试），先输出结构化《任务与架构解耦提案》（含每条改边提案紧邻的「改前 / 改后」两张局部 Mermaid \`flowchart LR\` 对照图、解耦三要素、多 Agent/多人写冲突评估以及「经审查决定保留串行的关键卡点」；**凡提及任意任务节点编号均须附带任务标题，正文写作 \`节点ID（任务标题）\`、Mermaid 节点写作 \`节点ID["节点ID 简短标题"]\`，禁止只写裸编号**），**严禁在用户明确同意前直接调用 \`propose_graph_patch\`**。`
+              text: [
+                targetLine + contextLine,
+                "",
+                "目标：结合项目真实工程状态与团队产能，审查图谱依赖是否匹配现实——既要找出**伪并行（隐性接口/库表/文件耦合、外部数据结构未明却提前开发导致的返工）**，也要识别**真正卡住当前人手/工期的伪串行**，给出最小返工的推进波次。",
+                "",
+                "原则：",
+                "1. **先确认执行背景（若未知，先简短问用户 2–3 个关键问题，不要臆测）**：实际并行产能（几人 / 几个并发 Agent）？偏好“先冻契约再并行”还是“薄代码先落盘当契约”？哪些阻塞是长等待（跨团队排期），哪些只需半小时沟通？",
+                "2. **必须核验真实代码与文档**：调用 `get_graph_topology` 获取波次、跨泳道边与关联文件路径后，结合工作区真实代码、Schema、接口定义与已拍板决策逐项交叉验证；严禁仅凭图谱文字纸上谈兵。",
+                "3. **务实克制，不刷指标**：只提“能避免真实返工”或“在当前产能下能实质缩短总耗时”的改边/划界建议；平等支持加边、删边、划清职责边界或无需改图，若当前结构已合理直接说明，绝不为提高 L0 宽度制造多余抽象层。",
+                "4. **先试算再确认**：若涉及加/删边或节点调整，先用 `simulate_graph_diff` 校验无环、无悬空节点；向用户展示简洁的局部改前/改后 Mermaid 对照与理由（所有节点均须附带标题），**未经用户明确同意，严禁调用 `propose_graph_patch`**（也不改动 `done` / `discarded` 节点）。"
+              ].join("\n")
             }
           }
         ]

@@ -5,28 +5,23 @@ import {
   ClipboardList,
   Copy,
   FileText,
-  GitFork,
   ListChecks
 } from "lucide-react";
 import {
   fetchGraphActivity,
-  fetchGraphDecouplingBrief,
   fetchGraphPlanBrief,
-  fetchWorkspaceActivity,
-  fetchWorkspaceDecouplingBrief
+  fetchWorkspaceActivity
 } from "../api.js";
 import { useWorkbenchStore } from "../store.js";
 import {
   ACTIVITY_RANGE_OPTIONS,
   formatActivityCopyToast,
-  formatDecouplingBriefCopyToast,
   formatPlanBriefCopyToast,
   shouldShowActivityEntry,
   shouldShowScopeSelector,
   type ActivityRangePreset,
   type ActivityScope,
   type AiMaterialTab,
-  type DecouplingBriefScope,
   type PlanBriefScope
 } from "../utils/activity.js";
 import { copyTextToClipboard } from "../utils/clipboard.js";
@@ -50,7 +45,6 @@ export function ActivityReportMenu() {
   const [range, setRange] = useState<ActivityRangePreset>("7d");
   const [scope, setScope] = useState<ActivityScope>("current");
   const [planScope, setPlanScope] = useState<PlanBriefScope>("graph");
-  const [decoupleScope, setDecoupleScope] = useState<DecouplingBriefScope>("graph");
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -61,12 +55,6 @@ export function ActivityReportMenu() {
   const multiGraph = shouldShowScopeSelector(graphs);
   const effectiveScope: ActivityScope = multiGraph ? scope : "current";
   const effectivePlanScope: PlanBriefScope = drillRoot ? planScope : "graph";
-  const effectiveDecoupleScope: DecouplingBriefScope =
-    decoupleScope === "all" && !multiGraph
-      ? "graph"
-      : decoupleScope === "subtree" && !drillRoot
-        ? "graph"
-        : decoupleScope;
   const currentPreview = previewIndex >= 0 ? previewHistory[previewIndex] : null;
   const isViewingPlan = Boolean(
     planDoc?.exists &&
@@ -83,7 +71,6 @@ export function ActivityReportMenu() {
   useEffect(() => {
     if (!drillRoot) {
       setPlanScope("graph");
-      setDecoupleScope((prev) => (prev === "subtree" ? "graph" : prev));
     }
   }, [drillRoot]);
 
@@ -190,43 +177,6 @@ export function ActivityReportMenu() {
     }
   };
 
-  const handleCopyDecouplingBrief = async () => {
-    if (copying) return;
-    if (effectiveDecoupleScope !== "all" && !activeGraphId) {
-      showToast("error", "当前没有已加载的图谱");
-      return;
-    }
-
-    setCopying(true);
-    try {
-      const res =
-        effectiveDecoupleScope === "all"
-          ? await fetchWorkspaceDecouplingBrief({ format: "md", includeGuide: true }, activeWorkspaceId)
-          : await fetchGraphDecouplingBrief(
-              activeGraphId!,
-              {
-                nodeId: effectiveDecoupleScope === "subtree" && drillRoot ? drillRoot : undefined,
-                format: "md",
-                includeGuide: true
-              },
-              activeWorkspaceId
-            );
-
-      const ok = await copyTextToClipboard(res.text);
-      if (!ok) {
-        showToast("error", "剪贴板写入失败，请检查浏览器权限");
-        return;
-      }
-
-      markCopied();
-      showToast("success", formatDecouplingBriefCopyToast(effectiveDecoupleScope, res));
-    } catch (err) {
-      showToast("error", err instanceof Error ? err.message : "生成解耦素材失败");
-    } finally {
-      setCopying(false);
-    }
-  };
-
   const handleOpenPlaybook = () => {
     if (!planDoc?.exists) return;
     openPreviewDoc({ path: planDoc.path, title: "当前执行排期剧本" });
@@ -254,7 +204,7 @@ export function ActivityReportMenu() {
           disabled={!graph && !multiGraph}
           aria-expanded={open}
           aria-haspopup="dialog"
-          title="复制周报素材、执行排期素材或解耦诊断素材给外部 AI"
+          title="复制周报素材或执行排期素材给外部 AI"
           onClick={() => setOpen((v) => !v)}
         >
           {copied ? <Check size={14} /> : <ClipboardList size={14} />}
@@ -262,7 +212,7 @@ export function ActivityReportMenu() {
         </button>
 
         {open && (
-          <div className="tc-activity-popover" role="dialog" aria-label="AI 素材与诊断工具">
+          <div className="tc-activity-popover" role="dialog" aria-label="AI 素材">
             <div className="tc-activity-tabs" role="tablist" aria-label="素材类型">
               <button
                 type="button"
@@ -283,16 +233,6 @@ export function ActivityReportMenu() {
               >
                 <ListChecks size={13} />
                 <span>排期素材</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "decouple"}
-                className={`tc-activity-tab ${tab === "decouple" ? "tc-activity-tab-active" : ""}`}
-                onClick={() => setTab("decouple")}
-              >
-                <GitFork size={13} />
-                <span>解耦素材</span>
               </button>
             </div>
 
@@ -356,7 +296,7 @@ export function ActivityReportMenu() {
                   复制后可直接粘贴到 Codex / Antigravity 对话中润色为周报。
                 </div>
               </>
-            ) : tab === "plan" ? (
+            ) : (
               <>
                 {drillRoot && (
                   <div className="tc-activity-section">
@@ -417,62 +357,6 @@ export function ActivityReportMenu() {
                     中直接询问任务优先级即可生成剧本。
                   </div>
                 )}
-              </>
-            ) : (
-              <>
-                {(drillRoot || multiGraph) && (
-                  <div className="tc-activity-section">
-                    <div className="tc-activity-label">诊断范围</div>
-                    <div className="tc-activity-choices">
-                      <button
-                        type="button"
-                        className={`tc-activity-choice ${
-                          effectiveDecoupleScope === "graph" ? "tc-activity-choice-active" : ""
-                        }`}
-                        onClick={() => setDecoupleScope("graph")}
-                      >
-                        当前图谱
-                      </button>
-                      {drillRoot && (
-                        <button
-                          type="button"
-                          className={`tc-activity-choice ${
-                            effectiveDecoupleScope === "subtree" ? "tc-activity-choice-active" : ""
-                          }`}
-                          onClick={() => setDecoupleScope("subtree")}
-                        >
-                          当前子树 ({drillRoot})
-                        </button>
-                      )}
-                      {multiGraph && (
-                        <button
-                          type="button"
-                          className={`tc-activity-choice ${
-                            effectiveDecoupleScope === "all" ? "tc-activity-choice-active" : ""
-                          }`}
-                          onClick={() => setDecoupleScope("all")}
-                        >
-                          全工作区扫描
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  className="tc-btn tc-btn-primary tc-activity-copy-btn"
-                  disabled={copying || (effectiveDecoupleScope !== "all" && !activeGraphId)}
-                  onClick={() => void handleCopyDecouplingBrief()}
-                >
-                  <Copy size={13} />
-                  <span>{copying ? "诊断中…" : "复制解耦素材"}</span>
-                </button>
-
-                <div className="tc-activity-hint">
-                  已内嵌边级两问测试与两阶段提案规约；复制后粘贴给 AI 先审阅解耦提案与保留卡点，同意后再提交图谱
-                  Patch。
-                </div>
               </>
             )}
           </div>

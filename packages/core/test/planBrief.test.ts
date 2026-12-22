@@ -307,4 +307,35 @@ describe("compilePlanningBrief", () => {
     expect(res.data.unfinishedTasks.length).toBeGreaterThan(0);
     expect(res.text).toContain("# 排期素材：");
   });
+
+  it("does NOT emit legacy decoupling congestion hints even on long serial chains", () => {
+    const graph: Graph = {
+      schemaVersion: 1,
+      id: "long-serial",
+      title: "长串行图",
+      nodes: [
+        { id: "G", type: "goal", title: "目标", status: "active" },
+        { id: "T1", parentId: "G", type: "task", title: "步骤1", status: "todo" },
+        { id: "T2", parentId: "G", type: "task", title: "步骤2", status: "todo" },
+        { id: "T3", parentId: "G", type: "task", title: "步骤3", status: "todo" },
+        { id: "T4", parentId: "G", type: "task", title: "步骤4", status: "todo" },
+        { id: "T5", parentId: "G", type: "task", title: "步骤5", status: "todo" },
+        { id: "T6", parentId: "G", type: "task", title: "步骤6", status: "todo" },
+        { id: "T7", parentId: "G", type: "milestone", title: "验收", status: "todo" }
+      ],
+      edges: [
+        { source: "T1", target: "T2", kind: "flow" },
+        { source: "T2", target: "T3", kind: "flow" },
+        { source: "T3", target: "T4", kind: "flow" },
+        { source: "T4", target: "T5", kind: "flow" },
+        { source: "T5", target: "T6", kind: "flow" },
+        { source: "T6", target: "T7", kind: "flow" }
+      ]
+    };
+
+    const res = compilePlanningBrief(graph);
+    expect("decouplingHint" in res.data).toBe(false);
+    expect(res.text).not.toContain("get_decoupling_brief");
+    expect(res.text).not.toContain("结构提示");
+  });
 });
